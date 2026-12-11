@@ -374,15 +374,14 @@
   }
 }
 
-/* Fiscal sale media has a fixed geometry regardless of text length, image
-   dimensions, upload status or failed image requests. Ordinary event cards
-   retain their existing layout. */
-.card[data-source="pdv-legal"] {
+/* Shared media layout for fiscal sales and ordinary events in integrated
+   timelines. Accounts without integration retain their existing event layout. */
+.card:is([data-source="pdv-legal"], .integratedCard) {
   grid-template-columns: 224px minmax(0, 1fr);
   align-items: center;
 }
 
-.card[data-source="pdv-legal"] > .thumbnail {
+.card:is([data-source="pdv-legal"], .integratedCard) > .thumbnail {
   width: 100%;
   height: auto;
   aspect-ratio: 4 / 3;
@@ -392,7 +391,7 @@
   border-radius: 0 10px 10px 0;
 }
 
-.card[data-source="pdv-legal"] > .thumbnail > img:not(.fallbackLogo) {
+.card:is([data-source="pdv-legal"], .integratedCard) > .thumbnail > img:not(.fallbackLogo) {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -414,17 +413,17 @@
   text-align: center;
 }
 
-.card[data-source="pdv-legal"] > .cardBody {
+.card:is([data-source="pdv-legal"], .integratedCard) > .cardBody {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px) {
-  .card[data-source="pdv-legal"] {
+  .card:is([data-source="pdv-legal"], .integratedCard) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .card[data-source="pdv-legal"] > .thumbnail {
+  .card:is([data-source="pdv-legal"], .integratedCard) > .thumbnail {
     width: min(calc(100% - 20px), 320px);
     justify-self: center;
     margin-top: 10px;
@@ -473,3 +472,7 @@
 .streamSelector a[aria-current="page"]{color:#08745f;background:#e7f7f3;}
 .streamSelector a:focus-visible{outline:2px solid #159e89;outline-offset:2px;}
 @media(max-width:480px){.streamSelector{width:100%;box-sizing:border-box;}.streamSelector a{flex:1;padding:9px 6px;}}
+
+/* Preserve the full ordinary camera frame inside the shared sale-card box.
+   Explicitly corrected source geometry continues to use its scoped inline ratio. */
+.card.integratedCard > .thumbnail > img:not(.fallbackLogo) { object-fit: contain; }

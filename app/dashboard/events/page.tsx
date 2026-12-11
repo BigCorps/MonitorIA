@@ -621,6 +621,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         {visibleCameraRows.length || pdvVisibleSales.length ? (
           <EventList
             rows={visibleCameraRows}
+            integratedLayout={pdv.connected}
             mediaGeometry={mediaGeometry}
             pdvSales={pdvVisibleSales}
             pdvVisual={pdvVisual}

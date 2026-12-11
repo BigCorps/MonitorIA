@@ -26,6 +26,7 @@ type Props = {
   pdvClockCalibrated?: boolean;
   pdvVisual?:ReadonlyMap<string,PdvSaleVisualInfo>;
   mediaGeometry?:Readonly<Record<string,PdvMediaGeometry>>;
+  integratedLayout?:boolean;
 };
 
 function detailHref(eventId: string, detailParams: Record<string, string> | undefined) {
@@ -179,6 +180,7 @@ export function EventList({
   detailParams,
   pdvSales = [],
   mediaGeometry = {},
+  integratedLayout = false,
   pdvClockCalibrated = false,
   pdvVisual = new Map<string,PdvSaleVisualInfo>(),
 }: Props) {
@@ -209,15 +211,16 @@ export function EventList({
     if(!event||isProcessing(event)||!pdvCameras.has(event.cameraId)||!event.requiresReview||event.humanVerdict||event.confidence!==0||event.eventType!=="scene_change")return null;
     return JSON.stringify([event.cameraId,event.summary]);
   });
+  const eventCardClass=integratedLayout?`${styles.card} ${styles.integratedCard}`:styles.card;
   const renderItem=(item:PdvTimelineItem)=>{
     if(item.kind==="sale"&&item.sale)return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone} visual={pdvVisual.get(item.sale.key)}/>;
     const event=rows[item.eventIndex!];
     return isProcessing(event)?(
-      <article key={`analysis-${event.analysisJobId}`} className={styles.card}>
+      <article key={`analysis-${event.analysisJobId}`} className={eventCardClass}>
         <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} mediaGeometry={mediaGeometry[event.cameraId]} />
       </article>
     ):(
-      <Link key={event.id} href={detailHref(event.id,detailParams)} prefetch={false} className={styles.card}>
+      <Link key={event.id} href={detailHref(event.id,detailParams)} prefetch={false} className={eventCardClass}>
         <CardContents event={event} timezone={timezone} mediaGeometry={mediaGeometry[event.cameraId]} />
       </Link>
     );
