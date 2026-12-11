@@ -68,7 +68,7 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
     result.set(clip.id,{status:"pending",first:null,second:null,description:"A análise das imagens está sendo preparada.",needsReview:false});continue;
    }
    // Do not publish obsolete experimental revisions, even as current estimates.
-   if(row.engine_revision!=="hybrid-v2"){
+   if(!["hybrid-v2","hybrid-v3"].includes(row.engine_revision)){
     result.set(clip.id,{status:"pending",first:null,second:null,description:"A venda aguarda a nova análise das imagens.",needsReview:false});continue;
    }
    const parsed=report.safeParse(row.report);
