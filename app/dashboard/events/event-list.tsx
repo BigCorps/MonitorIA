@@ -147,13 +147,13 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p><strong>{sale.hasPaymentRecord===true&&!sale.isReversed?"Vendidos":"Registrados no caixa"}: {sale.registeredUnits}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null} · <strong>Estimativa visual: {visual?.comparison?.possibleItems??"não determinada"}</strong></p>
+        <p><strong>{sale.hasPaymentRecord===true&&!sale.isReversed?"Vendidos":"Registrados no caixa"}: {sale.registeredUnits}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null}{visual?.localPreview?<> · <strong>1ª contagem: {visual.localPreview.first??"não determinada"}</strong> · <strong>2ª contagem: {visual.localPreview.second??"não determinada"}</strong></>:<> · <strong>Estimativa visual: {visual?.comparison?.possibleItems??"não determinada"}</strong></>}</p>
         {visual?.reviewDirection?<p><strong>{visual.reviewDirection==="more"?"Produtos a mais na imagem — conferir":"Produtos a menos na imagem — possível limitação da câmera"}</strong></p>:null}
         {visual?.counterReviewDescription?<p>{visual.counterReviewDescription}</p>:null}
-        <p>{visual?.supplementary?.summary??visual?.comparison?.summary??(visual?.status==="analyzed"&&visual.description?visual.description:event.summary)}</p>
+        {visual?.localPreview?<><p><strong>Análise preliminar{visual.localPreview.status==="pending"?" — em preparação":visual.localPreview.status==="inconclusive"?" — inconclusiva":""}</strong></p><p>{visual.localPreview.description}</p>{visual.localPreview.luna?<p><strong>Conferência complementar:</strong> 1ª estimativa: {visual.localPreview.luna.first??"não determinada"} · Produtos simultâneos: {visual.localPreview.luna.second??"não determinada"}.</p>:null}{visual.localPreview.needsReview?<p>Confira o vídeo para esclarecer as diferenças. Não há conclusão sobre perda.</p>:null}</>:<p>{visual?.supplementary?.summary??visual?.comparison?.summary??(visual?.status==="analyzed"&&visual.description?visual.description:event.summary)}</p>}
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
-          {visual?.comparison?<span data-state={visual.comparison.status==="possible_difference"?"pending":"processing"}>{visual.comparison.title}</span>:null}
+          {!visual?.localPreview&&visual?.comparison?<span data-state={visual.comparison.status==="possible_difference"?"pending":"processing"}>{visual.comparison.title}</span>:null}
           {visual?.analysisMode?<span>{visual.analysisMode==="shared"?"Análise dos dois balcões":"Análise do balcão individual"}</span>:null}
           {sale.totalAmount!==null&&Number.isFinite(sale.totalAmount)?(
             <span>{new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount)}</span>
