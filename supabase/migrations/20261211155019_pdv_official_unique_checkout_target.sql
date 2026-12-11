@@ -1,0 +1,3 @@
+create unique index pdv_legal_official_branches_single_checkout_target_idx
+on public.pdv_legal_official_branches (organization_id,target_camera_id)
+where target_camera_id is not null;
