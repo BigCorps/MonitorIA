@@ -24,8 +24,11 @@ export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],l
  // Optional frozen calibrated timing hints only allocate spare positions.
  // The full-window anchor floor is unchanged; timestamps never count products.
  if(priorityOffsetsMs.length>100||priorityOffsetsMs.some(t=>!Number.isSafeInteger(t)||t<0||t>end+1000))throw Error("pdv_adaptive_hints_invalid");
- const hintSlots=Math.floor((limit-selected.size)/2);
+ const spare=limit-selected.size;
  const hints=[...new Set(priorityOffsetsMs)].sort((a,b)=>a-b);
+ // A full-length clip can have only three spare slots: keep one actual
+ // fiscal pair when calibrated instead of rounding its allocation to zero.
+ const hintSlots=pairedMotion&&hints.length&&spare>=2?Math.min(spare,Math.max(2,Math.floor(spare/2))):Math.floor(spare/2);
  const hintCount=Math.min(pairedMotion?Math.floor(hintSlots/2):hintSlots,hints.length);
  const nearest=(target:number)=>{let best=-1,distance=Infinity;
   for(let j=0;j<frames.length;j++)if(Math.abs(frames[j]!.offsetMs-target)<distance){distance=Math.abs(frames[j]!.offsetMs-target);best=j;}
