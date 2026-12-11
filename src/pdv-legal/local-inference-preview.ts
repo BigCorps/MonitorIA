@@ -7,9 +7,9 @@ import {loadIntegrationAssignmentGroups} from "./integration-assignment";
 import {describeLocalPdvCandidate} from "./sale-evidence-presentation";
 
 const count=z.number().int().min(1).max(100).nullable();
-const pass=z.object({candidateCount:count,status:z.enum(["candidate","inconclusive","not_run"])});
+const pass=z.object({candidateCount:count,status:z.enum(["candidate","inconclusive","not_run"]),excludedObjects:z.unknown().optional()});
 const report=z.object({tracks:pass,snapshots:pass,reviewRouting:z.object({needsComplement:z.boolean()}).optional()});
-const lunaReport=z.object({firstCount:count,secondCount:count});
+const lunaReport=z.object({firstCount:count,secondCount:count,description:z.string().max(5000).nullable().optional()});
 export type LocalPdvPreview=Readonly<{
  status:"pending"|"candidate"|"inconclusive";
  first:number|null;second:number|null;description:string;needsReview:boolean;
@@ -79,7 +79,7 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
    const lr=lunaReport.safeParse(review?.report);
    const luna=lr.success?{first:lr.data.firstCount,second:lr.data.secondCount}:undefined;
    result.set(clip.id,{status:first!==null&&second!==null?"candidate":"inconclusive",first,second,
-    description:describeLocalPdvCandidate({tracks:{candidateCount:first},snapshots:{candidateCount:second}}),
+    description:describeLocalPdvCandidate({engineRevision:row.engine_revision,tracks:{candidateCount:first,excludedObjects:parsed.data.tracks.excludedObjects},snapshots:{candidateCount:second,excludedObjects:parsed.data.snapshots.excludedObjects}})+(row.engine_revision==="hybrid-v3"&&lr.success&&lr.data.description?" Conferência de referência: "+lr.data.description:""),
     needsReview:first===null||second===null||first!==second||parsed.data.reviewRouting?.needsComplement===true||!!(luna&&(luna.first!==first||luna.second!==second)),...(luna?{luna}:{})});
   }
  }
