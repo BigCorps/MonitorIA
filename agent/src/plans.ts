@@ -32,7 +32,7 @@ export function getAgentPlan(
     return {
       code,
       label: "Econômico",
-      maximumFrames: 1,
+      maximumFrames: 3,
       maxWidth: 960,
       jpegQuality: 6,
       chapterMinimumSeconds: 60,
