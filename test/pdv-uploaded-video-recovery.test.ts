@@ -30,3 +30,16 @@ test("recovery is scoped, uses actual bytes and does not require a thumbnail or 
  assert.match(cron,/b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id/);
  assert.match(cron,/recoverPdvUploadedClip\(admin,row as UploadedClipRow\)/);
 });
+
+test("Linux recovery is opt-in and thumbnail-only recovery cannot admit an AI session",()=>{
+ const cron=readFileSync("src/pdv-legal/sale-clip-reconciliation.ts","utf8");
+ assert.match(cron,/platform==="linux"/);
+ assert.match(cron,/from\("pdv_local_inference_workers"\)/);
+ assert.match(cron,/w.agent_id===b.agentId&&w.camera_id===b.cameraId/);
+ assert.match(cron,/completeRecoveredPdvEvidence\(admin,row as ReadyRecoveryRow,\{previewOnly:true\}\)/);
+ const evidence=readFileSync("src/pdv-legal/recovered-sale-evidence.ts","utf8");
+ assert.ok(evidence.indexOf("if(previewOnly)return false;")<evidence.indexOf("const admission=await admitTemporalSubmission"));
+ const completion=readFileSync("app/api/agent/pdv/sale-clips/[requestId]/complete/route.ts","utf8");
+ assert.match(completion,/agent.platform==="linux"&&!row.local_module_id/);
+ assert.match(completion,/recoverPdvUploadedClip\(admin,row as UploadedClipRow,v.claimToken\)/);
+});
