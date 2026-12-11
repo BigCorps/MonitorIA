@@ -144,3 +144,19 @@ export function summarizePdvTemporalObservation(raw:unknown):{
     movements,
   };
 }
+
+/** Candidate-only local results: no model prose, internal labels, confidence percentages,
+ * or claim of paid/handed-over items. The published-sale contract is still separate. */
+export function describeLocalPdvCandidate(report:{tracks:{candidateCount:number|null};snapshots:{candidateCount:number|null}}):string {
+ const valid=(n:number|null)=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0&&n<=100?n:null;
+ const first=valid(report.tracks.candidateCount),second=valid(report.snapshots.candidateCount);
+ const products=(n:number)=>n===1?"1 possível produto":n+" possíveis produtos";
+ const lines:string[]=[];
+ if(first!==null)lines.push("Ao longo da venda, a câmera identificou "+products(first)+".");
+ else lines.push("Não foi possível determinar quantos produtos foram movimentados durante a venda.");
+ if(second!==null)lines.push("Na segunda conferência, foram estimados "+products(second)+" visíveis ao mesmo tempo no balcão.");
+ else lines.push("Não foi possível confirmar a quantidade de produtos visíveis ao mesmo tempo no balcão.");
+ if(first===null||second===null||first!==second)lines.push("As imagens precisam de conferência complementar.");
+ lines.push("Resultado preliminar. Confira o vídeo; a estimativa não confirma pagamento, entrega ou perda.");
+ return lines.join(" ");
+}
