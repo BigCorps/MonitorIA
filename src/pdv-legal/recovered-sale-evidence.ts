@@ -38,7 +38,9 @@ export function recoveredSequence(row:ReadyRecoveryRow,frames:readonly {offsetMs
 /** Recover only a receipt already marked ready with a verified MP4. A
  * short durable backoff on that row prevents overlapping cron invocations.
  * Never create another AI session for a sale with an existing session. */
-export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRecoveryRow){
+export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRecoveryRow,options?:{previewOnly?:boolean}){
+ const previewOnly=options?.previewOnly===true;
+ if(previewOnly&&(row.preview_sha256||row.local_module_id))return false;
  const now=Date.now();
  if(row.status!=="ready"||![row.id,row.organization_id,row.camera_id,row.agent_id,row.zone_id].every(x=>uuid.test(x))||!/^[a-f0-9]{64}$/.test(row.content_sha256??"")||Date.parse(row.expires_at)<=now||Date.parse(row.next_attempt_at)>now||row.preview_sha256&&row.visual_submitted)return false;
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
@@ -54,7 +56,7 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
  const base=row.organization_id+"/"+row.camera_id+"/"+row.id;
  try{
   // Reuse a session already durably accepted even when the Agent missed ACK.
-  const existing=await db.from("pdv_temporal_sessions").select("sequence,state").eq("organization_id",row.organization_id).eq("camera_id",row.camera_id).eq("session_id",row.id).maybeSingle();
+  const existing=previewOnly?{data:null,error:null}:await db.from("pdv_temporal_sessions").select("sequence,state").eq("organization_id",row.organization_id).eq("camera_id",row.camera_id).eq("session_id",row.id).maybeSingle();
   if(existing.error)return false;
   let submitted=row.visual_submitted;
   if(existing.data){
@@ -83,7 +85,7 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
    await loadFrozenFiscalSamplingPlan(db,{...row,local_module_id:row.local_module_id,sale_id:row.sale_id},bounds,verified.actualDurationSeconds,lockUntil):null;
   const frames=await extractRecoveredVideoFrames(data,verified.actualDurationSeconds,duration,row.local_module_id?64:24,bounds??undefined,plan?.offsetsMs??[],!!plan);
   const sequence=recoveredSequence(row,frames);
-  if(!await authorizeTemporalIngestion(db,sequence))return false;
+  if(!previewOnly&&!await authorizeTemporalIngestion(db,sequence))return false;
   if(!row.preview_sha256){
    const cover=frames[Math.floor((frames.length-1)/2)]!.bytes;
    const store=db.storage.from("pdv-sale-frames");
@@ -92,11 +94,13 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
    if(jpg&&jpg.length>=1024){
     const image=sharp(jpg,{limitInputPixels:4194304,failOn:"warning"}),meta=await image.metadata();
     if(meta.format==="jpeg"&&meta.width&&meta.height){await image.stats();
-     await db.from("pdv_sale_clips").update({preview_byte_size:jpg.length,preview_sha256:sha(jpg),updated_at:new Date().toISOString()})
-      .eq("organization_id",row.organization_id).eq("id",row.id).eq("status","ready").eq("content_sha256",row.content_sha256).eq("next_attempt_at",lockUntil).is("preview_sha256",null);
+     const previewSaved=await db.from("pdv_sale_clips").update({preview_byte_size:jpg.length,preview_sha256:sha(jpg),updated_at:new Date().toISOString()})
+      .eq("organization_id",row.organization_id).eq("id",row.id).eq("status","ready").eq("content_sha256",row.content_sha256).eq("next_attempt_at",lockUntil).is("preview_sha256",null).select("id").maybeSingle();
+     if(previewOnly)return !previewSaved.error&&!!previewSaved.data;
     }
    }
   }
+  if(previewOnly)return false;
   if(submitted)return true;
   // No direct call to the AI provider. Reuse the normal reservation, quota,
   // session UUID, authorization/masking and worker. Stable IDs make retries
