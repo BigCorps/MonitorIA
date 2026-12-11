@@ -226,26 +226,11 @@ export function startOperationalStructuralMonitorV103(options: {
     );
 
     let ordered: LocalEventFrame[];
-    if (plan.code === "basic") {
-      const best =
-        event.frames.end ??
-        event.frames.peak ??
-        event.frames.start;
-      ordered = best ? [{ label: "end", frame: best }] : [];
-    } else {
-      const order: EventLabel[] =
-        plan.code === "intensive"
-          ? ["start", "peak", "end", "extra"]
-          : ["start", "peak", "end"];
-
-      ordered = uniqueFrames(
-        order.flatMap((label) =>
-          event.frames[label]
-            ? [{ label, frame: event.frames[label]! }]
-            : [],
-        ),
-      ).slice(0, maximumFrames);
-    }
+    const order: EventLabel[] = maximumFrames === 1
+      ? ["end", "peak", "start", "extra"] : ["start", "peak", "end", "extra"];
+    ordered = uniqueFrames(order.flatMap((label) =>
+      event.frames[label] ? [{ label, frame: event.frames[label]! }] : []
+    )).slice(0, maximumFrames);
 
     const keep = new Set(ordered.map((item) => item.frame.path));
     await Promise.allSettled(
