@@ -109,7 +109,7 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
     .select("id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at")
     .eq("organization_id",org).in("agent_id",[...new Set(recoveryBindings.map(b=>b.agentId))])
     .in("camera_id",[...new Set(recoveryBindings.map(b=>b.cameraId))])
-    .in("status",["retry","unavailable","claimed"]).gte("attempts",1)
+    .is("local_module_id",null).in("status",["retry","unavailable","claimed"]).gte("attempts",1)
     .gte("requested_start_at",new Date(now-24*3600_000).toISOString())
     .gt("expires_at",nowIso)
     .or("status.neq.claimed,lease_expires_at.lte."+nowIso)
