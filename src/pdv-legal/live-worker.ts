@@ -34,42 +34,54 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Chamado exclusivamente pela rota protegida. Em ambiente não autorizado,
  * sai SEM acessar banco ou PDV. Não guarda secrets no Agent nem no browser.
  */
-type AdditionalOfficialBranch = Readonly<{ organizationId: string; branchId: string; apiToken: string }>;
+type AdditionalOfficialBranch = Readonly<{
+  organizationId: string; branchId: string; siteId: string; terminalIds: string[];
+  apiToken: string; verifiedTimeZone: string; updatedAt: string;
+}>;
 
-export function parseAdditionalOfficialBranches(raw: string | undefined, organizationId: string, primaryBranch: string): AdditionalOfficialBranch[] {
-  if (!raw || raw.length > 8192 || !uuid.test(organizationId)) return [];
-  try {
-    const input: unknown = JSON.parse(raw);
-    if (!Array.isArray(input) || input.length > 4) return [];
-    const branches: AdditionalOfficialBranch[] = [];
-    for (const value of input) {
-      if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-      const { organizationId: org, branchId, apiToken } = value as Record<string, unknown>;
-      if (org !== organizationId || typeof branchId !== "string" || !/^[1-9]\d{0,9}$/.test(branchId) ||
-          branchId === primaryBranch || branches.some(row => row.branchId === branchId) ||
-          typeof apiToken !== "string" || !apiToken.trim() || apiToken !== apiToken.trim() ||
-          apiToken.length > 400 || /[\u0000-\u001f]/.test(apiToken)) return [];
-      branches.push({ organizationId, branchId, apiToken });
-    }
-    return branches;
-  } catch { return []; }
-}
-
-/** Independent fiscal-only lane. Does not change the existing primary cycle or
- * assume the new branch's camera/terminal clock is calibrated. */
+/** Database-configured branches share the existing fiscal motor and rate budget.
+ * The legacy pilot remains on its unchanged entry point until separately migrated. */
 export async function runAdditionalOfficialPdvMonitoringCycle(): Promise<PdvCycleResult> {
   const env = process.env;
-  if (env.PDV_LEGAL_ADDITIONAL_OFFICIAL_ENABLED !== "true") return off();
-  const org = env.PDV_LEGAL_PILOT_ORGANIZATION_ID ?? "";
-  const branches = parseAdditionalOfficialBranches(env.PDV_LEGAL_ADDITIONAL_OFFICIAL_BRANCHES_JSON,
-    org, env.PDV_LEGAL_PILOT_BRANCH_CODE ?? "");
-  const authorized = getAuthorizedPdvBranches(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON, org);
-  const eligible = branches.filter(row => authorized.some(a => a.code === row.branchId));
-  if (!eligible.length) return off();
-  // One additional branch per scheduled run, with the original organization-wide
-  // read budget and independent branch leases/checkpoints.
-  const branch = eligible[Math.floor(Date.now() / 60_000) % eligible.length]!;
-  return runPdvBranchMonitoringCycle(branch);
+  if (env.PDV_LEGAL_CRON_ENABLED !== "true" || env.PDV_LEGAL_SYNC_ENABLED !== "true" ||
+      env.PDV_LEGAL_MONITORING_ENABLED !== "true" || !env.PDV_LEGAL_CREDENTIALS_KEY_B64) return off();
+  const admin = createAdminClient();
+  const cutoff = new Date(Date.now() - 55_000).toISOString();
+  const rows = await admin.from("pdv_legal_official_branches")
+    .select("organization_id,branch_code,site_id,terminal_ids,verified_time_zone,credential_ciphertext,updated_at")
+    .eq("status","enabled").or("last_attempt_at.is.null,last_attempt_at.lt."+cutoff)
+    .order("last_attempt_at",{ascending:true,nullsFirst:true}).order("organization_id").order("branch_code").limit(4);
+  if (rows.error) return {status:"manual_review",salesStored:0};
+  const results = await Promise.all((rows.data ?? []).map(async row => {
+    try {
+      if (row.organization_id === env.PDV_LEGAL_PILOT_ORGANIZATION_ID &&
+          row.branch_code === env.PDV_LEGAL_PILOT_BRANCH_CODE) return off();
+      if (!uuid.test(row.organization_id) || !uuid.test(row.site_id) ||
+          !/^[1-9]\d{0,9}$/.test(row.branch_code) || !Array.isArray(row.terminal_ids) ||
+          !row.terminal_ids.length || row.terminal_ids.length > 20 ||
+          row.terminal_ids.some((id: unknown) => typeof id !== "string" || !/^[A-F0-9]{12}$/.test(id)) ||
+          new Set(row.terminal_ids).size !== row.terminal_ids.length) return off();
+      const claimed = await admin.from("pdv_legal_official_branches")
+        .update({last_attempt_at:new Date().toISOString()})
+        .eq("organization_id",row.organization_id).eq("branch_code",row.branch_code)
+        .eq("status","enabled").eq("updated_at",row.updated_at)
+        .or("last_attempt_at.is.null,last_attempt_at.lt."+cutoff).select("branch_code").maybeSingle();
+      if (claimed.error || !claimed.data) return idle();
+      const credential = decryptPdvCredentials(row.organization_id,row.credential_ciphertext,env.PDV_LEGAL_CREDENTIALS_KEY_B64!);
+      if (credential.code !== row.branch_code || credential.clientId !== row.branch_code ||
+          typeof credential.apiToken !== "string" || !credential.apiToken.trim() ||
+          credential.apiToken.length > 400 || /[\u0000-\u001f]/.test(credential.apiToken)) return off();
+      return await runPdvBranchMonitoringCycle({
+        organizationId:row.organization_id,branchId:row.branch_code,siteId:row.site_id,
+        terminalIds:row.terminal_ids,apiToken:credential.apiToken,
+        verifiedTimeZone:row.verified_time_zone,updatedAt:row.updated_at,
+      });
+    } catch { return {status:"manual_review",salesStored:0} as const; }
+  }));
+  const salesStored = results.reduce((sum,row)=>sum+row.salesStored,0);
+  return {status:results.some(row=>row.status==="manual_review")?"manual_review":
+    results.some(row=>row.status==="committed")?"committed":
+    results.some(row=>row.status==="retry_queued")?"retry_queued":"idle",salesStored};
 }
 
 export async function runPdvMonitoringCycle(): Promise<PdvCycleResult> {
@@ -78,9 +90,9 @@ export async function runPdvMonitoringCycle(): Promise<PdvCycleResult> {
 
 async function runPdvBranchMonitoringCycle(additional?: AdditionalOfficialBranch):Promise<PdvCycleResult>{
   const env=process.env;
-  const org=env.PDV_LEGAL_PILOT_ORGANIZATION_ID??"";
+  const org=additional?.organizationId ?? env.PDV_LEGAL_PILOT_ORGANIZATION_ID ?? "";
   const branch=additional?.branchId ?? env.PDV_LEGAL_PILOT_BRANCH_CODE ?? "";
-  const tz=env.PDV_LEGAL_VERIFIED_TIME_ZONE??"";
+  const tz=additional?.verifiedTimeZone ?? env.PDV_LEGAL_VERIFIED_TIME_ZONE ?? "";
   const provider=additional ? "official" : env.PDV_LEGAL_API_PROVIDER;
   // The deployed pilot historically used the tabletcloud flag for both providers.
   // Ideal Life is authorized for the official credential only.
@@ -94,15 +106,15 @@ async function runPdvBranchMonitoringCycle(additional?: AdditionalOfficialBranch
      env.PDV_LEGAL_SYNC_ENABLED!=="true" ||
      env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
      (!clockCalibrated&&!fiscalOnly) ||
-     env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true" ||
+     (!additional && env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true") ||
      (provider!=="tabletcloud" && provider!=="official") ||
-     env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true" ||
-     env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true" ||
+     (!additional && (env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true" ||
+     env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true")) ||
      !uuid.test(org)||!/^[1-9]\d{0,9}$/.test(branch)||
      !tz||!env.PDV_LEGAL_CREDENTIALS_KEY_B64)
     return off();
 
-  const authorized=getAuthorizedPdvBranches(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,org)
+  const authorized=additional ?? getAuthorizedPdvBranches(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,org)
     .find(row=>row.code===branch);
   if(!authorized)return off();
   const admin=createAdminClient();
@@ -112,7 +124,7 @@ async function runPdvBranchMonitoringCycle(additional?: AdditionalOfficialBranch
     return off();
   let secure,officialCredentials;
   try {
-    secure=decryptPdvCredentials(org,connection.data.credential_ciphertext,
+    secure=additional ? {code:branch,clientId:branch,apiToken:additional.apiToken} : decryptPdvCredentials(org,connection.data.credential_ciphertext,
       env.PDV_LEGAL_CREDENTIALS_KEY_B64);
     officialCredentials=additional
       ? {code:branch,apiToken:additional.apiToken,clientId:branch}
@@ -147,7 +159,7 @@ async function runPdvBranchMonitoringCycle(additional?: AdditionalOfficialBranch
 
   const [cams,rights]=await Promise.all([
     admin.from("cameras")
-      .select("id,status,pairing_status,last_seen_at")
+      .select("id,site_id,status,pairing_status,last_seen_at")
       .eq("organization_id",org).in("id",validUnique.map(x=>x.cameraId)),
     admin.from("camera_entitlements")
       .select("camera_id,monitoring_allowed,capture_ends_at")
@@ -159,7 +171,7 @@ async function runPdvBranchMonitoringCycle(additional?: AdditionalOfficialBranch
   const byRight=new Map(rights.data.map(row=>[String(row.camera_id),row]));
   const terminals=validUnique.filter(binding=>{
     const c=byCamera.get(binding.cameraId),right=byRight.get(binding.cameraId);
-    if(!c||!right||c.pairing_status!=="paired"||
+    if(!c||!right||(additional && c.site_id!==additional.siteId)||c.pairing_status!=="paired"||
        right.monitoring_allowed!==true)return false;
     if(right.capture_ends_at&&Date.parse(String(right.capture_ends_at))<=now.getTime())
       return false;
@@ -298,7 +310,15 @@ async function runPdvBranchMonitoringCycle(additional?: AdditionalOfficialBranch
     // Uma só vaga por HTTP; se outra câmera acabou de consumir a vaga,
     // aguarda brevemente em vez de marcar venda como falha.
     for(let attempt=0;attempt<4;attempt++){
-      try{await globalBudget();return;}catch(error){
+      try{
+        if(additional){
+          const current=await admin.from("pdv_legal_official_branches").select("branch_code")
+            .eq("organization_id",org).eq("branch_code",branch).eq("status","enabled")
+            .eq("updated_at",additional.updatedAt).maybeSingle();
+          if(current.error||!current.data)throw new Error("pdv_lease_lost");
+        }
+        await globalBudget();return;
+      }catch(error){
         if(!(error instanceof Error)||error.message!=="pdv_rate_limited"||attempt===3)
           throw error;
         await new Promise(resolve=>setTimeout(resolve,1100));
