@@ -224,14 +224,9 @@ export function startCameraEventMonitor(options: {
   const selectFrames = async (event: ActiveEvent) => {
     const all = Object.entries(event.frames).flatMap(([label, frame]) => frame ? [{ label: label as EventLabel, frame }] : []);
     let selected: LocalEventFrame[];
-    if (plan.code === "basic") {
-      const best = event.frames.peak ?? event.frames.start ?? event.frames.end;
-      selected = best ? [{ label: "peak", frame: best }] : [];
-    } else {
-      const order: EventLabel[] = plan.code === "intensive"
-        ? ["start", "extra", "peak", "end"] : ["start", "peak", "end"];
-      selected = uniqueFrames(order.flatMap((label) => event.frames[label] ? [{ label, frame: event.frames[label]! }] : [])).slice(0, maximumFrames);
-    }
+    const order: EventLabel[] = maximumFrames === 1
+      ? ["peak", "start", "end", "extra"] : ["start", "peak", "end", "extra"];
+    selected = uniqueFrames(order.flatMap((label) => event.frames[label] ? [{ label, frame: event.frames[label]! }] : [])).slice(0, maximumFrames);
     const keep = new Set(selected.map((x) => x.frame.path));
     await Promise.allSettled(all.filter((x) => !keep.has(x.frame.path)).map((x) => rm(x.frame.path, { force: true })));
     return selected;
@@ -249,8 +244,18 @@ export function startCameraEventMonitor(options: {
       cooldownUntil = Date.now() + 1000;
     } else cooldownUntil = Date.now() + cooldownMs;
 
-    if (plan.code !== "basic") scheduleCapture(event, "end", endedAt);
+    if (maximumFrames > 1) scheduleCapture(event, "end", endedAt);
     await Promise.allSettled([...event.pendingCaptures]);
+    // Retry only missing evidence within this event, before its first upload.
+    if (!stopped && maximumFrames > 1 && closeReason !== "rtsp_disconnected") {
+      const endMs = Date.parse(endedAt);
+      if (Number.isFinite(endMs) && endMs - event.startedMs >= 2000) {
+        if (!event.frames.start) scheduleCapture(event, "start", event.startedAt);
+        if (!event.frames.end) scheduleCapture(event, "end", endedAt);
+        if (!event.frames.extra && (!event.frames.peak || maximumFrames === 4)) scheduleCapture(event, "extra", new Date(event.startedMs + (endMs - event.startedMs) / 2).toISOString());
+        await Promise.allSettled([...event.pendingCaptures]);
+      }
+    }
     const frames = await selectFrames(event);
     if (!frames.length) {
       options.log(`Evento local ${event.id} preservado sem envio porque nenhum quadro da timeline ficou disponível.`);
