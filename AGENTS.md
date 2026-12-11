@@ -112,6 +112,9 @@ Começar pela leitura da HEAD atual e confirmar paths (nomes legados `pdv-legal`
 
 ## 5. Política de IA — migração definitiva Luna
 
+- Acontecimentos generativos: mesmo na rota econômica, comparar até três quadros disponíveis (início, pico, fim) em uma única chamada principal; no Detalhado, até quatro. O nível de interpretação e a quantidade de imagens não são quantidade de chamadas. Integrações usam roteamento por complexidade do acontecimento, sem fixar uma única rota pela denominação comercial. Não abrir chamadas extras por imagem nem reanalisar histórico automaticamente. Quadros ausentes devem ser diagnosticados, nunca duplicados ou inventados; quadro único é evidência estática, não prova de transição. A coleta multiquadro do Agent precisa de homologação e publicação próprias; não confundir aceitação no backend com captura instalada.
+
+
 Fonte técnica: `src/ai/model-policy.ts`.
 
 - Standard e VIP OpenAI: `gpt-6-luna`.
