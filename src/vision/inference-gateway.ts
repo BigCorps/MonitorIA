@@ -30,7 +30,7 @@ function selectFrames(
 ) {
   if (maximumFrames <= 0) return [];
 
-  if (route === "economic") {
+  if (maximumFrames === 1) {
     const best =
       input.frames.find((frame) => frame.label === "peak") ??
       input.frames.find((frame) => frame.label === "end") ??
@@ -47,7 +47,8 @@ function selectFrames(
       const frame = input.frames.find((item) => item.label === label);
       return frame ? [frame] : [];
     })
-    .slice(0, maximumFrames);
+    .slice(0, maximumFrames)
+    .sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
 }
 
 function deterministicEvent(
@@ -211,9 +212,9 @@ export async function analyzeEventThroughGateway(
     input.profile.cameraId === "c927eeda-ba4f-4ab7-9a60-d5a96f73227a";
   const routedInput: AnalyzeEventInput = {
     ...input,
-    // The economic route normally sends one image. For this one camera,
-    // analyze the existing start/peak/end frames in a single model call.
-    // The temporal evidence gate will abstain when fewer frames exist.
+    // Temporal evidence is sent together, not in separate provider calls.
+    // The economic route may still use a compact output, but must not
+    // discard evidence available under the contracted plan.
     analysisMode: viaNorteGesturePilot ? "detailed" : execution.mode,
     frames: postoEmerson && execution.maximumFrames >= 4 && input.frames.length === 4
       ? [...input.frames].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
@@ -228,6 +229,7 @@ export async function analyzeEventThroughGateway(
     routingDecision: preflight,
   };
 
+  preflight.reasons.push({code:"primary_visual_frame_count",weight:0,detail:`Quadros enviados na análise principal: ${routedInput.frames.length} de ${input.frames.length} recebidos.`});
   let primary: VisionAnalysisAttempt;
   try {
     primary = await runVisionModel(routedInput, {
