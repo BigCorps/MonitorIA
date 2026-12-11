@@ -2,6 +2,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {NextResponse,type NextRequest} from "next/server";
 import {z} from "zod";
 import {createAdminClient} from "@/src/lib/supabase/admin";
+import {officialCheckoutZoneIds} from "@/src/pdv-legal/official-zone-history";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {consumeRateLimit} from "@/src/lib/rate-limit";
 import {describeLocalPdvCandidate,summarizePdvTemporalObservation} from "@/src/pdv-legal/sale-evidence-presentation";
@@ -52,16 +53,22 @@ export async function POST(request:NextRequest){
   const grants=groups[camera]??[];
   if(grants.length!==1)return reply({ok:false,error:"scope_changed"},403);
   const g=grants[0]!;
-  const [branch,zone]=await Promise.all([
+  const zoneIds=await officialCheckoutZoneIds(admin,{organizationId:org,cameraId:camera,branchCode:g.branchId,terminalId:g.terminalId,zoneId:g.zoneId});
+  const [branch,zones]=await Promise.all([
    admin.from("pdv_legal_official_branches").select("site_id,terminal_ids").eq("organization_id",org).eq("branch_code",g.branchId).eq("status","enabled").eq("capture_enabled",true).maybeSingle(),
-   admin.from("camera_zones").select("polygon,camera_profile_id").eq("organization_id",org).eq("id",g.zoneId).eq("zone_type","service").maybeSingle()
+   admin.from("camera_zones").select("id,polygon,camera_profile_id").eq("organization_id",org).in("id",zoneIds).eq("zone_type","service")
   ]);
-  if(branch.error||zone.error||!branch.data||branch.data.site_id!==cam.data.site_id||!branch.data.terminal_ids?.includes(g.terminalId)||!zone.data)return reply({ok:false,error:"scope_changed"},403);
-  const polygon=z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(3).max(24).parse(zone.data.polygon).map(p=>[p.x,p.y]);
-  const zoneHash=createHash("sha256").update(JSON.stringify({profile:zone.data.camera_profile_id,polygon})).digest("hex");
+  if(branch.error||zones.error||!branch.data||branch.data.site_id!==cam.data.site_id||!branch.data.terminal_ids?.includes(g.terminalId)||!zones.data?.some(z=>z.id===g.zoneId))return reply({ok:false,error:"scope_changed"},403);
+  const frozenZones=new Map<string,{polygon:number[][];zoneHash:string}>();
+  for(const zone of zones.data??[]){
+   const parsed=z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(3).max(24).safeParse(zone.polygon);
+   if(!parsed.success)continue;
+   const polygon=parsed.data.map(p=>[p.x,p.y]);
+   frozenZones.set(zone.id,{polygon,zoneHash:createHash("sha256").update(JSON.stringify({profile:zone.camera_profile_id,polygon})).digest("hex")});
+  }
   const now=new Date().toISOString();
-  const source=()=>admin.from("pdv_sale_clips").select("id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at")
-   .eq("organization_id",org).eq("camera_id",camera).eq("agent_id",agent).eq("zone_id",g.zoneId)
+  const source=()=>admin.from("pdv_sale_clips").select("id,zone_id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at")
+   .eq("organization_id",org).eq("camera_id",camera).eq("agent_id",agent).in("zone_id",[...frozenZones.keys()])
    .eq("branch_code",g.branchId).eq("terminal_id",g.terminalId).eq("status","ready").eq("visual_submitted",false).gt("expires_at",now);
   // Bounded authenticated JSON. Only the review action accepts masked JPEGs.
   const chunks:Uint8Array[]=[];let bytes=0;
@@ -74,7 +81,8 @@ export async function POST(request:NextRequest){
   if(input.action==="review-permit"||input.action==="review"){
    if(!w.luna_enabled||!process.env.OPENAI_API_KEY?.trim())return reply({ok:true,permitId:null});
    const clip=await source().eq("id",input.clipId).maybeSingle();
-   if(clip.error||!clip.data||clip.data.content_sha256!==input.videoSha256||input.zoneSha256!==zoneHash)return reply({ok:false,error:"source_changed"},409);
+   const zoneHash=clip.data?frozenZones.get(clip.data.zone_id)?.zoneHash:undefined;
+   if(clip.error||!clip.data||!zoneHash||clip.data.content_sha256!==input.videoSha256||input.zoneSha256!==zoneHash)return reply({ok:false,error:"source_changed"},409);
    const result=await admin.from("pdv_local_inference_results").select("status,engine_revision,report")
      .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("lease_id",input.leaseId)
      .eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).maybeSingle();
@@ -113,7 +121,7 @@ export async function POST(request:NextRequest){
    let diagnostic:Record<string,unknown>={status:"inconclusive",reason:"review_failed",providerCalls:1};
    try{
     const coverage={sessionComplete:false,maximumGapMs:gap};
-    const review=await analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:g.zoneId,branchId:g.branchId,terminalId:g.terminalId,
+    const review=await analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:clip.data.zone_id,branchId:g.branchId,terminalId:g.terminalId,
       startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:75000,maxOutputTokens:3072});
     const observation=review.result;
     const first=observation?countProbablePdvItems(observation,coverage):null;
@@ -128,7 +136,8 @@ export async function POST(request:NextRequest){
   if(input.action==="complete"){
    if(bytes>32768)return reply({ok:false,error:"body_limit"},413);
    const clip=await source().eq("id",input.clipId).maybeSingle();
-   if(clip.error||!clip.data||clip.data.content_sha256!==input.videoSha256||input.zoneSha256!==zoneHash||
+   const zoneHash=clip.data?frozenZones.get(clip.data.zone_id)?.zoneHash:undefined;
+   if(clip.error||!clip.data||!zoneHash||clip.data.content_sha256!==input.videoSha256||input.zoneSha256!==zoneHash||
      Math.abs(Number(clip.data.actual_duration_seconds)-input.report.video.duration)>2)return reply({ok:false,error:"source_changed"},409);
    // Store only a bounded diagnostic, never elevate its confidence into production.
    const status=input.report.tracks.status==="candidate"&&input.report.snapshots.status==="candidate"?"candidate":"inconclusive";
@@ -147,6 +156,8 @@ export async function POST(request:NextRequest){
   const clips=await source().order("ready_at",{ascending:false}).limit(30);
   if(clips.error)return reply({ok:false,error:"unavailable"},503);
   for(const clip of clips.data??[]){
+   const frozen=frozenZones.get(clip.zone_id);if(!frozen)continue;
+   const {polygon,zoneHash}=frozen;
    if(!sha.safeParse(clip.content_sha256).success||!Number.isSafeInteger(Number(clip.byte_size))||Number(clip.byte_size)<10000||Number(clip.byte_size)>100*1024*1024)continue;
    const prior=await admin.from("pdv_local_inference_results").select("status,lease_id,lease_until,engine_revision,previous_report,hybrid_v1_report,report,video_sha256,zone_sha256,updated_at").eq("clip_id",clip.id).eq("agent_id",agent).eq("organization_id",org).maybeSingle();
    if(prior.error)continue;
