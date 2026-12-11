@@ -1,14 +1,13 @@
 import { createClient } from "@/src/lib/supabase/server";
+import { getCustomerComputerAgents } from "./agent-storage-health";
 import { AGENT_HEALTH_MAX_AGE_MS, classifyAgentDiskWarning } from "./agent-storage-status";
 
 export async function getComputerStorage(organizationId: string) {
   const db = await createClient();
   const gate = await db.rpc("current_dashboard_context");
   if (gate.error) throw new Error("computer_storage_unavailable");
-  const { data, error } = await db.from("agents").select("id,name")
-    .eq("organization_id", organizationId).order("created_at").limit(100);
-  if (error) throw new Error("computer_storage_unavailable");
-  return Promise.all((data ?? []).map(async agent => {
+  const agents = await getCustomerComputerAgents(organizationId);
+  return Promise.all(agents.map(async agent => {
     const { data: health, error: healthError } = await db.from("agent_health")
       .select("recorded_at,disk_free_bytes").eq("organization_id", organizationId)
       .eq("agent_id", agent.id).order("recorded_at", { ascending: false }).limit(1).maybeSingle();
