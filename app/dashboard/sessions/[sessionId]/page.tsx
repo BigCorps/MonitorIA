@@ -18,6 +18,8 @@ import { DashboardSidebar } from "../../dashboard-sidebar";
 import { DashboardSectionTabs } from "../../dashboard-section-tabs";
 import { MonitoringAnalysisDetails } from "../../monitoring-analysis-details";
 import styles from "../sessions.module.css";
+import {EventThumbnailImage} from "../../events/event-thumbnail";
+import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
 import { loadStoredVisualResult } from "@/src/pdv-legal/visual-dashboard";
@@ -50,6 +52,7 @@ export default async function SessionDetailPage({
   );
 
   if (!session) notFound();
+  const mediaGeometry=(await loadCameraDisplayGeometry(organization.id,[session.cameraId]))[session.cameraId];
   const pdv=await loadPdvSessionEvidence(organization.id,sessionId);
   const visualResult=pdv?await loadStoredVisualResult(organization.id,sessionId):null;
 
@@ -222,12 +225,9 @@ export default async function SessionDetailPage({
               <article className={styles.chapter} key={chapter.id}>
                 <div className={styles.chapterImage}>
                   {chapter.thumbnailAssetId ? (
-                    <img
-                      src={`/api/storage-assets/${chapter.thumbnailAssetId}`}
-                      alt=""
-                    />
+                    <EventThumbnailImage assetId={chapter.thumbnailAssetId} mediaGeometry={mediaGeometry} fallbackClassName={styles.fallbackLogo}/>
                   ) : (
-                    <img src="/favicon.svg" alt="" />
+                    <img className={styles.fallbackLogo} src="/favicon.svg" alt="" />
                   )}
                 </div>
                 <div className={styles.chapterBody}>

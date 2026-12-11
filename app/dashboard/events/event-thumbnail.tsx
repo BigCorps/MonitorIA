@@ -2,15 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import styles from "./events.module.css";
+import {pdvDisplayAspect,type PdvMediaGeometry} from "@/src/pdv-legal/media-geometry";
 
 const RETRY_DELAYS_MS = [350, 1500] as const;
 
 type Props = {
   assetId: string;
   alt?: string;
+  mediaGeometry?: PdvMediaGeometry;
+  fallbackClassName?: string;
 };
 
-export function EventThumbnailImage({ assetId, alt = "" }: Props) {
+export function EventThumbnailImage({ assetId, alt = "", mediaGeometry, fallbackClassName=styles.fallbackLogo }: Props) {
+  const [ratio,setRatio]=useState<number|undefined>();
   const [attempt, setAttempt] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -18,6 +22,7 @@ export function EventThumbnailImage({ assetId, alt = "" }: Props) {
   useEffect(() => {
     setAttempt(0);
     setUnavailable(false);
+    setRatio(undefined);
 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -28,7 +33,7 @@ export function EventThumbnailImage({ assetId, alt = "" }: Props) {
   if (unavailable) {
     return (
       <img
-        className={styles.fallbackLogo}
+        className={fallbackClassName}
         src="/favicon.svg"
         alt=""
         title="Imagem temporariamente indisponível"
@@ -45,6 +50,8 @@ export function EventThumbnailImage({ assetId, alt = "" }: Props) {
       alt={alt}
       loading="lazy"
       decoding="async"
+      onLoad={event=>setRatio(pdvDisplayAspect(mediaGeometry,event.currentTarget.naturalWidth,event.currentTarget.naturalHeight))}
+      style={ratio?{position:"absolute",inset:"auto",left:0,top:"50%",width:"100%",height:"auto",aspectRatio:ratio,objectFit:"fill",transform:"translateY(-50%)"}:undefined}
       onError={() => {
         if (timerRef.current) return;
 

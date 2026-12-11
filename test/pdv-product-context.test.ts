@@ -20,3 +20,16 @@ test("one visual type gives a list of possible fiscal names, not a match or quan
  const raw={version:1,sessionActivity:"checkout",tracks:[{trackId:"a",confidence:.9,probableClass:"other_merchandise",movements:[{movement:"presented",confidence:.9,evidenceIds:[a,b]}]}],uncertainties:[]};
  assert.deepEqual(countProbablePdvItems({...raw,productTypeHints:hints.slice(0,1)},{sessionComplete:false,maximumGapMs:1000}),countProbablePdvItems(raw,{sessionComplete:false,maximumGapMs:1000}));
 });
+
+test("expanded retail assortment uses explicit physical types and rejects ambiguous personal objects",()=>{
+ const examples=[
+  ["MANTA COLORS LISA E ESTAMPADA","home_textile"],["TOALHA DE BANHO ELEGANCE","home_textile"],["PAPEL PRESENTE P","paper_roll_sheet"],
+  ["CADERNO COLORIR BOBBIE GOODS","notebook"],["CANETINHA 24 CORES","writing_supply"],["ESCOVA DE DENTE","brush"],
+  ["BOLA FUTEBOL","ball"],["CABIDE INF. COLOR 3X1 POP","hanger"],["PILHA MEDIA UN","battery"],
+  ["RODO 60 CM PLASTICO","cleaning_tool"],["ORGANIZADOR 40L","organizer"],["CADEIRINHA PICAOZINHO AZ","small_furniture"],
+  ["APARELHO DE BARBEAR 2 LAMINA","razor"],["SACOLA DE PRESENTE ALTO RELEVO","gift_bag"],
+ ] as const;
+ for(const [name,expected] of examples)assert.equal(fiscalProductKind(name),expected,name);
+ for(const name of ["CARTEIRA FEMININA PROMOCIONAL","CANIVETE","RELOGIO PERSONAGENS","CANETA DELINEADORA PRETA","LAPIS SOBRANCELHA","KIT MEIA INFANTIL","PAPEL","BOLA NATALINA METALIZADA","TOALHA DE MESA PVC","ESCOVA ELETRICA","JG COPOS BAIXOS VIDRO CLEAR"])assert.equal(fiscalProductKind(name),null,name);
+ assert.deepEqual(contextualProductCandidates(items,[]),[]);
+});

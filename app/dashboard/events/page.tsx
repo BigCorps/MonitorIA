@@ -42,6 +42,7 @@ import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/
 import {comparePdvSaleItems} from "@/src/pdv-legal/sale-visual-comparison";
 import type {PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
 import {mergePdvTimelinePage} from "@/src/pdv-legal/monitoring-timeline";
+import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { EventsRealtimeRefresh } from "./events-realtime-refresh";
 import styles from "./events.module.css";
 import disclosureStyles from "./mobile-disclosure.module.css";
@@ -186,8 +187,9 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const toIso=endIso?new Date(Math.min(Date.parse(endIso),snapshot)).toISOString():null;
 
   const eventType = scalar(rawParams.type);
-  const fiscalOnly=eventType==="pdv_sale";
-  const eventsOnly=!fiscalOnly&&scalar(rawParams.stream)==="events";
+  const requestedStream=scalar(rawParams.stream);
+  const requestedFiscalOnly=eventType==="pdv_sale"||requestedStream==="sales";
+  const eventsOnly=!requestedFiscalOnly&&requestedStream==="events";
   const requestedAgeGroup = scalar(rawParams.age);
   const ageGroup =
     requestedAgeGroup === "child" || requestedAgeGroup === "adult"
@@ -209,7 +211,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const rankLimit=directJump?page*limit:limit;
   const eligibleCameras=cameras.filter(c=>(!siteId||c.siteId===siteId)&&(!cameraIds.length||cameraIds.includes(c.id)));
   const restricted=Boolean(siteId||cameraIds.length);
-  const eventScopeOnly=eventsOnly||(!fiscalOnly&&Boolean(eventType))||Boolean(ageGroup)||review!=="all";
+  const eventScopeOnly=eventsOnly||(!requestedFiscalOnly&&(Boolean(eventType)||Boolean(ageGroup)||review!=="all"));
   const fiscalDone=scalar(rawParams.pdv_done)==="1";
   const scopeOnly=eventScopeOnly||fiscalDone;
   const countExhaustedSales=fiscalDone&&!eventScopeOnly&&pdvReview==="all";
@@ -248,15 +250,16 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
       reviewScope:localPageUnavailable?"recent_only" as const:"server_range" as const}:{}),
   }:legacyPdv;
   const localPdvOnly=localPdvCameraIds.length>0&&eligibleCameras.every(c=>localPdvCameraIds.includes(c.id));
-  const pdvCameras=new Set([...(pdv.cameraIds??[]),...localPdvCameraIds]);
   const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
-  const conventional=eligibleCameras.filter(c=>!pdvCameras.has(c.id)).map(c=>c.id);
+  const fiscalOnly=eventType==="pdv_sale"||(pdv.connected&&!eventScopeOnly&&requestedStream!=="all");
+  const activeStream=eventScopeOnly?"events":fiscalOnly?"sales":"all";
+  const eventCameraIds=eligibleCameras.map(c=>c.id);
   const rankJump=directJump&&pdv.connected&&!eventScopeOnly;
   const eventOffset=rankJump?0:pdv.connected&&!eventScopeOnly?Math.max(0,Math.min(2_000_000,Number.parseInt(scalar(rawParams.event_offset)||"0",10)||0)):(page-1)*limit;
   // On numbered jumps only, retrieve bounded prefixes of lightweight rows.
   // Preserve source order, never load thumbnails or visual sessions for skipped rows.
-  const suppressEvents=fiscalOnly||(localConnected&&!!pdvTerminal)||(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive||!conventional.length;
-  const eventQuery:TimelineSearchInput={from:fromIso,to:toIso,cameraIds:pdvCameras.size||restricted?conventional:[],siteId,eventType,reviewFilter:review,apparentAgeGroup:ageGroup||null};
+  const suppressEvents=fiscalOnly||(!eventScopeOnly&&((localConnected&&!!pdvTerminal)||(fiscalDone&&(pdvReview!=="all"||pdvFiscal!=="all"||!!pdvTerminal))||pdvFiltersActive))||!eventCameraIds.length;
+  const eventQuery:TimelineSearchInput={from:fromIso,to:toIso,cameraIds:restricted?eventCameraIds:[],siteId,eventType:eventType==="pdv_sale"?null:eventType,reviewFilter:review,apparentAgeGroup:ageGroup||null};
   const batchLimit=rankJump?Math.min(rankLimit,200):limit;
   let result=suppressEvents?{rows:[],total:0}:await searchEventTimeline(organization.id,{...eventQuery,limit:batchLimit,offset:eventOffset,skipThumbnails:rankJump});
   let rankUnavailable=localPageUnavailable;
@@ -328,7 +331,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(siteId ? { site: siteId } : {}),
     ...(cameraIds.length ? { cameras: cameraSelectionCsv(cameraIds) } : {}),
     ...(eventType ? { type: eventType } : {}),
-    ...(eventsOnly?{stream:"events"}:{}),
+    ...(pdv.connected||requestedStream?{stream:activeStream}:{}),
     ...(ageGroup ? { age: ageGroup } : {}),
     ...(review !== "all" ? { review } : {}),
     ...(pdv.connected && pdvFiscal !== "all" ? { pdv_fiscal: pdvFiscal } : {}),
@@ -360,7 +363,13 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const unitHref=(id:string)=>"/dashboard/events?"+new URLSearchParams({
     ...(customDateRange&&!chartHour?{range:"custom",from:fromDate,to:toDate}:{}),
     ...(id?{site:id}:{}),
+    ...(requestedStream?{stream:requestedStream}:{}),
   }).toString();
+  const streamHref=(stream:string)=>"/dashboard/events?"+new URLSearchParams({
+    ...(chartHour?{chart_hour:chartHour.from}:customDateRange?{range:"custom",from:fromDate,to:toDate}:{}),
+    ...(siteId?{site:siteId}:{}),...(cameraIds.length?{cameras:cameraSelectionCsv(cameraIds)}:{}),stream,
+  }).toString();
+  const mediaGeometry=await loadCameraDisplayGeometry(organization.id,[...new Set(visibleCameraRows.map(row=>row.cameraId))]);
   const paginationPreserved={...preserved,snapshot:new Date(snapshot).toISOString()};
   const optionalFilterCount = [
     customDateRange ? "datas" : "",
@@ -447,6 +456,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={cameras.filter(c=>!siteId||c.siteId===siteId).map(c=>c.id)} timeZone={timeZone}/>
         </Suspense>
 
+        {pdv.connected?<nav className={styles.streamSelector} aria-label="Exibir registros">
+          {([{key:"sales",label:"Vendas"},{key:"events",label:"Acontecimentos"},{key:"all",label:"Tudo"}] as const).map(item=><Link key={item.key} href={streamHref(item.key)} prefetch={false} scroll={false} aria-current={activeStream===item.key?"page":undefined}>{item.label}</Link>)}
+        </nav>:null}
+
         {scalar(rawParams.deleted) === "1" ? (
           <div className={styles.successMessage}>
             Acontecimento removido da linha do tempo.
@@ -477,8 +490,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               className={`${styles.filters} ${disclosureStyles.filterForm}`}
               method="get"
             >
-              {eventsOnly?<input type="hidden" name="stream" value="events"/>:null}
-              {fiscalOnly&&pdv.connected&&!conventional.length?<input type="hidden" name="type" value="pdv_sale"/>:null}
+              {pdv.connected||requestedStream?<input type="hidden" name="stream" value={activeStream}/>:null}
+              {!pdv.connected&&eventType==="pdv_sale"?<input type="hidden" name="type" value="pdv_sale"/>:null}
               <input
                 type="hidden"
                 name="range"
@@ -502,7 +515,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                 </select>
               </label>}
               <CameraMultiSelect cameras={cameras.filter(c=>!siteId||c.siteId===siteId)} selectedIds={cameraIds} />
-              {pdv.connected?<>
+              {pdv.connected&&!eventScopeOnly?<>
                 <label><span>Caixa</span>
                   <select name="pdv_terminal" defaultValue={pdvTerminal}>
                     <option value="">Todos os caixas</option>
@@ -527,11 +540,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                   </select>
                 </label>
               </>:null}
-              {(!pdv.connected||conventional.length>0||eventsOnly)?<><label>
+              {!pdv.connected||!fiscalOnly?<><label>
                 <span>Tipo</span>
                 <select name="type" defaultValue={eventType}>
                   <option value="">Todos os tipos</option>
-                  <option value="pdv_sale">Venda registrada no PDV</option>
+                  {!pdv.connected?<option value="pdv_sale">Venda registrada no PDV</option>:null}
                   {EVENT_TYPE_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>{option.label}</option>
                   ))}
@@ -565,14 +578,14 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
         {<div className={styles.resultHeading}>
           <div>
-            <span>{pdv.connected?"VENDAS · INTEGRAÇÃO PDV":"ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS"}</span>
+            <span>{pdv.connected&&!eventScopeOnly?(fiscalOnly?"VENDAS · INTEGRAÇÃO PDV":"VENDAS E ACONTECIMENTOS"):"ACONTECIMENTOS · CÂMERA E INTEGRAÇÕES CONECTADAS"}</span>
             <h2>{pdv.connected
               ? pdvHeading+
-                (visibleCameraRows.length?" · "+visibleCameraRows.length+" acontecimentos de outras câmeras nesta página":"")
+                (eventScopeOnly?" · "+result.total+" registros no período":visibleCameraRows.length?" · "+visibleCameraRows.length+" acontecimentos nesta página":"")
               : result.total+" registro"+(result.total===1?"":"s")+" de câmera"}
             </h2>
             <p className={styles.resultNote}>
-              {pdv.connected
+              {pdv.connected&&!eventScopeOnly
                 ?"Cada venda reúne os dados do caixa e as imagens registradas no mesmo período. Abra a venda para revisar a análise e o vídeo disponível."
                 :"Acompanhe os acontecimentos da câmera e suas evidências visuais."}
               {pdv.connected&&pdvCountKnown&&pdvTotal>pdv.sales.length
@@ -608,6 +621,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         {visibleCameraRows.length || pdvVisibleSales.length ? (
           <EventList
             rows={visibleCameraRows}
+            mediaGeometry={mediaGeometry}
             pdvSales={pdvVisibleSales}
             pdvVisual={pdvVisual}
             pdvClockCalibrated={process.env.PDV_LEGAL_CLOCK_CALIBRATED==="true"}

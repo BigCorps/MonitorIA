@@ -467,3 +467,9 @@
     row-gap: 12px;
   }
 }
+
+.streamSelector{display:flex;gap:4px;padding:4px;border:1px solid #dfe6ee;background:#fff;border-radius:12px;margin:12px 0;max-width:100%;width:fit-content;}
+.streamSelector a{padding:9px 13px;border-radius:8px;font-size:13px;font-weight:700;color:var(--dashboard-muted,#526a7d);text-decoration:none;text-align:center;}
+.streamSelector a[aria-current="page"]{color:#08745f;background:#e7f7f3;}
+.streamSelector a:focus-visible{outline:2px solid #159e89;outline-offset:2px;}
+@media(max-width:480px){.streamSelector{width:100%;box-sizing:border-box;}.streamSelector a{flex:1;padding:9px 6px;}}

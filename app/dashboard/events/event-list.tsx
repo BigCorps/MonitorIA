@@ -7,6 +7,7 @@ import {
   formatMonitoringDuration,
 } from "@/src/lib/monitoring-display";
 import { EventThumbnailImage } from "./event-thumbnail";
+import type {PdvMediaGeometry} from "@/src/pdv-legal/media-geometry";
 import styles from "./events.module.css";
 import type { PdvMonitoringSale } from "@/src/pdv-legal/monitoring-sales";
 import { orderPdvMonitoringTimeline, groupRepeatedVisualChanges, type PdvTimelineItem } from "@/src/pdv-legal/monitoring-timeline";
@@ -24,6 +25,7 @@ type Props = {
   pdvSales?: readonly PdvMonitoringSale[];
   pdvClockCalibrated?: boolean;
   pdvVisual?:ReadonlyMap<string,PdvSaleVisualInfo>;
+  mediaGeometry?:Readonly<Record<string,PdvMediaGeometry>>;
 };
 
 function detailHref(eventId: string, detailParams: Record<string, string> | undefined) {
@@ -40,8 +42,8 @@ function isProcessing(row: Row): row is TimelineSearchRow {
   return "rowKind" in row && row.rowKind === "analysis";
 }
 
-function CardContents({ event, timezone, sale }: {
-  event: Row; timezone: string; sale?: PdvMonitoringSale;
+function CardContents({ event, timezone, sale, mediaGeometry }: {
+  event: Row; timezone: string; sale?: PdvMonitoringSale; mediaGeometry?:PdvMediaGeometry;
 }) {
   const processing = isProcessing(event);
   const unverifiedVisual = !processing && event.requiresReview && event.confidence<=0 && !event.humanVerdict;
@@ -50,7 +52,7 @@ function CardContents({ event, timezone, sale }: {
     <>
       <div className={styles.thumbnail}>
         {event.thumbnailAssetId ? (
-          <EventThumbnailImage assetId={event.thumbnailAssetId} />
+          <EventThumbnailImage assetId={event.thumbnailAssetId} mediaGeometry={mediaGeometry} />
         ) : (
           <img className={styles.fallbackLogo} src="/favicon.svg" alt="" />
         )}
@@ -176,6 +178,7 @@ export function EventList({
   emptyMessage = "Nenhum acontecimento encontrado com esses filtros.",
   detailParams,
   pdvSales = [],
+  mediaGeometry = {},
   pdvClockCalibrated = false,
   pdvVisual = new Map<string,PdvSaleVisualInfo>(),
 }: Props) {
@@ -211,11 +214,11 @@ export function EventList({
     const event=rows[item.eventIndex!];
     return isProcessing(event)?(
       <article key={`analysis-${event.analysisJobId}`} className={styles.card}>
-        <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} />
+        <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} mediaGeometry={mediaGeometry[event.cameraId]} />
       </article>
     ):(
       <Link key={event.id} href={detailHref(event.id,detailParams)} prefetch={false} className={styles.card}>
-        <CardContents event={event} timezone={timezone} />
+        <CardContents event={event} timezone={timezone} mediaGeometry={mediaGeometry[event.cameraId]} />
       </Link>
     );
   };

@@ -25,6 +25,7 @@ import { DashboardSidebar } from "../dashboard-sidebar";
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { CameraMultiSelect } from "../camera-multi-select";
 import { SessionList } from "./session-list";
+import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { SessionsRealtimeRefresh } from "./sessions-realtime-refresh";
 import styles from "./sessions.module.css";
 
@@ -147,6 +148,7 @@ export default async function SessionsPage({
     offset: (page - 1) * limit,
   });
 
+  const mediaGeometry=await loadCameraDisplayGeometry(organization.id,[...new Set(result.rows.map(row=>row.cameraId))]);
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
   const preserved = {
     from: fromDate,
@@ -246,7 +248,7 @@ export default async function SessionsPage({
           </div>
         </div>
 
-        <SessionList rows={result.rows} timezone={timeZone} />
+        <SessionList rows={result.rows} timezone={timeZone} mediaGeometry={mediaGeometry} />
 
         {totalPages > 1 ? (
           <nav

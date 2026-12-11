@@ -10,10 +10,13 @@ import {
   formatMonitoringDuration,
 } from "@/src/lib/monitoring-display";
 import styles from "./sessions.module.css";
+import {EventThumbnailImage} from "../events/event-thumbnail";
+import type {PdvMediaGeometry} from "@/src/pdv-legal/media-geometry";
 
 type Props = {
   rows: OperationalSessionRow[];
   timezone: string;
+  mediaGeometry?:Readonly<Record<string,PdvMediaGeometry>>;
 };
 
 function countLabel(
@@ -24,7 +27,7 @@ function countLabel(
   return `${count} ${count === 1 ? singular : pluralValue}`;
 }
 
-export function SessionList({ rows, timezone }: Props) {
+export function SessionList({ rows, timezone, mediaGeometry={} }: Props) {
   if (!rows.length) {
     return (
       <section className={styles.empty}>
@@ -48,10 +51,7 @@ export function SessionList({ rows, timezone }: Props) {
         >
           <div className={styles.thumbnail}>
             {session.thumbnailAssetId ? (
-              <img
-                src={`/api/storage-assets/${session.thumbnailAssetId}`}
-                alt=""
-              />
+              <EventThumbnailImage assetId={session.thumbnailAssetId} mediaGeometry={mediaGeometry[session.cameraId]} fallbackClassName={styles.fallbackLogo}/>
             ) : (
               <img
                 className={styles.fallbackLogo}

@@ -422,13 +422,16 @@
 }
 
 .chapterImage {
+  position: relative;
+  display: grid;
+  place-items: center;
   min-height: 105px;
   overflow: hidden;
   border-radius: 8px;
   background: #091728;
 }
 
-.chapterImage img {
+.chapterImage img:not(.fallbackLogo) {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -562,4 +565,15 @@
   .liveStatus > span {
     animation: none !important;
   }
+}
+
+/* Keep the thumbnail independent of the description height and preserve
+   the camera image's proportions. */
+.card {grid-template-columns:240px minmax(0,1fr);align-items:center;}
+.thumbnail,.chapterImage {width:100%;height:auto;aspect-ratio:4 / 3;min-height:0;max-height:none;align-self:center;}
+.thumbnail > img:not(.fallbackLogo),.chapterImage > img:not(.fallbackLogo) {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;}
+@media(max-width:760px){
+ .card{grid-template-columns:minmax(0,1fr);}
+ .thumbnail{width:min(calc(100% - 20px),320px);justify-self:center;margin-top:10px;border-radius:10px;}
+ .chapterImage{width:min(100%,320px);justify-self:center;}
 }
