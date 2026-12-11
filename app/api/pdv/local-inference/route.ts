@@ -4,6 +4,7 @@ import {z} from "zod";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {consumeRateLimit} from "@/src/lib/rate-limit";
+import {describeLocalPdvCandidate} from "@/src/pdv-legal/sale-evidence-presentation";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -69,7 +70,7 @@ export async function POST(request:NextRequest){
      Math.abs(Number(clip.data.actual_duration_seconds)-input.report.video.duration)>2)return reply({ok:false,error:"source_changed"},409);
    // Store only a bounded diagnostic, never elevate its confidence into production.
    const status=input.report.tracks.status==="candidate"&&input.report.snapshots.status==="candidate"?"candidate":"inconclusive";
-   const updated=await admin.from("pdv_local_inference_results").update({status,report:input.report,updated_at:now})
+   const updated=await admin.from("pdv_local_inference_results").update({status,report:{...input.report,presentation:{description:describeLocalPdvCandidate(input.report),preliminary:true}},updated_at:now})
     .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("lease_id",input.leaseId)
     .eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).eq("engine_revision",input.report.engineRevision??"qwen-v1").eq("status","claimed").gt("lease_until",now).select("clip_id").maybeSingle();
    return updated.error||!updated.data?reply({ok:false,error:"lease_changed"},409):reply({ok:true,status});
