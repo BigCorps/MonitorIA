@@ -1,3 +1,4 @@
+import {loadLocalPdvPreviews,type LocalPdvPreview} from "./local-inference-preview";
 import {pdvGeometryForScope,type PdvMediaGeometry} from "./media-geometry";
 import {describePublishedCounterReview,interpretStoredSale,summarizeSyndataStoredCounts,type SupplementaryReview} from "./supplementary-review";
 import {createAdminClient} from "@/src/lib/supabase/admin";
@@ -32,6 +33,7 @@ export type PdvSaleVisualInfo=Readonly<{
   excludedObjects?:readonly string[];
   pilotCounts?:ReturnType<typeof summarizeSyndataStoredCounts>;
   productContext?:readonly ProductContext[];
+  localPreview?:LocalPdvPreview;
 }>;
 export function pdvSaleFrameHref(image:PdvSaleImage){
   return image.saleClipId?"/api/pdv/sale-clips/"+image.saleClipId+"/frame":"/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
@@ -87,7 +89,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     // because a transient lookup in the temporary AI session table fails.
     type ReceiptClip=Readonly<{
       id:string;local_module_id:string|null;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
-      zone_id:string;part_index:number;part_count:number;status:string;
+      zone_id:string;agent_id:string;content_sha256:string|null;visual_submitted:boolean;part_index:number;part_count:number;status:string;
       requested_start_at:string;requested_end_at:string;preview_sha256:string|null;
       analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
       analysis_probable_items:number|null;analysis_uncertain_tracks:number|null;
@@ -99,7 +101,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // filter over 31 days) must not lose older clips to a time-window cap.
       const saleIds=[...new Set(sales.map(sale=>sale.localReceipt?.saleId??decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
+        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,content_sha256,visual_submitted,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -107,6 +109,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       if(!clips.error&&clips.data)receiptClips=clips.data;
     }
 
+    const localPreviews=await loadLocalPdvPreviews(admin,input.organizationId,receiptClips);
     const counterReviews=new Map<string,{count:number;description:string}>();
     if(receiptMode){
       const ids=[...new Set(receiptClips.filter(p=>p.status==="ready"&&p.analysis_state==="analyzed"&&p.analysis_counter_visible_items!==null).map(p=>p.id))];
@@ -306,7 +309,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const publishedReview=parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count<=Number(p.analysis_counter_visible_items)?[review]:[];}).sort((a,b)=>b.count-a.count)[0];
       const counterDescription=bomPrecoPilot?publishedReview?.description:
         complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
+      const localPreview=complete==="ready"&&parts.length===1?localPreviews.get(parts[0]!.id):undefined;
       result.set(sale.key,{
+        ...(localPreview?{localPreview}:{}),
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
          mediaGeometry:pdvGeometryForScope(geometryMetadata,sale),
         // Interpret the existing OpenAI tracks as a concrete narrative, not
