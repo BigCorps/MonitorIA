@@ -5,6 +5,7 @@ import {readObject,type UploadedClipRow} from "./uploaded-clip-recovery";
 import {inspectPdvUploadedVideo} from "./uploaded-video-integrity";
 import {extractRecoveredVideoFrames} from "./recovered-video-frames";
 import {loadAdaptiveVideoBounds} from "./adaptive-video-profile";
+import {loadFrozenFiscalSamplingPlan} from "./frozen-fiscal-sampling-plan";
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
 import {authorizeTemporalIngestion,parseTemporalSubmission,admitTemporalSubmission,storeTemporalSubmission} from "./temporal-ingestion";
 import {makeTemporalStorage} from "./temporal-storage";
@@ -78,7 +79,9 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
   }):null;
   // Ready MP4 already matched the completion SHA; only then sample the actual
   // video. Existing reservations/sessions are never rewritten.
-  const frames=await extractRecoveredVideoFrames(data,verified.actualDurationSeconds,duration,row.local_module_id?64:24,bounds??undefined);
+  const plan=!submitted&&!existing.data&&bounds&&row.local_module_id&&row.sale_id?
+   await loadFrozenFiscalSamplingPlan(db,{...row,local_module_id:row.local_module_id,sale_id:row.sale_id},bounds,verified.actualDurationSeconds,lockUntil):null;
+  const frames=await extractRecoveredVideoFrames(data,verified.actualDurationSeconds,duration,row.local_module_id?64:24,bounds??undefined,plan?.offsetsMs??[],!!plan);
   const sequence=recoveredSequence(row,frames);
   if(!await authorizeTemporalIngestion(db,sequence))return false;
   if(!row.preview_sha256){

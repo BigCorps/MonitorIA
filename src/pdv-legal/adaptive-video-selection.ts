@@ -1,7 +1,7 @@
 /** Select immutable decoded frame indices. Motion is only a sampling signal,
  * never a product detector. Keep temporal anchors and pairs around bursts. */
 export type AdaptiveCandidate=Readonly<{offsetMs:number;pixels:Uint8Array}>;
-export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],limit:number,priorityOffsetsMs:readonly number[]=[]):number[]{
+export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],limit:number,priorityOffsetsMs:readonly number[]=[],pairedMotion=false):number[]{
  if(!Number.isSafeInteger(limit)||limit<4||limit>64||frames.length<2||frames.length>801)throw Error("pdv_adaptive_bounds");
  const size=frames[0]!.pixels.length;
  if(!size||size>4096||frames.some((f,i)=>f.pixels.length!==size||!Number.isFinite(f.offsetMs)||f.offsetMs<0||(i>0&&f.offsetMs<=frames[i-1]!.offsetMs)))throw Error("pdv_adaptive_frames");
@@ -10,7 +10,11 @@ export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],l
  // Reserve at least 85% of the budget for evenly spaced anchors. The worst
  // gap is bounded by anchor spacing plus two source-cadence intervals; motion
  // can only insert frames, never remove anchors or enlarge the gap.
- const anchors=Math.max(2,Math.ceil(limit*.85)),start=frames[0]!.offsetMs,end=frames.at(-1)!.offsetMs;
+ const start=frames[0]!.offsetMs,end=frames.at(-1)!.offsetMs;
+ // Shorter clips do not need 55 uniformly spaced frames to keep a 3.5s gap.
+ // Preserve the original anchor floor for legacy reservations. New frozen
+ // plans reserve enough anchors for <=3s target spacing, plus half the budget.
+ const anchors=pairedMotion?Math.min(limit,Math.max(2,Math.ceil(limit*.5),Math.ceil((end-start)/3000)+1)):Math.max(2,Math.ceil(limit*.85));
  for(let i=1;i<anchors-1;i++){
   const target=start+(end-start)*i/(anchors-1);
   let best=0;
@@ -22,12 +26,21 @@ export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],l
  if(priorityOffsetsMs.length>100||priorityOffsetsMs.some(t=>!Number.isSafeInteger(t)||t<0||t>end+1000))throw Error("pdv_adaptive_hints_invalid");
  const hintSlots=Math.floor((limit-selected.size)/2);
  const hints=[...new Set(priorityOffsetsMs)].sort((a,b)=>a-b);
- const hintCount=Math.min(hintSlots,hints.length);
+ const hintCount=Math.min(pairedMotion?Math.floor(hintSlots/2):hintSlots,hints.length);
+ const nearest=(target:number)=>{let best=-1,distance=Infinity;
+  for(let j=0;j<frames.length;j++)if(Math.abs(frames[j]!.offsetMs-target)<distance){distance=Math.abs(frames[j]!.offsetMs-target);best=j;}
+  return distance<=750?best:-1;
+ };
  for(let i=0;i<hintCount;i++){
   const target=hints[Math.round((i+.5)*hints.length/hintCount-.5)]!;
-  let best=-1,distance=Infinity;
-  for(let j=0;j<frames.length;j++)if(!selected.has(j)&&Math.abs(frames[j]!.offsetMs-target)<distance){distance=Math.abs(frames[j]!.offsetMs-target);best=j;}
-  if(best>=0&&distance<=750)selected.add(best);
+  if(pairedMotion){
+   // Sample both sides of the fiscal instant, not a presumed item crossing.
+   for(const t of [target-500,target+500]){const j=nearest(t);if(j>=0&&selected.size<limit)selected.add(j);}
+  }else{
+   let best=-1,distance=Infinity;
+   for(let j=0;j<frames.length;j++)if(!selected.has(j)&&Math.abs(frames[j]!.offsetMs-target)<distance){distance=Math.abs(frames[j]!.offsetMs-target);best=j;}
+   if(best>=0&&distance<=750)selected.add(best);
+  }
  }
  // Ignore global light changes and emphasize localized intensity change.
  // Neighbors bracket an appearance, rather than sampling only its peak.
@@ -42,8 +55,8 @@ export function selectAdaptiveVideoIndices(frames:readonly AdaptiveCandidate[],l
  for(const {i,score} of changes){
   if(selected.size>=limit||score<.35)break;
   if(bursts.some(j=>Math.abs(frames[i]!.offsetMs-frames[j]!.offsetMs)<750))continue;
-  const pair=[i,Math.min(i+1,frames.length-1),i-1];
-  for(const j of pair){if(selected.size>=limit)break;selected.add(j);}
+  const pair=pairedMotion?[i,nearest(frames[i]!.offsetMs+500),nearest(frames[i]!.offsetMs-500)]:[i,Math.min(i+1,frames.length-1),i-1];
+  for(const j of pair){if(selected.size>=limit)break;if(j>=0)selected.add(j);}
   bursts.push(i);
  }
  // With no motion or spare slots, fill the largest uncovered time intervals.

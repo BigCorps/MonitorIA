@@ -18,7 +18,7 @@ export type RecoveredVideoFrame=Readonly<{offsetMs:number;bytes:Buffer}>;
 /** Use actual decoded frames, not a synthetic cover or frames borrowed from
  * another sale. Source timing is explicitly unverified, as on Android.
  * All input and output stays in private temporary storage; no shell/network. */
-export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number,maxFrames=24,adaptiveBounds?:AttendedBounds,priorityOffsetsMs:readonly number[]=[]):Promise<RecoveredVideoFrame[]>{
+export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number,maxFrames=24,adaptiveBounds?:AttendedBounds,priorityOffsetsMs:readonly number[]=[],pairedMotion=false):Promise<RecoveredVideoFrame[]>{
  if(!Number.isInteger(maxFrames)||maxFrames<4||maxFrames>64)throw Error("pdv_recovery_frame_limit");
  if(video.length<10000||video.length>100*1024*1024||!Number.isFinite(actualSeconds)||actualSeconds<=0||actualSeconds>200||!Number.isInteger(requestedMs)||requestedMs<1000||requestedMs>180000)throw Error("pdv_recovery_video_bounds");
  const root=await mkdtemp(join(tmpdir(),"monitoria-pdv-"));
@@ -50,11 +50,12 @@ export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:num
      const times=[...result.stderr.toString("utf8").matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([\d.eE+-]+)/g)].map(m=>Number(m[1]));
      const stride=48*32;
      if(times.length>=2&&times.length<=801&&result.stdout.length===times.length*stride&&times.every((t,i)=>Number.isFinite(t)&&t>0&&t<=actualSeconds+.2&&(i===0||t>times[i-1]!))){
-      const chosen=selectAdaptiveVideoIndices(times.map((t,i)=>({offsetMs:t*1000,pixels:result.stdout.subarray(i*stride,(i+1)*stride)})),count,priorityOffsetsMs.map(t=>Math.round(t*actualSeconds*1000/requestedMs)));
+      const chosen=selectAdaptiveVideoIndices(times.map((t,i)=>({offsetMs:t*1000,pixels:result.stdout.subarray(i*stride,(i+1)*stride)})),count,priorityOffsetsMs.map(t=>Math.round(t*actualSeconds*1000/requestedMs)),pairedMotion);
       selection=cadence+",select="+chosen.map(i=>"eq(n\\,"+i+")").join("+");
       selectedTimes=chosen.map(i=>times[i]!);
      }
-    }catch{/* Retain the legacy verified uniform sampler if the scoring pass fails. */}
+    }catch(error){if(pairedMotion)throw error;/* Legacy path retains verified uniform fallback. */}
+    if(pairedMotion&&!selectedTimes)throw Error("pdv_frozen_sampling_unavailable");
    }
   }
   const filter=selection+",scale=w='min(960,iw)':h=-2,showinfo";

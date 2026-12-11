@@ -1,6 +1,6 @@
 import {parseLocalFiscalDetails} from "../pdv/local-fiscal-details";
 
-/** Prepared for a future immutable per-clip plan. The fiscal clock is not a
+/** Used only by an immutable, authorized per-clip sampling plan. The fiscal clock is not a
  * camera clock. No hint without independently measured calibration for this
  * exact camera/terminal/module. Never export product names or quantities to AI.
  * Caller must freeze the resulting offsets before creating a reservation. */
