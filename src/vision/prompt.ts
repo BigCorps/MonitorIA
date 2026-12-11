@@ -11,7 +11,8 @@ import {
 function modeInstructions(mode: VisionAnalysisMode) {
   if (mode === "economic") {
     return [
-      "Modo Econômico: seja extremamente conciso.",
+      "Modo Econômico: seja extremamente conciso, mas compare todos os quadros enviados em ordem temporal antes de concluir.",
+      "Quando só houver um quadro, descreva apenas o estado visível; não deduza deslocamento, entrada, saída ou mudança de estado sem evidência temporal.",
       "Use no máximo uma observação principal e até cinco tags.",
       "Só descreva entidades necessárias para sustentar o acontecimento.",
       "Mantenha o resumo preferencialmente abaixo de 220 caracteres.",
