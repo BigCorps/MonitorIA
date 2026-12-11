@@ -2,6 +2,7 @@ import {NextResponse} from "next/server";
 import {z} from "zod";
 import {getAuthenticatedUser} from "@/src/lib/auth";
 import {getCurrentOrganization} from "@/src/lib/dashboard-data";
+import {authorizeHistoricalOfficialClip} from "@/src/pdv-legal/official-zone-history";
 import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 export const runtime="nodejs";
@@ -35,7 +36,7 @@ export async function GET(request:Request,{params}:{params:Promise<{clipId:strin
    admin.from("camera_entitlements").select("monitoring_allowed,plan_code,clip_enabled,capture_ends_at")
     .eq("organization_id",org.id).eq("camera_id",clip.camera_id).maybeSingle(),
   ]);
-  if(sale.error||binding.error||entitlement.error||!sale.data||!binding.data||
+  if(sale.error||binding.error||entitlement.error||!sale.data||(!binding.data&&!await authorizeHistoricalOfficialClip(admin,org.id,clip))||
      entitlement.data?.monitoring_allowed!==true||entitlement.data?.plan_code!=="intensive"||entitlement.data?.clip_enabled!==true||
      entitlement.data.capture_ends_at&&Date.parse(entitlement.data.capture_ends_at)<=Date.now())return gone();
   }
