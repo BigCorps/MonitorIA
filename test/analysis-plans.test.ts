@@ -6,12 +6,12 @@ import {
 } from "../src/lib/analysis-plans.js";
 import { getAgentPlan } from "../agent/src/plans.js";
 
-test("modo econômico observa localmente com intervalo maior e envia um quadro", () => {
+test("modo econômico observa localmente com intervalo maior e permite até três quadros", () => {
   assert.equal(
     CAMERA_ANALYSIS_PLANS.basic.captureIntervalSeconds,
     3,
   );
-  assert.equal(getAgentPlan("basic").maximumFrames, 1);
+  assert.equal(getAgentPlan("basic").maximumFrames, 3);
 });
 
 test("modo equilibrado envia até três quadros", () => {
