@@ -49,7 +49,7 @@ export default async function BillingPage({
   const canManage = ["owner", "admin"].includes(
     organization.role,
   );
-  const billing = canManage
+  const loadedBilling = canManage
     ? await getBillingDashboardData(
         organization.id,
         query.invoice ?? null,
@@ -60,6 +60,16 @@ export default async function BillingPage({
         selectedItems: [],
         selectedPayment: null,
       };
+
+  // A void legacy invoice is not the current managed plan. Keep its
+  // accounting history intact; do not make it selectable or payable here.
+  const billing = managed ? {
+    ...loadedBilling,
+    invoices: loadedBilling.invoices.filter(invoice => invoice.status !== "void"),
+    ...(loadedBilling.selectedInvoice?.status === "void" ? {
+      selectedInvoice: null, selectedItems: [], selectedPayment: null,
+    } : {}),
+  } : loadedBilling;
 
   return (
     <main className="dashboard-shell">
@@ -95,7 +105,7 @@ export default async function BillingPage({
         <DashboardSectionTabs group="settings" />
 
 
-        {managed&&canManage?<section className={styles.invoiceCard} style={{marginBottom:16}}><div className={styles.invoiceHeading}><div><span>PLANO PERSONALIZADO</span><h2>{managed.cameraCount} câmeras · {managed.siteCount} estabelecimentos</h2><p>Monitoramento configurado pela equipe MonitorIA conforme sua operação.</p></div></div></section>:null}
+        {managed&&canManage?<section className={styles.invoiceCard} style={{marginBottom:16}}><div className={styles.invoiceHeading}><div><span>PLANO PERSONALIZADO</span><h2>{formatBrl(managed.monthlyAmountCents)} / mês</h2><p>{managed.cameraCount} câmeras · {managed.siteCount} estabelecimentos</p><p>Monitoramento configurado pela equipe da MonitorIA conforme sua operação.</p></div></div></section>:null}
         {query.message ? (
           <div className={styles.successNotice}>
             {query.message}
