@@ -154,7 +154,7 @@ export function resolveVisionRouteExecution(
         process.env.VISION_MAX_OUTPUT_ECONOMIC,
         1800,
       ),
-      maximumFrames: 1,
+      maximumFrames: code === "intensive" ? 4 : 3,
       verifierModel: code === "intensive" ? verifierModel : null,
     };
   }
