@@ -2,7 +2,8 @@ import {NextResponse,type NextRequest} from "next/server";
 import {z} from "zod";
 import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
-import {PDV_NORMAL_CLIP_ATTEMPTS,pdvClipRetryDelayMs} from "@/src/pdv-legal/sale-clip-recovery";
+import {PDV_SALE_CLIP_SOURCE_WINDOW_MS} from "@/src/pdv-legal/sale-clip-plan";
+import {PDV_NORMAL_CLIP_ATTEMPTS,pdvClipRetryDelayMs,pdvCloudClipCanRetry,pdvCloudClipRetryDelayMs} from "@/src/pdv-legal/sale-clip-recovery";
 import {recoverPdvUploadedClip,type UploadedClipRow} from "@/src/pdv-legal/uploaded-clip-recovery";
 import {loadLocalPdvCaptureGrants,localGrantMatches} from "@/src/pdv/local-receipt-clip-queue";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
@@ -90,17 +91,20 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
   // bypass the live claim or accept a guessed duration or checksum.
   const linuxRecovery=agent.platform==="linux"&&!row.local_module_id&&
     (v.errorCode==="video_preview_upload_failed"||v.errorCode==="pdv_sale_capture_failed"||Number(row.attempts)>=PDV_NORMAL_CLIP_ATTEMPTS);
-  const linuxWorker=linuxRecovery?await admin.from("pdv_local_inference_workers").select("agent_id")
+  const linuxWorker=agent.platform==="linux"&&!row.local_module_id?await admin.from("pdv_local_inference_workers").select("agent_id")
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).eq("camera_id",row.camera_id).eq("enabled",true).maybeSingle():null;
+  if(linuxWorker?.error)return response({ok:false,error:"storage_unavailable"},503);
+  const cloudCapture=!!linuxWorker?.data;
   if(((agent.androidMode==="pdv"&&v.errorCode==="video_preview_upload_failed")||
       (linuxRecovery&&!linuxWorker?.error&&!!linuxWorker?.data))&&await recoverPdvUploadedClip(admin,row as UploadedClipRow,v.claimToken))
     return response({ok:true,status:"ready"});
-  const attempts=Number(row.attempts),unavailable=attempts>=PDV_NORMAL_CLIP_ATTEMPTS;
-  const errorCode=v.errorCode??"agent_capture_failed";
+  const attempts=Number(row.attempts),errorCode=v.errorCode??"agent_capture_failed",now=Date.now();
+  const unavailable=cloudCapture?!pdvCloudClipCanRetry(attempts,row.requested_start_at,now,PDV_SALE_CLIP_SOURCE_WINDOW_MS,errorCode):attempts>=PDV_NORMAL_CLIP_ATTEMPTS;
+  if(cloudCapture)console.warn("pdv_cloud_capture_failure",{requestId,attempts,errorCode,terminal:unavailable});
   const completed=await admin.from("pdv_sale_clips").update({
     status:unavailable?"unavailable":"retry",claim_token:null,lease_expires_at:null,
-    next_attempt_at:new Date(Date.now()+pdvClipRetryDelayMs(attempts)).toISOString(),
-    error_code:unavailable?"retry_exhausted":errorCode,updated_at:new Date().toISOString(),
+    next_attempt_at:new Date(now+(cloudCapture?pdvCloudClipRetryDelayMs(attempts):pdvClipRetryDelayMs(attempts))).toISOString(),
+    error_code:unavailable&&!cloudCapture?"retry_exhausted":errorCode,updated_at:new Date().toISOString(),
   }).eq("id",requestId).eq("claim_token",v.claimToken).eq("status","claimed").select("id").maybeSingle();
   if(completed.error||!completed.data)return response({ok:false,error:"completion_conflict"},409);
   return response({ok:true,status:unavailable?"unavailable":"retry"});
