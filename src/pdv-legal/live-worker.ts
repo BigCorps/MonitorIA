@@ -34,20 +34,62 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Chamado exclusivamente pela rota protegida. Em ambiente não autorizado,
  * sai SEM acessar banco ou PDV. Não guarda secrets no Agent nem no browser.
  */
-export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
+type AdditionalOfficialBranch = Readonly<{ organizationId: string; branchId: string; apiToken: string }>;
+
+export function parseAdditionalOfficialBranches(raw: string | undefined, organizationId: string, primaryBranch: string): AdditionalOfficialBranch[] {
+  if (!raw || raw.length > 8192 || !uuid.test(organizationId)) return [];
+  try {
+    const input: unknown = JSON.parse(raw);
+    if (!Array.isArray(input) || input.length > 4) return [];
+    const branches: AdditionalOfficialBranch[] = [];
+    for (const value of input) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+      const { organizationId: org, branchId, apiToken } = value as Record<string, unknown>;
+      if (org !== organizationId || typeof branchId !== "string" || !/^[1-9]\d{0,9}$/.test(branchId) ||
+          branchId === primaryBranch || branches.some(row => row.branchId === branchId) ||
+          typeof apiToken !== "string" || !apiToken.trim() || apiToken !== apiToken.trim() ||
+          apiToken.length > 400 || /[\u0000-\u001f]/.test(apiToken)) return [];
+      branches.push({ organizationId, branchId, apiToken });
+    }
+    return branches;
+  } catch { return []; }
+}
+
+/** Independent fiscal-only lane. Does not change the existing primary cycle or
+ * assume the new branch's camera/terminal clock is calibrated. */
+export async function runAdditionalOfficialPdvMonitoringCycle(): Promise<PdvCycleResult> {
+  const env = process.env;
+  if (env.PDV_LEGAL_ADDITIONAL_OFFICIAL_ENABLED !== "true") return off();
+  const org = env.PDV_LEGAL_PILOT_ORGANIZATION_ID ?? "";
+  const branches = parseAdditionalOfficialBranches(env.PDV_LEGAL_ADDITIONAL_OFFICIAL_BRANCHES_JSON,
+    org, env.PDV_LEGAL_PILOT_BRANCH_CODE ?? "");
+  const authorized = getAuthorizedPdvBranches(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON, org);
+  const eligible = branches.filter(row => authorized.some(a => a.code === row.branchId));
+  if (!eligible.length) return off();
+  // One additional branch per scheduled run, with the original organization-wide
+  // read budget and independent branch leases/checkpoints.
+  const branch = eligible[Math.floor(Date.now() / 60_000) % eligible.length]!;
+  return runPdvBranchMonitoringCycle(branch);
+}
+
+export async function runPdvMonitoringCycle(): Promise<PdvCycleResult> {
+  return runPdvBranchMonitoringCycle();
+}
+
+async function runPdvBranchMonitoringCycle(additional?: AdditionalOfficialBranch):Promise<PdvCycleResult>{
   const env=process.env;
   const org=env.PDV_LEGAL_PILOT_ORGANIZATION_ID??"";
-  const branch=env.PDV_LEGAL_PILOT_BRANCH_CODE??"";
+  const branch=additional?.branchId ?? env.PDV_LEGAL_PILOT_BRANCH_CODE ?? "";
   const tz=env.PDV_LEGAL_VERIFIED_TIME_ZONE??"";
-  const provider=env.PDV_LEGAL_API_PROVIDER;
+  const provider=additional ? "official" : env.PDV_LEGAL_API_PROVIDER;
   // The deployed pilot historically used the tabletcloud flag for both providers.
   // Ideal Life is authorized for the official credential only.
   const officialRequired=provider==="official" ||
     (org==="551ce365-83ed-40b4-9b28-574e0adb228f" && branch==="37766");
   // Fiscal-only collection is explicitly scoped to the same authorized pilot.
   // It never certifies provider clock precision or enables visual reconciliation.
-  const fiscalOnly=env.PDV_LEGAL_FISCAL_ONLY_ENABLED==="true";
-  const clockCalibrated=env.PDV_LEGAL_CLOCK_CALIBRATED==="true";
+  const fiscalOnly=!!additional || env.PDV_LEGAL_FISCAL_ONLY_ENABLED==="true";
+  const clockCalibrated=!additional && env.PDV_LEGAL_CLOCK_CALIBRATED==="true";
   if(env.PDV_LEGAL_CRON_ENABLED!=="true" ||
      env.PDV_LEGAL_SYNC_ENABLED!=="true" ||
      env.PDV_LEGAL_MONITORING_ENABLED!=="true" ||
@@ -72,7 +114,9 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   try {
     secure=decryptPdvCredentials(org,connection.data.credential_ciphertext,
       env.PDV_LEGAL_CREDENTIALS_KEY_B64);
-    officialCredentials=getOfficialPdvCredentials(secure,branch);
+    officialCredentials=additional
+      ? {code:branch,apiToken:additional.apiToken,clientId:branch}
+      : getOfficialPdvCredentials(secure,branch);
   }catch{return {status:"manual_review",salesStored:0};}
   const {PDV_LEGAL_INTEGRATION_USERNAME:username,PDV_LEGAL_INTEGRATION_PASSWORD:password}=env;
   if(!officialCredentials && (officialRequired || !username || !password))return off();
@@ -155,7 +199,7 @@ export async function runPdvMonitoringCycle():Promise<PdvCycleResult>{
   const recentHealthy=Number.isFinite(recentAt)&&now.getTime()-recentAt<=4*60_000;
   // Keep historical recovery opt-in for official branches. The legacy lane
   // remains contiguous and is scheduled only after a healthy recent cycle.
-  const historySuspended=!!officialCredentials && env.PDV_LEGAL_OFFICIAL_HISTORY_ENABLED!=="true";
+  const historySuspended=!!additional || (!!officialCredentials && env.PDV_LEGAL_OFFICIAL_HISTORY_ENABLED!=="true");
   const historicalLag=Number.isFinite(lastSuccess)&&now.getTime()-lastSuccess>10*60_000;
   const useRecent=historySuspended || (historicalLag && (!recentHealthy || now.getUTCMinutes()%3!==0));
   if(!useRecent){
