@@ -158,11 +158,15 @@ export default async function DashboardPage({ searchParams }: Props) {
   const completed = progress.filter(Boolean).length;
   const setupComplete = completed === progress.length;
 
+  const connectedSiteCount = new Set(cameras.filter(camera =>
+    camera.sourceKind === "live_camera" && camera.status === "online" && camera.pairingStatus === "paired"
+  ).map(camera => camera.siteId)).size;
+
   const metrics = [
     { label: "Câmeras conectadas", value: String(sourceContext.liveCameraCount),
       helper: sourceContext.liveCameraCount ? "monitoramento contínuo" : "aguardando configuração" },
-    { label: "Computadores online", value: String(sourceContext.agentOnlineCount),
-      helper: sourceContext.agentOnlineCount ? "monitoramento contínuo ativo" : "nenhum computador online" },
+    { label: "Locais conectados", value: String(connectedSiteCount),
+      helper: connectedSiteCount ? "locais com câmera online" : "nenhum local conectado" },
     {
       label: "Hoje",
       value: String(data.eventsToday),
@@ -172,7 +176,7 @@ export default async function DashboardPage({ searchParams }: Props) {
     },
     {
       label: "Plano atual",
-      value: managed?"Personalizado":vipProject?.status === "active"
+      value: managed?"Integração":vipProject?.status === "active"
         ? `VIP ${vipProject.selectedPlanCode.replace(/^vip/i, "")}`
         : planLabels[organization.planCode] ?? organization.planCode,
       helper: "configuração da organização",
@@ -409,7 +413,7 @@ export default async function DashboardPage({ searchParams }: Props) {
                   : "Verificação necessária"}
               </strong>
               <p>
-                Banco {data.databaseReady ? "conectado" : "indisponível"} · {sourceContext.agentOnlineCount} computador(es) online · dados guardados por {data.retention.metadata_days} dias
+                Banco {data.databaseReady ? "conectado" : "indisponível"} · {connectedSiteCount} local(is) conectado(s) · dados guardados por {data.retention.metadata_days} dias
               </p>
             </div>
           </div>
