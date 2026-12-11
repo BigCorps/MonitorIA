@@ -2,6 +2,7 @@ import "server-only";
 import {createHash} from "node:crypto";
 import {z} from "zod";
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {loadIntegrationAssignmentGroups} from "./integration-assignment";
 import {describeLocalPdvCandidate} from "./sale-evidence-presentation";
 
 const count=z.number().int().min(1).max(100).nullable();
@@ -26,10 +27,17 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
  if(workers.error||!workers.data?.length)return result;
  const allowed=eligible.filter(c=>workers.data.some(w=>w.agent_id===c.agent_id&&w.camera_id===c.camera_id));
  if(!allowed.length)return result;
- const branches=await db.from("pdv_legal_official_branches").select("branch_code,terminal_ids,target_camera_id,target_zone_id")
+ // Reuse the exact active capture authorization, including legacy-shaped
+ // bindings of official branches whose optional onboarding target is null.
+ const groups=await loadIntegrationAssignmentGroups(db,org,[...new Set(allowed.map(c=>c.camera_id))]);
+ const branches=await db.from("pdv_legal_official_branches").select("branch_code,terminal_ids")
   .eq("organization_id",org).eq("status","enabled").eq("capture_enabled",true).in("branch_code",[...new Set(allowed.map(c=>c.branch_code))]);
  if(branches.error||!branches.data)return result;
- const scoped=allowed.filter(c=>branches.data.some(b=>b.branch_code===c.branch_code&&b.target_camera_id===c.camera_id&&b.target_zone_id===c.zone_id&&b.terminal_ids?.includes(c.terminal_id)));
+ const scoped=allowed.filter(c=>{
+  const grants=groups[c.camera_id]??[];
+  return grants.length===1&&grants[0]!.branchId===c.branch_code&&grants[0]!.terminalId===c.terminal_id.toUpperCase()&&grants[0]!.zoneId===c.zone_id&&
+   branches.data.some(b=>b.branch_code===c.branch_code&&b.terminal_ids?.includes(c.terminal_id.toUpperCase()));
+ });
  if(!scoped.length)return result;
  const zones=await db.from("camera_zones").select("id,polygon,camera_profile_id").eq("organization_id",org).eq("zone_type","service").in("id",[...new Set(scoped.map(c=>c.zone_id))]);
  if(zones.error||!zones.data)return result;
