@@ -200,7 +200,7 @@ export default async function DashboardPage({ searchParams }: Props) {
         <header className="dashboard-header">
           <div>
             <span className="dashboard-eyebrow">
-              VISÃO GERAL · {site.name.toUpperCase()}
+              VISÃO GERAL · {(managedOperational ? organization.name : site.name).toUpperCase()}
             </span>
             <h1>{greeting(site.timezone)}. Veja o que importa agora.</h1>
             <p>
