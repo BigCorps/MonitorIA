@@ -1,5 +1,4 @@
 import "server-only";
-import {loadLocalPdvCameraIds} from "@/src/lib/pdv-module-sales-data";
 import {createClient} from "@/src/lib/supabase/server";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {getCurrentOrganization} from "@/src/lib/dashboard-data";
@@ -77,7 +76,7 @@ export async function loadDailyReport(scope:Scope){
  return loadOrganizationDailyReport(organization,scope,await createClient(),"session");
 }
 /** Internal cron-only entry, no caller-controlled organization from HTTP. */
-async function loadReportWindow(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>,rolling=false){
+async function loadReportWindow(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>,rolling=false,rollingCameraIds?:readonly string[]){
  const [sitesRes,camerasRes,entitlements]=await Promise.all([
   client.from("sites").select("id,name,timezone,created_at").eq("organization_id",organization.id).order("created_at").order("id").limit(101),
   client.from("cameras").select("id,site_id,name,source_kind,created_at").eq("organization_id",organization.id).order("id").limit(501),
@@ -123,7 +122,7 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
    if(e.access_source==="trial"&&(!e.period_starts_at||!e.capture_ends_at||Date.parse(to)<=Date.parse(e.period_starts_at)||Date.parse(from)>=Date.parse(e.capture_ends_at)))return false;
    return true;
  });
- const selected=visible.filter(c=>(!selectedSite||c.site_id===selectedSite)&&(!scope.camera||c.id===scope.camera));
+ const selected=visible.filter(c=>(!selectedSite||c.site_id===selectedSite)&&(!scope.camera||c.id===scope.camera)&&(!rolling||!rollingCameraIds||rollingCameraIds.includes(String(c.id))));
  if(!selected.length)return {empty:true as const,organization,day,sites,cameras:visible};
  const ids=selected.map(c=>String(c.id));
  // PDV reads via the existing authorized gate; its display cap does not apply here.
@@ -140,10 +139,9 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
  const matchedBindings=bindings.filter(b=>(!scope.branch||b.branchCode===scope.branch)&&(!scope.terminal||b.terminalId===scope.terminal));
  if(fiscalFilter&&!matchedBindings.length)return null;
  const reportCameraIds=fiscalFilter?[...new Set(matchedBindings.map(b=>b.cameraId))]:ids;
- // Rolling timeline uses the same dedicated camera scope as the event list.
- // Daily report stays unchanged until local fiscal report aggregation is implemented.
- const localDedicated=rolling?new Set(await loadLocalPdvCameraIds({organizationId:organization.id,cameraIds:ids})):new Set<string>();
- const conventional=fiscalFilter?[]:ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id)&&!localDedicated.has(id));
+ // The monitoring timeline includes independent events from all cameras,
+ // including the cash register. Historical daily report rules stay unchanged.
+ const conventional=fiscalFilter?[]:rolling?ids:ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id));
  const queryEvents=()=>client.from("events").select("id,started_at,camera_id,trial_run_id,outside_declared_hours,after_confirmed_closing",{count:"exact"})
    .eq("organization_id",organization.id).in("camera_id",conventional).gte("started_at",from).lt("started_at",to).is("deleted_at",null).gt("expires_at",now)
    .or("human_verdict.is.null,human_verdict.neq.irrelevant").order("started_at").order("id");
@@ -280,11 +278,11 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
 
 /** Same authorization, retention and fiscal visibility as the daily report.
  * No historical report generation, media, analysis, or push dispatch. */
-export async function loadRollingActivity(expectedOrganizationId:string,siteId?:string){
+export async function loadRollingActivity(expectedOrganizationId:string,siteId?:string,cameraIds?:readonly string[]){
  const actor=await requirePushActor();
  const organization=await getCurrentOrganization(actor.userId);
  if(!organization||organization.id!==actor.organizationId||organization.id!==expectedOrganizationId)return null;
- const window=await loadReportWindow(organization,siteId?{site:siteId}:{},await createClient(),true);
+ const window=await loadReportWindow(organization,siteId?{site:siteId}:{},await createClient(),true,cameraIds);
  if(!window||window.empty)return null;
  const {from,to,timezone,events,eventComplete,conventional,configuredIds,fiscalIds,fiscalCameraIds,pdv,rights,selected}=window;
  const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
@@ -313,5 +311,5 @@ export async function loadRollingActivity(expectedOrganizationId:string,siteId?:
  const fiscalAvailable=!!pdv?.connected;
  const coverage=fiscalAvailable?await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:pdv?.reportBranches??[],p_from:from,p_to:to}):null;
  const fiscalComplete=!!pdv?.reportSourceComplete&&seenSales.size===pdv.sales.length&&fiscalIds.every(id=>fiscalCameraIds.has(id))&&!!coverage&&!coverage.error&&coverage.data===true;
- return {hours,period:dateTime.format(start)+" – "+dateTime.format(end),hasEvents:conventional.length>0,eventComplete,hasSales:configuredIds.size>0,fiscalAvailable,fiscalComplete};
+ return {hours,from,to,period:dateTime.format(start)+" – "+dateTime.format(end),hasEvents:conventional.length>0,eventComplete,hasSales:configuredIds.size>0,fiscalAvailable,fiscalComplete};
 }

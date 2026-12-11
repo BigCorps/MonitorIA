@@ -93,60 +93,49 @@ type StarterFrame = {
   activeInTrial: boolean;
 };
 
-async function RollingActivityCard({organizationId,siteId,cameraIds,timeZone}:{organizationId:string;siteId:string;cameraIds:string[];timeZone:string}) {
-  let activity=await loadRollingActivity(organizationId,siteId||undefined).catch(()=>null);
-  // Local PDV modules expose validated receipts during assisted setup even
-  // before commercial camera monitoring is activated. Use that same scope.
-  if(!activity?.hasSales){
-    const now=Date.now();
-    const minute=Number(new Intl.DateTimeFormat("en-US",{timeZone,minute:"numeric"}).format(new Date(now)));
-    const start=Math.floor(now/60000)*60000-minute*60000-23*3600_000;
-    const local=await loadLocalPdvHourlySales({organizationId,cameraIds,from:new Date(start).toISOString(),to:new Date(now).toISOString()});
-    if(local?.connected){
-      const clock=new Intl.DateTimeFormat("pt-BR",{timeZone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-      const dateTime=new Intl.DateTimeFormat("pt-BR",{timeZone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-      const hours=Array.from({length:24},(_,i)=>{
-        const at=start+i*3600_000;
-        const startIso=new Date(at).toISOString();
-        return {startIso,label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(at+3600_000-1),
-          events:activity?.hours.find(h=>h.startIso===startIso)?.events??0,sales:local.counts[i]??0};
-      });
-      activity={hours,period:dateTime.format(start)+" – "+dateTime.format(now),hasEvents:activity?.hasEvents??false,
-        eventComplete:activity?.eventComplete??false,hasSales:true,fiscalAvailable:true,fiscalComplete:false};
-    }
-  }
-  if(!activity)return null;
-  const series=[
-    ...(activity.hasEvents&&(!activity.eventComplete||activity.hours.some(h=>h.events>0))?[{key:"events" as const,label:"Acontecimentos por horário",available:activity.eventComplete,partial:false}]:[]),
-    ...(activity.hasSales?[{key:"sales" as const,label:"Vendas por horário",available:activity.fiscalAvailable,partial:!activity.fiscalComplete}]:[]),
-  ];
-  if(!series.length)return null;
-  return (
-<section className={reportCardStyles.card} style={{padding:"12px 16px",minWidth:0}} aria-label="Atividade das últimas 24 horas">
-  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap",marginBottom:8}}>
-    <div>
-      <h2 style={{fontSize:16,margin:"0 0 4px"}}>Últimas 24 horas</h2>
-      <p style={{fontSize:12,margin:0,color:"var(--dashboard-muted,#526a7d)"}}>{activity.period}</p>
-    </div>
+type ActivityMode="sales"|"events"|"all";
 
-    <Link href="/dashboard/avisos/relatorios" className="panel-secondary-action">
-      Relatórios Diários
-    </Link>
-  </div>
-      {series.map(({key,label,available,partial})=>{
-        const peak=Math.max(1,...activity.hours.map(h=>h[key]));
-        return <div key={key}>
-          <h3 style={{fontSize:13,margin:"6px 0 2px"}}>{label}</h3>
-          {available?<div className={reportStyles.chart} style={{gridTemplateColumns:"repeat(24,minmax(30px,1fr))",padding:"4px 0 6px"}} aria-label={label} tabIndex={0}>
-            {activity.hours.map((h,i)=><Link key={i} href={"/dashboard/events?"+new URLSearchParams({chart_hour:h.startIso,...(siteId?{site:siteId}:{}),...(key==="sales"?{type:"pdv_sale"}:{stream:"events"})})} prefetch={false} scroll={false} className={reportStyles.hour} style={{color:"inherit",textDecoration:"none",cursor:"pointer",borderRadius:3}} title={"Filtrar: "+h.range+" · "+h[key]+" registros"} aria-label={"Filtrar "+label+": "+h.range+" · "+h[key]+" registros"}>
-              <span>{h[key]||"–"}</span>
-              <div className={reportStyles.track} style={{height:56}}><div className={reportStyles.bar} style={{height:(h[key]/peak*100)+"%"}}/></div>
-              <small>{h.label.slice(0,2)}h</small>
-            </Link>)}
-          </div>:<p style={{fontSize:12,margin:"4px 0"}}>Registros temporariamente indisponíveis.</p>}
-          {available&&partial?<p style={{fontSize:12,margin:"2px 0"}}>*Vendas registradas por hora.</p>:null}
-        </div>;
-      })}
+async function RollingActivityCard({organizationId,siteId,cameraIds,selectedCameraIds,timeZone,mode,localConnected,integrated}:{organizationId:string;siteId:string;cameraIds:string[];selectedCameraIds:string[];timeZone:string;mode:ActivityMode;localConnected:boolean;integrated:boolean}) {
+  if(!cameraIds.length)return null;
+  const activity=await loadRollingActivity(organizationId,siteId||undefined,cameraIds).catch(()=>null);
+  const now=Date.now();
+  const minute=Number(new Intl.DateTimeFormat("en-US",{timeZone,minute:"numeric"}).format(new Date(now)));
+  const fallbackStart=Math.floor(now/60000)*60000-minute*60000-23*3600_000;
+  const from=activity?.from??new Date(fallbackStart).toISOString(),to=activity?.to??new Date(now).toISOString();
+  // Match the provider selected by the existing timeline. Never add local
+  // receipts to a legacy PDV series that the list does not display.
+  const local=localConnected&&mode!=="events"?await loadLocalPdvHourlySales({organizationId,cameraIds,from,to}):null;
+  const clock=new Intl.DateTimeFormat("pt-BR",{timeZone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  const dateTime=new Intl.DateTimeFormat("pt-BR",{timeZone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  const hours=(activity?.hours??Array.from({length:24},(_,i)=>{
+    const at=Date.parse(from)+i*3600_000;
+    return {startIso:new Date(at).toISOString(),label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(at+3600_000-1),events:0,sales:0};
+  })).map((h,i)=>({...h,sales:localConnected?local?.counts[i]??0:h.sales}));
+  const eventsAvailable=activity?.hasEvents===true&&activity.eventComplete;
+  const salesAvailable=localConnected?local?.connected===true:activity?.fiscalAvailable===true;
+  const available=mode==="sales"?salesAvailable:mode==="events"?eventsAvailable:eventsAvailable&&salesAvailable;
+  const label=mode==="sales"?"Vendas por horário":mode==="events"?"Acontecimentos por horário":"Vendas e acontecimentos por horário";
+  const counts=hours.map(h=>({...h,count:mode==="sales"?h.sales:mode==="events"?h.events:h.sales+h.events})).reverse();
+  const peak=Math.max(1,...counts.map(h=>h.count));
+  const partial=mode!=="events"&&(localConnected||!activity?.fiscalComplete);
+  return (
+    <section className={reportCardStyles.card} style={{padding:"12px 16px",minWidth:0}} aria-label="Atividade das últimas 24 horas">
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap",marginBottom:8}}>
+        <div>
+          <h2 style={{fontSize:16,margin:"0 0 4px"}}>Últimas 24 horas</h2>
+          <p style={{fontSize:12,margin:0,color:"var(--dashboard-muted,#526a7d)"}}>{activity?.period??dateTime.format(Date.parse(from))+" – "+dateTime.format(Date.parse(to))}</p>
+        </div>
+        <Link href="/dashboard/avisos/relatorios" className="panel-secondary-action">Relatórios Diários</Link>
+      </div>
+      <h3 style={{fontSize:13,margin:"6px 0 2px"}}>{label}</h3>
+      {available?<div className={reportStyles.chart} style={{gridTemplateColumns:"repeat(24,minmax(30px,1fr))",padding:"4px 0 6px"}} aria-label={label} tabIndex={0}>
+        {counts.map((h,i)=><Link key={h.startIso} href={"/dashboard/events?"+new URLSearchParams({chart_hour:h.startIso,...(siteId?{site:siteId}:{}),...(selectedCameraIds.length?{cameras:cameraSelectionCsv(selectedCameraIds)}:{}),...(integrated?{stream:mode}:{stream:"events"})})} prefetch={false} scroll={false} className={reportStyles.hour} aria-current={i===0?"time":undefined} style={{color:"inherit",textDecoration:"none",cursor:"pointer",borderRadius:3}} title={"Filtrar: "+h.range+" · "+h.count+" registros"} aria-label={"Filtrar "+label+": "+h.range+" · "+h.count+" registros"+(i===0?" · hora atual":"")}>
+          <span>{h.count}</span>
+          <div className={reportStyles.track} style={{height:56}}><div className={reportStyles.bar} style={{height:(h.count/peak*100)+"%"}}/></div>
+          <small>{h.label.slice(0,2)}h</small>
+        </Link>)}
+      </div>:<p style={{fontSize:12,margin:"4px 0"}}>Registros temporariamente indisponíveis para esta visualização.</p>}
+      {available?<p style={{fontSize:11,margin:"2px 0",color:"var(--dashboard-muted,#526a7d)"}}>{mode==="sales"?"Vendas registradas":mode==="events"?"Acontecimentos analisados":"Vendas registradas + acontecimentos analisados"} · do horário atual ao mais antigo.{partial?" Cobertura fiscal não verificada integralmente.":""}</p>:null}
     </section>
   );
 }
@@ -449,11 +438,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
         <DashboardSectionTabs group="monitoring" />
 
-        {sites.length>1?<nav aria-label="Estabelecimento" style={{display:"flex",gap:8,flexWrap:"wrap",margin:"8px 0 12px"}}>
+        {sites.length>1?<nav aria-label="Estabelecimento" className={styles.unitSelector}>
           {[{id:"",name:"Todos os locais"},...sites].map(site=><Link key={site.id||"all"} href={unitHref(site.id)} prefetch={false} scroll={false} aria-current={siteId===site.id?"page":undefined} className={siteId===site.id?"panel-primary-action":"panel-secondary-action"} style={{padding:"8px 14px",borderRadius:10}}>{site.name}</Link>)}
         </nav>:null}
-        <Suspense key={siteId||"all"} fallback={null}>
-          <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={cameras.filter(c=>!siteId||c.siteId===siteId).map(c=>c.id)} timeZone={timeZone}/>
+        <Suspense key={siteId+":"+activeStream+":"+cameraSelectionCsv(cameraIds)} fallback={null}>
+          <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={eligibleCameras.map(c=>c.id)} selectedCameraIds={cameraIds} timeZone={timeZone} mode={pdv.connected?activeStream:"events"} localConnected={localConnected} integrated={pdv.connected}/>
         </Suspense>
 
         {pdv.connected?<nav className={styles.streamSelector} aria-label="Exibir registros">
