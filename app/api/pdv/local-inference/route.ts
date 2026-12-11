@@ -17,7 +17,7 @@ const uuid=z.string().uuid(),sha=z.string().regex(/^[a-f0-9]{64}$/);
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const count=z.number().int().min(1).max(100).nullable();
 const pass=z.object({status:z.enum(["candidate","inconclusive","not_run"]),candidateCount:count,elapsedSeconds:z.number().min(0).max(900).optional()}).passthrough();
-const revision=z.enum(["qwen-v1","hybrid-v1","hybrid-v2"]);
+const revision=z.enum(["qwen-v1","hybrid-v1","hybrid-v2","hybrid-v3"]);
 const reportSchema=z.object({engineRevision:revision.optional(),method:z.literal("pdv_local_qualification_v1"),production:z.literal(false),externalApiCalls:z.literal(0),video:z.object({duration:z.number().positive().max(200),width:z.number().int().positive(),height:z.number().int().positive(),decodedFrames:z.number().int().min(2).max(400)}).passthrough(),tracks:pass,snapshots:pass}).passthrough();
 const reviewScope={clipId:uuid,leaseId:uuid,videoSha256:sha,zoneSha256:sha};
 const reviewFrame=z.object({offsetMs:z.number().int().min(0).max(200000),jpeg:z.string().max(180000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict();
@@ -59,12 +59,12 @@ export async function POST(request:NextRequest){
    admin.from("camera_zones").select("id,polygon,camera_profile_id").eq("organization_id",org).in("id",zoneIds).eq("zone_type","service")
   ]);
   if(branch.error||zones.error||!branch.data||branch.data.site_id!==cam.data.site_id||!branch.data.terminal_ids?.includes(g.terminalId)||!zones.data?.some(z=>z.id===g.zoneId))return reply({ok:false,error:"scope_changed"},403);
-  const frozenZones=new Map<string,{polygon:number[][];zoneHash:string}>();
+  const frozenZones=new Map<string,{polygon:number[][];zoneHash:string;profileId:string}>();
   for(const zone of zones.data??[]){
    const parsed=z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(3).max(24).safeParse(zone.polygon);
    if(!parsed.success)continue;
    const polygon=parsed.data.map(p=>[p.x,p.y]);
-   frozenZones.set(zone.id,{polygon,zoneHash:createHash("sha256").update(JSON.stringify({profile:zone.camera_profile_id,polygon})).digest("hex")});
+   frozenZones.set(zone.id,{polygon,profileId:zone.camera_profile_id,zoneHash:createHash("sha256").update(JSON.stringify({profile:zone.camera_profile_id,polygon})).digest("hex")});
   }
   const now=new Date().toISOString();
   const source=()=>admin.from("pdv_sale_clips").select("id,zone_id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at")
@@ -86,7 +86,7 @@ export async function POST(request:NextRequest){
    const result=await admin.from("pdv_local_inference_results").select("status,engine_revision,report")
      .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("lease_id",input.leaseId)
      .eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).maybeSingle();
-   if(result.error||!result.data||result.data.engine_revision!=="hybrid-v2"||result.data.status==="claimed"||result.data.report?.reviewRouting?.needsComplement!==true)return reply({ok:false,error:"review_denied"},403);
+   if(result.error||!result.data||!["hybrid-v2","hybrid-v3"].includes(result.data.engine_revision)||result.data.status==="claimed"||result.data.report?.reviewRouting?.needsComplement!==true)return reply({ok:false,error:"review_denied"},403);
    if(input.action==="review-permit"){
     const permit=await admin.rpc("reserve_pdv_local_luna",{p_agent:agent,p_org:org,p_clip:input.clipId,p_lease:input.leaseId,p_video:input.videoSha256,p_zone:zoneHash});
     return permit.error?reply({ok:false,error:"review_unavailable"},503):reply({ok:true,permitId:permit.data??null});
@@ -159,26 +159,39 @@ export async function POST(request:NextRequest){
    const frozen=frozenZones.get(clip.zone_id);if(!frozen)continue;
    const {polygon,zoneHash}=frozen;
    if(!sha.safeParse(clip.content_sha256).success||!Number.isSafeInteger(Number(clip.byte_size))||Number(clip.byte_size)<10000||Number(clip.byte_size)>100*1024*1024)continue;
-   const prior=await admin.from("pdv_local_inference_results").select("status,lease_id,lease_until,engine_revision,previous_report,hybrid_v1_report,report,video_sha256,zone_sha256,updated_at").eq("clip_id",clip.id).eq("agent_id",agent).eq("organization_id",org).maybeSingle();
+   const prior=await admin.from("pdv_local_inference_results").select("status,lease_id,lease_until,engine_revision,previous_report,hybrid_v1_report,hybrid_v2_report,report,video_sha256,zone_sha256,updated_at").eq("clip_id",clip.id).eq("agent_id",agent).eq("organization_id",org).maybeSingle();
    if(prior.error)continue;
    // A single upgrade may re-evaluate prior Qwen-only results. Never
    // erase the earlier report or steal a running lease, and never downgrade.
    const fromQwen=prior.data?.engine_revision==="qwen-v1"&&(engine==="hybrid-v1"||engine==="hybrid-v2")&&prior.data.previous_report===null;
    const fromHybrid=prior.data?.engine_revision==="hybrid-v1"&&engine==="hybrid-v2"&&prior.data.hybrid_v1_report===null;
-   const upgrade=prior.data&&prior.data.status!=="claimed"&&(fromQwen||fromHybrid);
+   const fromV2=prior.data?.engine_revision==="hybrid-v2"&&engine==="hybrid-v3"&&prior.data.hybrid_v2_report===null;
+   const archive=fromV2?"hybrid_v2_report":fromHybrid?"hybrid_v1_report":"previous_report";
+   const upgrade=prior.data&&prior.data.status!=="claimed"&&(fromQwen||fromHybrid||fromV2);
    if(prior.data&&!upgrade)continue;
+   let profileContext:Record<string,unknown>|undefined;
+   if(engine==="hybrid-v3"){
+    const [profile,profileZones]=await Promise.all([
+     admin.from("camera_profiles").select("id,version,environment_description,monitoring_goals,ignore_instructions").eq("id",frozen.profileId).eq("camera_id",camera).eq("organization_id",org).maybeSingle(),
+     admin.from("camera_zones").select("id,name,zone_type,description").eq("camera_profile_id",frozen.profileId).eq("organization_id",org).limit(24)
+    ]);
+    if(profile.error||!profile.data||profileZones.error||!profileZones.data?.some(z=>z.id===clip.zone_id))continue;
+    profileContext={version:profile.data.version,environment:String(profile.data.environment_description??"").slice(0,800),
+     goals:profile.data.monitoring_goals,ignore:profile.data.ignore_instructions,
+     zones:profileZones.data.map(z=>({name:String(z.name??"").slice(0,100),type:z.zone_type,description:String(z.description??"").slice(0,300),checkout:z.id===clip.zone_id}))};
+   }
    const lease=randomUUID(),until=new Date(Date.now()+15*60000).toISOString();
    const values={clip_id:clip.id,agent_id:agent,organization_id:org,video_sha256:clip.content_sha256,zone_sha256:zoneHash,lease_id:lease,lease_until:until,status:"claimed",updated_at:now,engine_revision:engine,report:null};
    const signed=await admin.storage.from("pdv-sale-clips").createSignedUrl(org+"/"+camera+"/"+clip.id+".mp4",120);
    if(signed.error||!signed.data?.signedUrl)continue;
    const claimed=prior.data?await admin.from("pdv_local_inference_results").update({
-      ...values,[fromHybrid?"hybrid_v1_report":"previous_report"]:{engineRevision:prior.data.engine_revision,status:prior.data.status,
+      ...values,[archive]:{engineRevision:prior.data.engine_revision,status:prior.data.status,
        report:prior.data.report,videoSha256:prior.data.video_sha256,zoneSha256:prior.data.zone_sha256,updatedAt:prior.data.updated_at}
      }).eq("clip_id",clip.id).eq("agent_id",agent).eq("organization_id",org)
-     .eq("status",prior.data.status).eq("lease_id",prior.data.lease_id).eq("engine_revision",prior.data.engine_revision).is(fromHybrid?"hybrid_v1_report":"previous_report",null).select("clip_id").maybeSingle():
+     .eq("status",prior.data.status).eq("lease_id",prior.data.lease_id).eq("engine_revision",prior.data.engine_revision).is(archive,null).select("clip_id").maybeSingle():
     await admin.from("pdv_local_inference_results").insert(values).select("clip_id").maybeSingle();
    if(claimed.error||!claimed.data)continue;
-   return reply({ok:true,job:{clipId:clip.id,leaseId:lease,videoSha256:clip.content_sha256,zoneSha256:zoneHash,polygon,byteSize:Number(clip.byte_size),url:signed.data.signedUrl}});
+   return reply({ok:true,job:{clipId:clip.id,leaseId:lease,videoSha256:clip.content_sha256,zoneSha256:zoneHash,polygon,...(profileContext?{profileContext}:{}),byteSize:Number(clip.byte_size),url:signed.data.signedUrl}});
   }
   return reply({ok:true,job:null});
  }catch{return reply({ok:false,error:"unavailable"},503);}
