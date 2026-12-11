@@ -13,7 +13,7 @@ const uuid=z.string().uuid(),sha=z.string().regex(/^[a-f0-9]{64}$/);
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const count=z.number().int().min(1).max(100).nullable();
 const pass=z.object({status:z.enum(["candidate","inconclusive","not_run"]),candidateCount:count,elapsedSeconds:z.number().min(0).max(900).optional()}).passthrough();
-const revision=z.enum(["qwen-v1","hybrid-v1"]);
+const revision=z.enum(["qwen-v1","hybrid-v1","hybrid-v2"]);
 const reportSchema=z.object({engineRevision:revision.optional(),method:z.literal("pdv_local_qualification_v1"),production:z.literal(false),externalApiCalls:z.literal(0),video:z.object({duration:z.number().positive().max(200),width:z.number().int().positive(),height:z.number().int().positive(),decodedFrames:z.number().int().min(2).max(400)}).passthrough(),tracks:pass,snapshots:pass}).passthrough();
 const requestSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("next"),engineRevision:revision.optional()}).strict(),
@@ -86,22 +86,23 @@ export async function POST(request:NextRequest){
   if(clips.error)return reply({ok:false,error:"unavailable"},503);
   for(const clip of clips.data??[]){
    if(!sha.safeParse(clip.content_sha256).success||!Number.isSafeInteger(Number(clip.byte_size))||Number(clip.byte_size)<10000||Number(clip.byte_size)>100*1024*1024)continue;
-   const prior=await admin.from("pdv_local_inference_results").select("status,lease_id,lease_until,engine_revision,previous_report,report,video_sha256,zone_sha256,updated_at").eq("clip_id",clip.id).eq("agent_id",agent).eq("organization_id",org).maybeSingle();
+   const prior=await admin.from("pdv_local_inference_results").select("status,lease_id,lease_until,engine_revision,previous_report,hybrid_v1_report,report,video_sha256,zone_sha256,updated_at").eq("clip_id",clip.id).eq("agent_id",agent).eq("organization_id",org).maybeSingle();
    if(prior.error)continue;
    // A single upgrade may re-evaluate prior Qwen-only results. Never
    // erase the earlier report or steal a running lease, and never downgrade.
-   const upgrade=prior.data&&engine==="hybrid-v1"&&prior.data.engine_revision==="qwen-v1"&&
-      prior.data.status!=="claimed"&&prior.data.previous_report===null;
+   const fromQwen=prior.data?.engine_revision==="qwen-v1"&&(engine==="hybrid-v1"||engine==="hybrid-v2")&&prior.data.previous_report===null;
+   const fromHybrid=prior.data?.engine_revision==="hybrid-v1"&&engine==="hybrid-v2"&&prior.data.hybrid_v1_report===null;
+   const upgrade=prior.data&&prior.data.status!=="claimed"&&(fromQwen||fromHybrid);
    if(prior.data&&!upgrade)continue;
    const lease=randomUUID(),until=new Date(Date.now()+15*60000).toISOString();
    const values={clip_id:clip.id,agent_id:agent,organization_id:org,video_sha256:clip.content_sha256,zone_sha256:zoneHash,lease_id:lease,lease_until:until,status:"claimed",updated_at:now,engine_revision:engine,report:null};
    const signed=await admin.storage.from("pdv-sale-clips").createSignedUrl(org+"/"+camera+"/"+clip.id+".mp4",120);
    if(signed.error||!signed.data?.signedUrl)continue;
    const claimed=prior.data?await admin.from("pdv_local_inference_results").update({
-      ...values,previous_report:{engineRevision:prior.data.engine_revision,status:prior.data.status,
+      ...values,[fromHybrid?"hybrid_v1_report":"previous_report"]:{engineRevision:prior.data.engine_revision,status:prior.data.status,
        report:prior.data.report,videoSha256:prior.data.video_sha256,zoneSha256:prior.data.zone_sha256,updatedAt:prior.data.updated_at}
      }).eq("clip_id",clip.id).eq("agent_id",agent).eq("organization_id",org)
-     .eq("status",prior.data.status).eq("lease_id",prior.data.lease_id).eq("engine_revision","qwen-v1").is("previous_report",null).select("clip_id").maybeSingle():
+     .eq("status",prior.data.status).eq("lease_id",prior.data.lease_id).eq("engine_revision",prior.data.engine_revision).is(fromHybrid?"hybrid_v1_report":"previous_report",null).select("clip_id").maybeSingle():
     await admin.from("pdv_local_inference_results").insert(values).select("clip_id").maybeSingle();
    if(claimed.error||!claimed.data)continue;
    return reply({ok:true,job:{clipId:clip.id,leaseId:lease,videoSha256:clip.content_sha256,zoneSha256:zoneHash,polygon,byteSize:Number(clip.byte_size),url:signed.data.signedUrl}});
