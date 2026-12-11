@@ -112,7 +112,15 @@ export default async function DashboardPage({ searchParams }: Props) {
     getVipProjectForOrganization(organization.id),
   ]);
 
-  if (!assistedSetup && firstRun.stage < 5) {
+  const periodNotice = await getDashboardPeriodNotice(organization.id);
+  // A managed cloud customer with a current paid period may add more cameras
+  // gradually. Do not send them back to first-installation UI for placeholders.
+  // This preference affects presentation only; the normal commercial gate
+  // and per-camera entitlements still decide access and capture.
+  const managedOperational = managed?.operationalDashboard === true &&
+    periodNotice?.kind === "monthly" && Date.parse(periodNotice.expiresAt) > Date.now();
+
+  if (!assistedSetup && !managedOperational && firstRun.stage < 5) {
     const intake = readOnboardingIntake(user.user_metadata);
 
     return (
@@ -142,7 +150,6 @@ export default async function DashboardPage({ searchParams }: Props) {
     }
   }
 
-  const periodNotice = await getDashboardPeriodNotice(organization.id);
   const periodRenderedAt = new Date().toISOString();
 
   // A página comercial apresenta apenas o monitoramento contínuo.
