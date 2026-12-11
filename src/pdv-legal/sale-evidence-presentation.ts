@@ -147,16 +147,25 @@ export function summarizePdvTemporalObservation(raw:unknown):{
 
 /** Candidate-only local results: no model prose, internal labels, confidence percentages,
  * or claim of paid/handed-over items. The published-sale contract is still separate. */
-export function describeLocalPdvCandidate(report:{tracks:{candidateCount:number|null};snapshots:{candidateCount:number|null}}):string {
+export function describeLocalPdvCandidate(report:{engineRevision?:string;tracks:{candidateCount:number|null;excludedObjects?:unknown};snapshots:{candidateCount:number|null;excludedObjects?:unknown}}):string {
  const valid=(n:number|null)=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0&&n<=100?n:null;
  const first=valid(report.tracks.candidateCount),second=valid(report.snapshots.candidateCount);
  const products=(n:number)=>n===1?"1 possível produto":n+" possíveis produtos";
  const lines:string[]=[];
- if(first!==null)lines.push("Ao longo da venda, a câmera identificou "+products(first)+".");
+ if(first!==null)lines.push(report.engineRevision==="hybrid-v3"?"Em um trecho da venda, a análise identificou movimentação de "+products(first)+". A quantidade é parcial; não confirma produtos distintos em todo o vídeo.":"Ao longo da venda, a câmera identificou "+products(first)+".");
  else lines.push("Não foi possível determinar quantos produtos foram movimentados durante a venda.");
  if(second!==null)lines.push("Na segunda conferência, foram estimados "+products(second)+" visíveis ao mesmo tempo no balcão.");
  else lines.push("Não foi possível confirmar a quantidade de produtos visíveis ao mesmo tempo no balcão.");
- if(first===null||second===null||first!==second)lines.push("As imagens precisam de conferência complementar.");
+ if(report.engineRevision==="hybrid-v3"){
+  const names:Record<string,string>={phone:"celular",card:"cartão",keys:"chaves",wallet:"carteira",payment_terminal:"maquininha",receipt:"comprovante",personal_object:"objeto pessoal"};
+  const excluded=new Set<string>();
+  for(const list of [report.tracks.excludedObjects,report.snapshots.excludedObjects]){
+   if(!Array.isArray(list))continue;
+   for(const item of list)if(item&&typeof item==="object"&&typeof item.kind==="string"&&Object.hasOwn(names,item.kind))excluded.add(names[item.kind]!);
+  }
+  if(excluded.size)lines.push("A análise indicou objetos não comerciais excluídos: "+[...excluded].join(", ")+".");
+ }
+ if(first===null||second===null||first!==second||report.engineRevision==="hybrid-v3")lines.push("As imagens precisam de conferência complementar.");
  lines.push("Resultado preliminar. Confira o vídeo; a estimativa não confirma pagamento, entrega ou perda.");
  return lines.join(" ");
 }
