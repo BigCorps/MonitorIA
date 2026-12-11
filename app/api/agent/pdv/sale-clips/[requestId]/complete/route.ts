@@ -88,7 +88,12 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
   // Android has already uploaded the MP4 when preview delivery fails.
   // Validate actual bytes and acknowledge the video independently; never
   // bypass the live claim or accept a guessed duration or checksum.
-  if(agent.androidMode==="pdv"&&v.errorCode==="video_preview_upload_failed"&&await recoverPdvUploadedClip(admin,row as UploadedClipRow,v.claimToken))
+  const linuxRecovery=agent.platform==="linux"&&!row.local_module_id&&
+    (v.errorCode==="video_preview_upload_failed"||v.errorCode==="pdv_sale_capture_failed"||Number(row.attempts)>=PDV_NORMAL_CLIP_ATTEMPTS);
+  const linuxWorker=linuxRecovery?await admin.from("pdv_local_inference_workers").select("agent_id")
+    .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).eq("camera_id",row.camera_id).eq("enabled",true).maybeSingle():null;
+  if(((agent.androidMode==="pdv"&&v.errorCode==="video_preview_upload_failed")||
+      (linuxRecovery&&!linuxWorker?.error&&!!linuxWorker?.data))&&await recoverPdvUploadedClip(admin,row as UploadedClipRow,v.claimToken))
     return response({ok:true,status:"ready"});
   const attempts=Number(row.attempts),unavailable=attempts>=PDV_NORMAL_CLIP_ATTEMPTS;
   const errorCode=v.errorCode??"agent_capture_failed";
