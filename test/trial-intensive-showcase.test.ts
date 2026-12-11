@@ -53,10 +53,13 @@ test("exclusão determinística não dispara cobrança de API mesmo no teste", (
   assert.equal(decision.selectedRoute, "deterministic");
 });
 
-test("plano Econômico pago continua com um quadro", () => {
+test("plano Econômico pago aceita três quadros na chamada principal", () => {
   const decision = assessPreflightComplexity(input(null), "basic");
   const execution = resolveVisionRouteExecution("basic", decision.selectedRoute);
-  assert.equal(execution.maximumFrames, 1);
+  assert.equal(execution.maximumFrames, 3);
+  assert.equal(execution.route, "economic");
+  assert.equal(execution.verifierModel, null);
+  assert.equal(getVisionPlan("basic").maximumFrames, 3);
 });
 
 test("Intensivo mantém limite de 4 frames", () => {
