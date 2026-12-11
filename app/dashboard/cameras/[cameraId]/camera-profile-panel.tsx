@@ -353,6 +353,7 @@ export function CameraProfilePanel({
   const [selectedSourceId, setSelectedSourceId] =
     useState(initialSourceId);
   const [editing, setEditing] = useState(false);
+  const [loadedDimensions,setLoadedDimensions]=useState<{id:string;width:number;height:number}|null>(null);
   const [guidance, setGuidance] = useState("");
   const [operationalContext, setOperationalContext] =
     useState<string>(profile?.operationalContext ?? "custom");
@@ -802,6 +803,8 @@ export function CameraProfilePanel({
               <div className={styles.imageStage}>
                 <img
                   src={selectedFrame.url}
+                  key={selectedFrame.id}
+                  onLoad={event=>setLoadedDimensions({id:selectedFrame.id,width:event.currentTarget.naturalWidth,height:event.currentTarget.naturalHeight})}
                   alt="Imagem de referência selecionada"
                 />
 
@@ -959,8 +962,8 @@ export function CameraProfilePanel({
 
                 <div className={styles.frameMeta}>
                   <span>
-                    {selectedFrame.width ?? "?"} ×{" "}
-                    {selectedFrame.height ?? "?"}
+                    {(loadedDimensions?.id===selectedFrame.id?loadedDimensions.width:selectedFrame.width) ?? "?"} ×{" "}
+                    {(loadedDimensions?.id===selectedFrame.id?loadedDimensions.height:selectedFrame.height) ?? "?"}
                   </span>
                   <span>{formatDate(selectedFrame.capturedAt)}</span>
                 </div>

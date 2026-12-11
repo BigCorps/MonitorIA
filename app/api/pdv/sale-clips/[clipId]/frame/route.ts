@@ -1,4 +1,6 @@
 import {NextResponse} from "next/server";
+import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
+import {correctedCameraImage} from "@/src/lib/camera-image-response";
 import {z} from "zod";
 import {getAuthenticatedUser} from "@/src/lib/auth";
 import {getCurrentOrganization} from "@/src/lib/dashboard-data";
@@ -8,7 +10,7 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const gone=()=>new NextResponse(null,{status:404,headers:{"Cache-Control":"private, no-store"}});
-export async function GET(_request:Request,{params}:{params:Promise<{clipId:string}>}){
+export async function GET(request:Request,{params}:{params:Promise<{clipId:string}>}){
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true")return gone();
  const user=await getAuthenticatedUser();if(!user)return gone();
  const org=await getCurrentOrganization(user.id);if(!org)return gone();
@@ -39,6 +41,11 @@ export async function GET(_request:Request,{params}:{params:Promise<{clipId:stri
   if(sale.error||binding.error||entitlement.error||!sale.data||(!binding.data&&!await authorizeHistoricalOfficialClip(admin,org.id,clip))||
      entitlement.data?.monitoring_allowed!==true||entitlement.data?.plan_code!=="intensive"||entitlement.data?.clip_enabled!==true||
      entitlement.data.capture_ends_at&&Date.parse(entitlement.data.capture_ends_at)<=Date.now())return gone();
+  }
+  if(clip.local_module_id&&new URL(request.url).searchParams.get("original")!=="1"){
+   const geometry=(await loadCameraDisplayGeometry(org.id,[clip.camera_id]))[clip.camera_id];
+   const corrected=await correctedCameraImage(admin,request,{bucket:"pdv-sale-frames",path:org.id+"/"+clip.camera_id+"/"+clipId+".jpg",geometry,id:clipId,maxBytes:524288,sha256:clip.preview_sha256});
+   if(corrected)return corrected;
   }
   const signed=await admin.storage.from("pdv-sale-frames")
     .createSignedUrl(org.id+"/"+clip.camera_id+"/"+clipId+".jpg",Math.min(300,Math.max(1,Math.floor((Date.parse(clip.expires_at)-Date.now())/1000))));

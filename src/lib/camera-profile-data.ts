@@ -2,6 +2,7 @@ import {
   CameraOperationalContextSchema,
   type CameraOperationalContext,
 } from "@/src/contracts/camera-profile";
+import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { createClient } from "@/src/lib/supabase/server";
 import { publicMonitoringGoals } from "@/src/vision/child-safety";
@@ -130,6 +131,7 @@ function operationalContextValue(
 async function signFrames(
   assets: any[],
   currentSourceAssetId: string | null,
+  useCorrectedRoute = false,
 ): Promise<CameraProfileFrameSummary[]> {
   const admin = createAdminClient();
 
@@ -152,7 +154,7 @@ async function signFrames(
 
       return {
         id: String(asset.id),
-        url: result.data.signedUrl,
+        url: useCorrectedRoute?"/api/storage-assets/"+String(asset.id):result.data.signedUrl,
         kind: String(asset.kind),
         capturedAt: asset.captured_at
           ? String(asset.captured_at)
@@ -369,9 +371,11 @@ export async function getCameraProfileWorkspace(
     },
   );
 
+  const displayGeometry=orderedAssets.length?(await loadCameraDisplayGeometry(organizationId,[cameraId]))[cameraId]:undefined;
   const referenceFrames = await signFrames(
     orderedAssets,
     sourceAssetId,
+    Boolean(displayGeometry),
   );
 
   return {

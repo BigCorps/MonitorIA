@@ -1,3 +1,5 @@
+import {correctedCameraImage} from "@/src/lib/camera-image-response";
+import {loadPdvMediaGeometry} from "@/src/pdv-legal/continuous-counting-profile";
 import {temporalEvidenceTtl} from "@/src/pdv-legal/temporal-evidence-ttl";
 import {NextResponse} from "next/server";
 import {createAdminClient} from "@/src/lib/supabase/admin";
@@ -7,7 +9,7 @@ import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "@/src/pdv-legal/te
 import {pdvTemporalSequenceSchema} from "@/src/pdv-legal/temporal-sequence";
 import {resolveTemporalZone,sameTemporalZone} from "@/src/pdv-legal/temporal-zone";
 export const dynamic="force-dynamic";
-export async function GET(_request:Request,context:{params:Promise<{sessionId:string;evidenceId:string}>}){
+export async function GET(request:Request,context:{params:Promise<{sessionId:string;evidenceId:string}>}){
  const unavailable=()=>new NextResponse(null,{status:404,headers:{"Cache-Control":"private, no-store"}});
  if(process.env.PDV_TEMPORAL_API_ENABLED!=="true")return unavailable();
  const user=await getAuthenticatedUser();if(!user)return unavailable();
@@ -31,6 +33,12 @@ export async function GET(_request:Request,context:{params:Promise<{sessionId:st
   const f=frames.find(v=>v?.evidenceId===evidenceId);
   if(!f||typeof f.sha256!=="string"||!/^[a-f0-9]{64}$/.test(f.sha256)||f.storagePath!==`${scope.organizationId}/${sessionId}/${evidenceId}/${f.sha256}.jpg`)return unavailable();
   const ttl=temporalEvidenceTtl(row.data.expires_at);if(ttl<1)return unavailable();
+  if(seq.data.localReceipt&&new URL(request.url).searchParams.get("original")!=="1"){
+   const geometry=await loadPdvMediaGeometry(admin,seq.data);
+   const corrected=await correctedCameraImage(admin,request,{bucket:PDV_TEMPORAL_BUCKET,path:f.storagePath,geometry,id:evidenceId,maxBytes:262144,sha256:f.sha256});
+   if(corrected&&temporalEvidenceTtl(row.data.expires_at)>0)return corrected;
+   if(corrected)return unavailable();
+  }
   const signed=await admin.storage.from(PDV_TEMPORAL_BUCKET).createSignedUrl(f.storagePath,ttl);if(signed.error||!signed.data)return unavailable();
   if(temporalEvidenceTtl(row.data.expires_at)<ttl)return unavailable();
   const target=new URL(signed.data.signedUrl),base=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL??"");
