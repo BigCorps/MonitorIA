@@ -70,6 +70,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/pdv-additional-official",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/pdv-local-evidence",
       "schedule": "* * * * *"
     },
