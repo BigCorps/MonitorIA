@@ -69,3 +69,10 @@ test("migração da Fase 9 limita verificações e corrige a telemetria", async 
   assert.match(sql, /sync_monitoria_daily_escalation_metrics/);
   assert.match(sql, /refresh_monitoria_ai_usage_rollups/);
 });
+
+test("economic routing preserves the available temporal budget of balanced and detailed plans", () => {
+  assert.equal(resolveVisionRouteExecution("basic", "economic").maximumFrames, 1);
+  assert.equal(resolveVisionRouteExecution("standard", "economic").maximumFrames, 3);
+  assert.equal(resolveVisionRouteExecution("intensive", "economic").maximumFrames, 4);
+  assert.equal(resolveVisionRouteExecution("intensive", "deterministic").maximumFrames, 0);
+});
