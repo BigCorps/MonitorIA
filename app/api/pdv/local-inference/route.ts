@@ -6,6 +6,7 @@ import {officialCheckoutZoneIds} from "@/src/pdv-legal/official-zone-history";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {consumeRateLimit} from "@/src/lib/rate-limit";
 import {describeLocalPdvCandidate,summarizePdvTemporalObservation} from "@/src/pdv-legal/sale-evidence-presentation";
+import {reviewLocalLunaCounter} from "@/src/pdv-legal/local-luna-independent-counter";
 import {analyzePdvTemporalSequence} from "@/src/vision/pdv-temporal-provider";
 import {countProbablePdvItems} from "@/src/pdv-legal/sale-visual-comparison";
 import {estimateSimultaneouslyVisibleItems} from "@/src/pdv-legal/counter-visible-estimate";
@@ -121,12 +122,23 @@ export async function POST(request:NextRequest){
    let diagnostic:Record<string,unknown>={status:"inconclusive",reason:"review_failed",providerCalls:1};
    try{
     const coverage={sessionComplete:false,maximumGapMs:gap};
-    const review=await analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:clip.data.zone_id,branchId:g.branchId,terminalId:g.terminalId,
-      startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:75000,maxOutputTokens:3072});
+    const firstRequest=analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:clip.data.zone_id,branchId:g.branchId,terminalId:g.terminalId,
+      startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:75000,maxOutputTokens:4096});
+    const independent=result.data.engine_revision==="hybrid-v3"?reviewLocalLunaCounter(images,frames):Promise.resolve(null);
+    const [reviewResult,counterResult]=await Promise.allSettled([firstRequest,independent]);
+    const counter=counterResult.status==="fulfilled"?counterResult.value:null;
+    if(reviewResult.status!=="fulfilled"){
+     diagnostic={...diagnostic,secondCount:counter?.count??null,independentCounter:counter,providerCalls:result.data.engine_revision==="hybrid-v3"?2:1};
+     throw Error("first_reference_failed");
+    }
+    const review=reviewResult.value;
     const observation=review.result;
     const first=observation?countProbablePdvItems(observation,coverage):null;
-    const second=observation?estimateSimultaneouslyVisibleItems(observation,frames.map(f=>f.evidenceId)):null;
-    diagnostic={status:review.status,reason:review.reason??null,usage:review.usage,firstCount:first?.possibleItems||null,secondCount:second,
+    const sameCallSnapshot=observation?estimateSimultaneouslyVisibleItems(observation,frames.map(f=>f.evidenceId)):null;
+    const second=result.data.engine_revision==="hybrid-v3"?counter?.count??null:sameCallSnapshot;
+    const firstCost=review.usage?.estimatedCostUsd??null,secondCost=counter?.usage.estimatedCostUsd??null;
+    const usage=result.data.engine_revision==="hybrid-v3"?{...review.usage,providerCalls:2,estimatedCostUsd:firstCost!==null&&secondCost!==null?firstCost+secondCost:null,firstCostUsd:firstCost,independentCostUsd:secondCost}:review.usage;
+    diagnostic={status:review.status,reason:review.reason??null,usage,firstCount:first?.possibleItems||null,secondCount:second,independentCounter:counter,sameCallSnapshot,
       description:observation?summarizePdvTemporalObservation(observation)?.description:null,observation,frameOffsets:frames.map(f=>({evidenceId:f.evidenceId,offsetMs:f.offsetMs})),preliminary:true};
    }catch{}
    const saved=await admin.from("pdv_local_luna_reviews").update({status:diagnostic.status==="completed"?"completed":"inconclusive",report:diagnostic})
