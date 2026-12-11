@@ -4,7 +4,7 @@ import {authenticateAgent} from "@/src/lib/agent-auth";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadIntegrationAssignmentGroups} from "@/src/pdv-legal/integration-assignment";
 import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS} from "@/src/pdv-legal/sale-clip-plan";
-import {PDV_NORMAL_CLIP_ATTEMPTS,PDV_UPLOADED_CLIP_ATTEMPTS,PDV_UPLOADED_RECOVERY_WINDOW_MS,pdvClipRetryDelayMs,recoverableUploadedMp4,selectPdvRecoveryCandidates} from "@/src/pdv-legal/sale-clip-recovery";
+import {PDV_NORMAL_CLIP_ATTEMPTS,PDV_CLOUD_CLIP_ATTEMPTS,pdvCloudClipCanRetry,pdvCloudClipRetryDelayMs,PDV_UPLOADED_CLIP_ATTEMPTS,PDV_UPLOADED_RECOVERY_WINDOW_MS,pdvClipRetryDelayMs,recoverableUploadedMp4,selectPdvRecoveryCandidates} from "@/src/pdv-legal/sale-clip-recovery";
 import {loadLocalPdvCaptureGrants,buildLocalPdvQueueRows,localGrantMatches} from "@/src/pdv/local-receipt-clip-queue";
 import {consumeRateLimit,rateLimitHeaders} from "@/src/lib/rate-limit";
 
@@ -87,16 +87,28 @@ export async function GET(request:NextRequest){
   // Cleanup can wait until a PDV poll has returned its current work.
   // Keep the existing inline reaping order for other Agent channels.
   const pdvAndroid=agent.androidMode==="pdv";
+  const cloudWorker=agent.platform==="linux"?await admin.from("pdv_local_inference_workers").select("camera_id").eq("agent_id",agent.id).eq("organization_id",agent.organizationId).eq("enabled",true).maybeSingle():null;
+  if(cloudWorker?.error)return response({ok:false,error:"unavailable"},503);
+  const cloudCamera=cloudWorker?.data&&validIds.includes(cloudWorker.data.camera_id)?cloudWorker.data.camera_id:null;
+  const isCloud=(row:{camera_id:string;local_module_id:string|null})=>!!cloudCamera&&row.camera_id===cloudCamera&&!row.local_module_id;
   const maintainClaims=async()=>{
     const budget=AbortSignal.timeout(6000);
-    const expired=await admin.from("pdv_sale_clips").select("id,attempts")
+    const expired=await admin.from("pdv_sale_clips").select("id,attempts,camera_id,local_module_id,requested_start_at")
       .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
       .in("camera_id",validIds).eq("status","claimed").lt("lease_expires_at",nowIso)
       .order("lease_expires_at",{ascending:true}).limit(32).abortSignal(budget);
     if(expired.error)return false;
+    // Cloud capture is scoped to the exact enabled inference worker.
+    // Preserve the last diagnostic and use the remaining source window.
+    const cloudExpired=(expired.data??[]).filter(isCloud);
+    for(const row of cloudExpired){
+      const attempts=Number(row.attempts),retry=pdvCloudClipCanRetry(attempts,row.requested_start_at,now,PDV_SALE_CLIP_SOURCE_WINDOW_MS,"lease_expired");
+      const result=await admin.from("pdv_sale_clips").update({status:retry?"retry":"unavailable",claim_token:null,lease_expires_at:null,next_attempt_at:new Date(now+pdvCloudClipRetryDelayMs(attempts)).toISOString(),updated_at:nowIso,error_code:"lease_expired"}).eq("id",row.id).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).eq("status","claimed").eq("attempts",attempts).lt("lease_expires_at",nowIso).abortSignal(budget);
+      if(result.error)return false;
+    }
     // Group by attempt so each receipt keeps its original retry deadline.
     const groups=new Map<number,string[]>();
-    for(const row of expired.data??[]){
+    for(const row of (expired.data??[]).filter(row=>!isCloud(row))){
       const attempts=Number(row.attempts);
       const key=Math.min(attempts,PDV_NORMAL_CLIP_ATTEMPTS);
       const ids=groups.get(key)??[];ids.push(row.id);groups.set(key,ids);
@@ -114,11 +126,16 @@ export async function GET(request:NextRequest){
       if(result.error)return false;
     }
 
-    await admin.from("pdv_sale_clips").update({status:"unavailable",claim_token:null,lease_expires_at:null,
+    const exhaustedRows=admin.from("pdv_sale_clips").update({status:"unavailable",claim_token:null,lease_expires_at:null,
       updated_at:nowIso,error_code:"retry_exhausted"})
       .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
-      .in("status",["pending","retry"]).gte("attempts",PDV_NORMAL_CLIP_ATTEMPTS)
-      .abortSignal(budget);
+      .in("status",["pending","retry"]).gte("attempts",PDV_NORMAL_CLIP_ATTEMPTS);
+    const exhaustedResult=await (cloudCamera?exhaustedRows.or("camera_id.neq."+cloudCamera+",local_module_id.not.is.null"):exhaustedRows).abortSignal(budget);
+    if(exhaustedResult.error)return false;
+    if(cloudCamera){
+      const cloudExhausted=await admin.from("pdv_sale_clips").update({status:"unavailable",claim_token:null,lease_expires_at:null,updated_at:nowIso}).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).eq("camera_id",cloudCamera).is("local_module_id",null).in("status",["pending","retry"]).gte("attempts",PDV_CLOUD_CLIP_ATTEMPTS).abortSignal(budget);
+      if(cloudExhausted.error)return false;
+    }
     await admin.from("pdv_sale_clips").update({status:"unavailable",claim_token:null,lease_expires_at:null,
       updated_at:nowIso,error_code:"source_expired_before_capture"})
       .eq("organization_id",agent.organizationId).eq("agent_id",agent.id).in("camera_id",validIds)
@@ -145,13 +162,14 @@ export async function GET(request:NextRequest){
     }
     // A policy failure must not stop the normal recent queue or return 5xx.
   }
-  const pending=await admin.from("pdv_sale_clips")
+  const pendingQuery=admin.from("pdv_sale_clips")
     .select("id,camera_id,zone_id,branch_code,terminal_id,sale_id,local_module_id,part_index,part_count,requested_start_at,requested_end_at,estimated_start,status,attempts")
     .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-    .in("camera_id",validIds).in("status",["pending","retry"]).lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS).lte("next_attempt_at",nowIso)
+    .in("camera_id",validIds).in("status",["pending","retry"]).lte("next_attempt_at",nowIso)
     .gt("expires_at",nowIso)
     .gte("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
     .order(pdvAndroid||local.length>0?"requested_end_at":"requested_start_at",{ascending:!(pdvAndroid||local.length>0)}).limit(8);
+  const pending=await (cloudCamera?pendingQuery.or("attempts.lt."+PDV_NORMAL_CLIP_ATTEMPTS+",and(camera_id.eq."+cloudCamera+",local_module_id.is.null,attempts.lt."+PDV_CLOUD_CLIP_ATTEMPTS+")"):pendingQuery.lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS));
   if(pending.error||!pending.data)return unavailable();
   const isAuthorized=(item:typeof pending.data[number])=>item.local_module_id?localGrantMatches(local,item):authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
   // Old pre-restart parts are a separate, throttled recovery class.
@@ -197,7 +215,7 @@ export async function GET(request:NextRequest){
     ]);
     if(signed.error||!signed.data?.signedUrl||preview.error||!preview.data?.signedUrl){
       await admin.from("pdv_sale_clips").update({status:item.status==="unavailable"?"unavailable":"retry",claim_token:null,
-        lease_expires_at:null,next_attempt_at:new Date(now+pdvClipRetryDelayMs(Number(item.attempts)+1)).toISOString(),
+        lease_expires_at:null,next_attempt_at:new Date(now+(isCloud(item)?pdvCloudClipRetryDelayMs(Number(item.attempts)+1):pdvClipRetryDelayMs(Number(item.attempts)+1))).toISOString(),
         error_code:item.status==="unavailable"?"retry_exhausted":"sign_failed",updated_at:nowIso}).eq("id",item.id).eq("claim_token",claimToken);
       return response({ok:false,error:"storage_unavailable"},503);
     }
