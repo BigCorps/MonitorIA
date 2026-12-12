@@ -10,7 +10,7 @@ import {reviewLocalLunaCounter} from "@/src/pdv-legal/local-luna-independent-cou
 import {analyzePdvTemporalSequence} from "@/src/vision/pdv-temporal-provider";
 import {countProbablePdvItems} from "@/src/pdv-legal/sale-visual-comparison";
 import {readV4Receipt} from "@/src/pdv-legal/local-pdv-v4-receipt";
-import {requiresContextualReview,finalizeV4Sale} from "@/src/pdv-legal/local-pdv-v4-policy";
+import {requiresContextualReview,finalizeV4Sale,contextualObservedCount} from "@/src/pdv-legal/local-pdv-v4-policy";
 import {reviewV4WithReceipt} from "@/src/pdv-legal/local-pdv-v4-contextual-review";
 import {estimateSimultaneouslyVisibleItems} from "@/src/pdv-legal/counter-visible-estimate";
 
@@ -149,7 +149,8 @@ export async function POST(request:NextRequest){
        luna,lunaLimited:review?.status!=="completed"||first?.uncertainTracks!==0||!observation||observation.uncertainties.length>0,simultaneous:sameCallSnapshot});
      const contextual=receipt&&contextualRequired?await reviewV4WithReceipt(images,receipt):null;
      const fresh=receipt?await readV4Receipt(admin,scope):null;
-     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:luna,contextualRequired,contextualCount:contextual?.count??null,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
+     const observed=contextualObservedCount(contextual?.observation,images.length)??luna??qwen;
+     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:luna,contextualRequired,contextualCount:contextual?.count??null,observedCount:observed,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
      const firstCost=review?.usage?.estimatedCostUsd??null,contextCost=contextual?.usage.estimatedCostUsd??null;
      const usage={providerCalls:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null};
      diagnostic={status:final&&final.state!=="unverified"?"completed":"inconclusive",reason:final?null:"receipt_unavailable",firstCount:luna,secondCount:contextual?.count??null,usage,

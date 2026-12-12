@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {contextualEvidenceCount,requiresContextualReview,finalizeV4Sale} from "../src/pdv-legal/local-pdv-v4-policy";
+import {contextualEvidenceCount,contextualObservedCount,requiresContextualReview,finalizeV4Sale} from "../src/pdv-legal/local-pdv-v4-policy";
 const fiscal={registeredUnits:2,cancelledUnits:0,hasPaymentRecord:true,isReversed:false,revision:"a".repeat(64)};
 const group={description:"Latas",quantity:2,frameNumbers:[1,3]};
 const supported={visibility:"sufficient",distinctGroups:[group],zeroObserved:false,zeroEvidenceFrames:[],uncertainty:"none"};
@@ -45,4 +45,16 @@ test("changed receipts, incomplete media and reversed fiscal records fail closed
 test("cancelled zero-unit receipt is a reviewable divergence even with a payment flag",()=>{
  const result=finalizeV4Sale({...finalInput,fiscal:{...fiscal,registeredUnits:0,cancelledUnits:2},contextualRequired:true,contextualCount:null});
  assert.equal(result.state,"difference");assert.equal(result.found,null);assert.match(result.summary,/não indica perda/);
+});
+
+test("partial observation retains a cited estimate but never certifies compatibility",()=>{
+ const partial={...supported,visibility:"partial",uncertainty:"identity_ambiguous"};
+ assert.equal(contextualEvidenceCount(partial,4),null);
+ assert.equal(contextualObservedCount(partial,4),2);
+ assert.equal(contextualObservedCount({...partial,distinctGroups:[group,group]},4),null);
+ assert.equal(contextualObservedCount({...partial,distinctGroups:[],zeroObserved:true,zeroEvidenceFrames:[1,4]},4),null);
+ const result=finalizeV4Sale({...finalInput,contextualRequired:true,contextualCount:null,observedCount:2});
+ assert.equal(result.state,"unverified");assert.equal(result.found,2);assert.match(result.summary,/estimou/);
+ const changed=finalizeV4Sale({...finalInput,contextualRequired:true,contextualCount:null,observedCount:2,receiptUnchanged:false});
+ assert.equal(changed.found,null);
 });

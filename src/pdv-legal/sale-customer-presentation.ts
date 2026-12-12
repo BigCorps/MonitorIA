@@ -13,7 +13,7 @@ export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registered
   if(visual.localPreview.status==="pending"&&now-Date.parse(sale.receivedAt)<86400000)return pending;
   const final=visual.localPreview.final;
   if(final&&visual.videoStatus==="ready"&&final.fiscal.registeredUnits===sale.registeredUnits&&final.fiscal.cancelledUnits===sale.cancelledUnits&&final.fiscal.hasPaymentRecord===sale.hasPaymentRecord&&final.fiscal.isReversed===(sale.isReversed===true)){
-   const title=final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":"Não verificado";
+   const title=final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":final.found!==null?"Revisar estimativa":"Não verificado";
    return make(final.state,title,final.found,final.summary);
   }
   return make("unverified","Não verificado",null,visual.localPreview.status==="inconclusive"?visual.localPreview.description:unavailable.summary);
