@@ -1,0 +1,29 @@
+import type {PdvMonitoringSale} from "./monitoring-sales";
+import type {PdvSaleVisualInfo} from "./sale-visual-evidence";
+
+export type SaleCardState="processing"|"compatible"|"difference"|"unverified";
+export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registeredUnits"|"cancelledUnits"|"hasPaymentRecord"|"isReversed"|"receivedAt">,visual?:Pick<PdvSaleVisualInfo,"status"|"videoStatus"|"comparison"|"localPreview">,now=Date.now()){
+ const sold=sale.hasPaymentRecord===true&&!sale.isReversed?sale.registeredUnits:sale.hasPaymentRecord===false&&!sale.isReversed&&sale.registeredUnits===0?0:null;
+ const make=(state:SaleCardState,title:string,found:number|null,summary:string)=>({state,title,sold,found,summary});
+ const pending=make("processing","Processando",null,"Aguardando a conclusão da conferência das imagens.");
+ const unavailable=make("unverified","Não verificado",null,"As imagens não permitem confirmar a quantidade de produtos. Confira o vídeo quando disponível.");
+ // A V2/V3 qualification report is diagnostic, not an official final comparison.
+ // Do not surface its intermediate counts or promote a preliminary result.
+ if(visual?.localPreview){
+  if(visual.localPreview.status==="pending"&&now-Date.parse(sale.receivedAt)<86400000)return pending;
+  return unavailable;
+ }
+ if(visual?.videoStatus==="incomplete")return make("unverified","Não verificado",null,"A gravação do atendimento está incompleta.");
+ if(!visual||visual.status==="pending"||visual.videoStatus==="pending")return now-Date.parse(sale.receivedAt)<86400000?pending:unavailable;
+ if(sale.isReversed)return make("unverified","Estorno",null,"Venda estornada no caixa. Confira o vídeo se necessário.");
+ // A recorded cancelled zero-unit operation with available visual evidence is
+ // a review category, not proof of removal or of an unrecorded checkout visit.
+ if(sold===0&&sale.hasPaymentRecord===false&&sale.cancelledUnits>0&&visual.videoStatus==="ready"){
+  return make("difference","Divergência",visual.comparison?.possibleItems??null,"Operação cancelada sem compra registrada. Confira o atendimento no vídeo; isso não indica perda.");
+ }
+ const comparison=visual.comparison;
+ if(visual.videoStatus!=="ready"||!comparison||sold===null)return unavailable;
+ if(comparison.status==="possible_difference"&&comparison.possibleItems!==null)return make("difference","Divergência",comparison.possibleItems,comparison.summary);
+ if(comparison.status==="no_clear_difference"&&comparison.possibleItems===sold)return make("compatible","Compatível",comparison.possibleItems,comparison.summary);
+ return make("unverified","Não verificado",comparison.possibleItems??null,comparison.summary||unavailable.summary);
+}

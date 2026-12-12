@@ -154,7 +154,7 @@ test("miniatura PDV mantém a geometria independente de imagens, falhas e tamanh
  assert.match(rules(".pdvImageUnavailable")[0]!,/position:\s*absolute/);
  assert.match(rules(".pdvImageUnavailable")[0]!,/inset:\s*0/);
  assert.match(frame[1]!,/width:\s*min\(calc\(100% - 20px\), 320px\)/);
- assert.match(list,/data-source="pdv-legal">\s*<PdvSaleThumbnail/);
+ assert.match(list,/data-source="pdv-legal" data-sale-state=\{presentation\.state\}>\s*<PdvSaleThumbnail/);
  assert.match(thumbnail,/return <div className=\{styles\.thumbnail\}>\s*\{src&&!failed\?/);
  assert.match(thumbnail,/onError=\{\(\)=>setFailed\(true\)\}/);
 });

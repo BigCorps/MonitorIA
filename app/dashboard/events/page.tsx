@@ -446,7 +446,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
         </Suspense>
 
         {pdv.connected?<nav className={styles.streamSelector} aria-label="Exibir registros">
-          {([{key:"sales",label:"Vendas"},{key:"events",label:"Acontecimentos"},{key:"all",label:"Tudo"}] as const).map(item=><Link key={item.key} href={streamHref(item.key)} prefetch={false} scroll={false} aria-current={activeStream===item.key?"page":undefined}>{item.label}</Link>)}
+          {([{key:"sales",label:"Vendas"},{key:"events",label:"Eventos"},{key:"all",label:"Tudo"}] as const).map(item=><Link key={item.key} href={streamHref(item.key)} prefetch={false} scroll={false} aria-current={activeStream===item.key?"page":undefined}>{item.label}</Link>)}
         </nav>:null}
 
         {scalar(rawParams.deleted) === "1" ? (
