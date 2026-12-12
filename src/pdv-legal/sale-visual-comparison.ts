@@ -150,7 +150,7 @@ export function comparePdvSaleItems(input:{
         (cancelled?" A venda tem item cancelado; confira se o produto foi devolvido.":""),
       recommendVideo:true,partialEvidence:input.limited};
   }
-  if(!cancelled&&input.hasPaymentRecord!==false&&input.possibleItems===net){
+  if(!cancelled&&input.possibleItems===net){
     return {...base,status:"no_clear_difference",title:"Quantidade visível compatível com o caixa",
       summary:`Caixa: ${unitsLabel(net)}. IA: ${itemsLabel(net)}. Quantidade visual compatível com o registro fiscal; não confirma entrega.`,
       recommendVideo:false,partialEvidence:input.limited};
