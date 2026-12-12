@@ -245,7 +245,12 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(pdvServerReview?{reviewTotal:localPageUnavailable?null:localReceiptPage?.total??null,
       reviewScope:localPageUnavailable?"recent_only" as const:"server_range" as const}:{}),
   }:legacyPdv;
-  const period=activityPeriod(scalar(rawParams.activity_period),pdv.connected);
+  // Organization-level visual layout must not jump when a filter selects
+  // a conventional/unconnected camera. Preserve the selected stream contract.
+  const integratedLayout=pdv.connected||restricted&&(
+    (await loadPdvMonitoringSales({organizationId:organization.id,fromIso,toIso,scopeOnly:true})).connected||
+    (await loadLocalPdvBindings({organizationId:organization.id,cameraIds:cameras.map(c=>c.id)})).length>0);
+  const period=activityPeriod(scalar(rawParams.activity_period),integratedLayout);
   const localPdvOnly=localPdvCameraIds.length>0&&eligibleCameras.every(c=>localPdvCameraIds.includes(c.id));
   const pdvFiltersActive=pdv.connected&&!scopeOnly&&(pdvReview!=="all"||pdvFiscal!=="all"||Boolean(pdvTerminal));
   const fiscalOnly=eventType==="pdv_sale"||(pdv.connected&&!eventScopeOnly&&requestedStream!=="all");
@@ -370,7 +375,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     ...(chartHour?{chart_hour:chartHour.from}:customDateRange?{range:"custom",from:fromDate,to:toDate}:{}),
     ...(siteId?{site:siteId}:{}),...(cameraIds.length?{cameras:cameraSelectionCsv(cameraIds)}:{}),stream,
   }).toString();
-  const displaySites=pdv.connected?orderedActivitySites(sites,cameras):sites;
+  const displaySites=integratedLayout?orderedActivitySites(sites,cameras):sites;
   const chartToggleParams={...preserved};
   delete chartToggleParams.activity_period;
   const mediaGeometry=await loadCameraDisplayGeometry(organization.id,[...new Set(visibleCameraRows.map(row=>row.cameraId))]);
@@ -453,11 +458,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
         <DashboardSectionTabs group="monitoring" />
 
-        {sites.length>1?<nav aria-label="Estabelecimento" className={pdv.connected?styles.unitFilters:styles.unitSelector} data-even-sites={pdv.connected&&sites.length%2===0?"true":undefined} data-three-fit={pdv.connected&&(sites.length+1)%3===0?"true":undefined} data-three-sites={pdv.connected&&sites.length%3===0?"true":undefined}>
-          {[{id:"",name:"Todos os locais"},...displaySites].map(site=><Link key={site.id||"all"} href={unitHref(site.id)} prefetch={false} scroll={false} aria-current={siteId===site.id?"page":undefined} data-all-sites={!site.id?"true":undefined} className={pdv.connected?undefined:siteId===site.id?"panel-primary-action":"panel-secondary-action"} style={pdv.connected?undefined:{padding:"8px 14px",borderRadius:10}}>{site.name}</Link>)}
+        {sites.length>1?<nav aria-label="Estabelecimento" className={integratedLayout?styles.unitFilters:styles.unitSelector} data-even-sites={integratedLayout&&sites.length%2===0?"true":undefined} data-three-fit={integratedLayout&&(sites.length+1)%3===0?"true":undefined} data-three-sites={integratedLayout&&sites.length%3===0?"true":undefined}>
+          {[{id:"",name:"Todos os locais"},...displaySites].map(site=><Link key={site.id||"all"} href={unitHref(site.id)} prefetch={false} scroll={false} aria-current={siteId===site.id?"page":undefined} data-all-sites={!site.id?"true":undefined} className={integratedLayout?undefined:siteId===site.id?"panel-primary-action":"panel-secondary-action"} style={integratedLayout?undefined:{padding:"8px 14px",borderRadius:10}}>{site.name}</Link>)}
         </nav>:null}
         <Suspense key={siteId+":"+activeStream+":"+cameraSelectionCsv(cameraIds)+":"+period} fallback={null}>
-          <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={eligibleCameras.map(c=>c.id)} selectedCameraIds={cameraIds} timeZone={timeZone} mode={pdv.connected?activeStream:"events"} localConnected={localConnected} integrated={pdv.connected} period={period} toggleParams={chartToggleParams}/>
+          <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={eligibleCameras.map(c=>c.id)} selectedCameraIds={cameraIds} timeZone={timeZone} mode={pdv.connected?activeStream:"events"} localConnected={localConnected} integrated={integratedLayout} period={period} toggleParams={chartToggleParams}/>
         </Suspense>
 
         {pdv.connected?<nav className={styles.streamSelector} aria-label="Exibir registros">
