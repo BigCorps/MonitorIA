@@ -11,6 +11,8 @@ import {analyzePdvTemporalSequence} from "@/src/vision/pdv-temporal-provider";
 import {countProbablePdvItems} from "@/src/pdv-legal/sale-visual-comparison";
 import {readV4Receipt} from "@/src/pdv-legal/local-pdv-v4-receipt";
 import {requiresContextualReview,finalizeV4Sale,contextualObservedCount} from "@/src/pdv-legal/local-pdv-v4-policy";
+import {expandedCheckout} from "@/src/pdv-legal/expanded-checkout-policy";
+import {prepareExpandedCheckout,exclusiveCheckoutWindow} from "@/src/pdv-legal/expanded-checkout-review";
 import {reviewV4WithReceipt} from "@/src/pdv-legal/local-pdv-v4-contextual-review";
 import {estimateSimultaneouslyVisibleItems} from "@/src/pdv-legal/counter-visible-estimate";
 
@@ -71,7 +73,7 @@ export async function POST(request:NextRequest){
   const now=new Date().toISOString();
   const v4Enabled=w.v4_enabled===true&&w.luna_enabled===true&&w.luna_review_percent===100&&typeof w.v4_started_at==="string"&&Number.isFinite(Date.parse(w.v4_started_at));
   const v4Allowed=(clip:{part_count:number;ready_at:string|null})=>v4Enabled&&clip.part_count===1&&typeof clip.ready_at==="string"&&Date.parse(clip.ready_at)>=Date.parse(w.v4_started_at);
-  const source=()=>admin.from("pdv_sale_clips").select("id,zone_id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at,ready_at,part_count,sale_id,branch_code,terminal_id")
+  const source=()=>admin.from("pdv_sale_clips").select("id,zone_id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at,requested_end_at,ready_at,part_count,sale_id,branch_code,terminal_id")
    .eq("organization_id",org).eq("camera_id",camera).eq("agent_id",agent).in("zone_id",[...frozenZones.keys()])
    .or(scopes.flatMap(s=>s.zoneIds.map(z=>`and(branch_code.eq.${s.branchId},terminal_id.eq.${s.terminalId},zone_id.eq.${z})`)).join(",")).eq("status","ready").eq("visual_submitted",false).gt("expires_at",now);
   // Bounded authenticated JSON. Only the review action accepts masked JPEGs.
@@ -127,6 +129,10 @@ export async function POST(request:NextRequest){
    let diagnostic:Record<string,unknown>={status:"inconclusive",reason:"review_failed",providerCalls:1};
    try{
     const coverage={sessionComplete:false,maximumGapMs:gap};
+    // Prepare only local CPU work in parallel with the blind review. It never
+    // sends wider frames or calls a model unless the existing third pass is needed.
+    const expanded=v4?expandedCheckout(scopes,frozenZones,clip.data):null;
+    const expandedSamples=expanded?prepareExpandedCheckout(admin,org,camera,clip.data,expanded):Promise.resolve(null);
     const firstRequest=analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:clip.data.zone_id,branchId:clip.data.branch_code,terminalId:clip.data.terminal_id,
       startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:v4?40000:75000,maxOutputTokens:4096});
     const independent=result.data.engine_revision==="hybrid-v3"?reviewLocalLunaCounter(images,frames):Promise.resolve(null);
@@ -145,14 +151,19 @@ export async function POST(request:NextRequest){
      const receipt=await readV4Receipt(admin,scope);
      const contextualRequired=requiresContextualReview({fiscal:receipt?.fiscal??null,qwen,qwenLimited:local?.countLimited!==false||!Array.isArray(local?.uncertainties)||local.uncertainties.length!==0,
        luna,lunaLimited:review?.status!=="completed"||first?.uncertainTracks!==0||!observation||observation.uncertainties.length>0,simultaneous:sameCallSnapshot});
-     const contextual=receipt&&contextualRequired?await reviewV4WithReceipt(images,receipt):null;
+     const prepared=receipt&&contextualRequired?await expandedSamples:null;
+     const wide=prepared&&expanded&&await exclusiveCheckoutWindow(admin,org,clip.data,expanded)?prepared:null;
+     const contextualImages=wide?.images??images;
+     const contextual=receipt&&contextualRequired?await reviewV4WithReceipt(contextualImages,receipt,wide?"expanded_checkout":"primary"):null;
      const fresh=receipt?await readV4Receipt(admin,scope):null;
-     const observed=contextualObservedCount(contextual?.observation,images.length)??luna??qwen;
-     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:luna,contextualRequired,contextualCount:contextual?.count??null,observedCount:observed,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
+     // A newly synchronized competing receipt invalidates expanded attribution.
+     const wideStillExclusive=!wide||!!expanded&&await exclusiveCheckoutWindow(admin,org,clip.data,expanded);
+     const observed=(wideStillExclusive?contextualObservedCount(contextual?.observation,contextualImages.length):null)??luna??qwen;
+     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:luna,contextualRequired,contextualCount:wideStillExclusive?contextual?.count??null:null,observedCount:observed,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
      const firstCost=review?.usage?.estimatedCostUsd??null,contextCost=contextual?.usage.estimatedCostUsd??null;
      const usage={providerCalls:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null};
      diagnostic={status:final&&final.state!=="unverified"?"completed":"inconclusive",reason:final?null:"receipt_unavailable",firstCount:luna,secondCount:contextual?.count??null,usage,
-       qwenCount:qwen,sameCallSnapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualReason:contextual?.reason??null,final,
+       qwenCount:qwen,sameCallSnapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualReason:!wideStillExclusive?"competing_receipt":contextual?.reason??null,contextualScope:contextual?(wide?"expanded_checkout":"primary"):null,expandedCheckout:wide&&expanded?{profileId:expanded.profileId,zoneIds:expanded.zoneIds,polygon:expanded.polygon,frameOffsets:wide.offsets,exclusiveFiscalWindow:wideStillExclusive}:null,final,
        frameOffsets:frames.map(f=>({evidenceId:f.evidenceId,offsetMs:f.offsetMs})),preliminary:!final||final.state==="unverified"};
     }else{
     if(reviewResult.status!=="fulfilled"){
