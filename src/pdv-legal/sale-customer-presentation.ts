@@ -11,7 +11,12 @@ export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registered
  // Do not surface its intermediate counts or promote a preliminary result.
  if(visual?.localPreview){
   if(visual.localPreview.status==="pending"&&now-Date.parse(sale.receivedAt)<86400000)return pending;
-  return unavailable;
+  const final=visual.localPreview.final;
+  if(final&&visual.videoStatus==="ready"&&final.fiscal.registeredUnits===sale.registeredUnits&&final.fiscal.cancelledUnits===sale.cancelledUnits&&final.fiscal.hasPaymentRecord===sale.hasPaymentRecord&&final.fiscal.isReversed===(sale.isReversed===true)){
+   const title=final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":"Não verificado";
+   return make(final.state,title,final.found,final.summary);
+  }
+  return make("unverified","Não verificado",null,visual.localPreview.status==="inconclusive"?visual.localPreview.description:unavailable.summary);
  }
  if(visual?.videoStatus==="incomplete")return make("unverified","Não verificado",null,"A gravação do atendimento está incompleta.");
  if(!visual||visual.status==="pending"||visual.videoStatus==="pending")return now-Date.parse(sale.receivedAt)<86400000?pending:unavailable;

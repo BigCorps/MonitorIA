@@ -4,6 +4,8 @@ import {z} from "zod";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {officialCheckoutZoneIds} from "./official-zone-history";
 import {loadIntegrationAssignmentGroups} from "./integration-assignment";
+import {readV4Receipt} from "./local-pdv-v4-receipt";
+import {v4FinalSchema,type V4Final} from "./local-pdv-v4-policy";
 import {describeLocalPdvCandidate} from "./sale-evidence-presentation";
 
 const count=z.number().int().min(1).max(100).nullable();
@@ -14,8 +16,9 @@ export type LocalPdvPreview=Readonly<{
  status:"pending"|"candidate"|"inconclusive";
  first:number|null;second:number|null;description:string;needsReview:boolean;
  luna?:{first:number|null;second:number|null};
+ final?:V4Final;
 }>;
-type Clip=Readonly<{id:string;camera_id:string;agent_id:string;zone_id:string;branch_code:string;terminal_id:string;content_sha256:string|null;status:string;visual_submitted:boolean;part_count:number}>;
+type Clip=Readonly<{id:string;camera_id:string;agent_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;content_sha256:string|null;status:string;visual_submitted:boolean;part_count:number}>;
 /** Only sanitized preliminary values from the exact authorized clip.
  * Never substitute these for persisted official counts or trigger alerts. */
 export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:readonly Clip[]):Promise<Map<string,LocalPdvPreview>>{
@@ -23,7 +26,7 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
  try {
  const eligible=clips.filter(c=>c.status==="ready"&&c.part_count===1&&!c.visual_submitted&&/^[a-f0-9]{64}$/.test(c.content_sha256??""));
  if(!eligible.length)return result;
- const workers=await db.from("pdv_local_inference_workers").select("agent_id,camera_id,luna_enabled")
+ const workers=await db.from("pdv_local_inference_workers").select("agent_id,camera_id,luna_enabled,v4_enabled")
   .eq("organization_id",org).eq("enabled",true).eq("dashboard_preview_enabled",true).in("camera_id",[...new Set(eligible.map(c=>c.camera_id))]);
  if(workers.error||!workers.data?.length)return result;
  const allowed=eligible.filter(c=>workers.data.some(w=>w.agent_id===c.agent_id&&w.camera_id===c.camera_id));
@@ -61,6 +64,10 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
    db.from("pdv_local_luna_reviews").select("clip_id,agent_id,video_sha256,zone_sha256,engine_revision,status,report,expires_at").eq("organization_id",org).in("clip_id",chunk)
   ]);
   if(local.error||!local.data)continue;
+  const fiscal=new Map<string,Awaited<ReturnType<typeof readV4Receipt>>>();
+  await Promise.all(scoped.filter(c=>chunk.includes(c.id)&&local.data?.some(r=>r.clip_id===c.id&&r.engine_revision==="hybrid-v4")&&workers.data?.some(w=>w.agent_id===c.agent_id&&w.camera_id===c.camera_id&&w.v4_enabled===true)).map(async c=>{
+   fiscal.set(c.id,await readV4Receipt(db,{organizationId:org,branchCode:c.branch_code,terminalId:c.terminal_id,saleId:c.sale_id}));
+  }));
   for(const clip of scoped.filter(c=>chunk.includes(c.id))){
    const zoneHash=hashes.get(clip.zone_id);if(!zoneHash)continue;
    const row=local.data.find(r=>r.clip_id===clip.id&&r.agent_id===clip.agent_id&&r.video_sha256===clip.content_sha256&&r.zone_sha256===zoneHash);
@@ -68,7 +75,7 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
     result.set(clip.id,{status:"pending",first:null,second:null,description:"A análise das imagens está sendo preparada.",needsReview:false});continue;
    }
    // Do not publish obsolete experimental revisions, even as current estimates.
-   if(!["hybrid-v2","hybrid-v3"].includes(row.engine_revision)){
+   if(!["hybrid-v2","hybrid-v3","hybrid-v4"].includes(row.engine_revision)){
     result.set(clip.id,{status:"pending",first:null,second:null,description:"A venda aguarda a nova análise das imagens.",needsReview:false});continue;
    }
    const parsed=report.safeParse(row.report);
@@ -81,6 +88,13 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
    const waitingForReview=!review&&worker?.luna_enabled===true&&parsed.data.reviewRouting?.needsComplement===true&&Date.parse(row.lease_until??"")>Date.now();
    if(activeReview||waitingForReview){
     result.set(clip.id,{status:"pending",first:null,second:null,description:"A análise das imagens está sendo preparada.",needsReview:false});continue;
+   }
+   if(row.engine_revision==="hybrid-v4"){
+    const final=v4FinalSchema.safeParse(review?.report?.final);
+    if(worker?.v4_enabled===true&&final.success&&["completed","inconclusive"].includes(review?.status??"")&&fiscal.get(clip.id)?.fiscal.revision===final.data.fiscal.revision){
+     result.set(clip.id,{status:final.data.state==="unverified"?"inconclusive":"candidate",first:null,second:null,description:final.data.summary,needsReview:final.data.state!=="compatible",final:final.data});continue;
+    }
+    result.set(clip.id,{status:"inconclusive",first:null,second:null,description:"A conferência final não está disponível. Confira o vídeo.",needsReview:true});continue;
    }
    const lr=lunaReport.safeParse(review?.status==="completed"?review.report:undefined);
    const luna=lr.success?{first:lr.data.firstCount,second:lr.data.secondCount}:undefined;
