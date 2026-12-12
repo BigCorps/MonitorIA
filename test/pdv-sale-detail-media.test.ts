@@ -25,7 +25,8 @@ test("card de venda fiscal mostra imagem intermediária sem alterar a galeria de
  const read=readFile(new URL("../src/pdv-legal/sale-visual-evidence.ts",import.meta.url),"utf8");
  return read.then(source=>{
   assert.match(source,/image:selectPdvSaleThumbnailFrame\(images,previews\[0\]\?\?null\)/);
-  assert.match(source,/images:PdvSaleImage\[\]=selectPdvRepresentativeFrames/);
+  assert.match(source,/images:PdvSaleImage\[\]=gallery.length===3\?gallery:selectPdvRepresentativeFrames/);
+  assert.match(source,/const gallery=complete==="ready"\?receiptGallery\(dedicated\):\[\]/);
  });
 });
 
