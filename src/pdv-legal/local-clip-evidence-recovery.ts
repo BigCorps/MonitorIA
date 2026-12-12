@@ -1,7 +1,7 @@
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadLocalPdvCaptureGrants,localGrantMatches} from "@/src/pdv/local-receipt-clip-queue";
 import {completeRecoveredPdvEvidence,recoveredEvidenceSelect,type ReadyRecoveryRow} from "./recovered-sale-evidence";
-const uuid=/^[a-f0-9-]{36}$/i;
+import {receiptRecoveryScope} from "./receipt-processing-state";
 /** One recent candidate first, then the existing oldest-first queue. Never
  * allow very short/unrecoverable head entries to conceal newer footage. */
 export function prioritizeReadyRecovery<T extends {id:string}>(newest:readonly T[],oldest:readonly T[]):T[]{
@@ -20,14 +20,11 @@ export async function recoverLocalPdvEvidence(){
     .eq("metadata->pdvCountingProfile->>enabled","true").eq("metadata->pdvCountingProfile->>mode","continuous_passage_v1").limit(11);
   if(accounts.error||!accounts.data||accounts.data.length>10)return {status:"unavailable"};
   for(const account of accounts.data){
-   const profile=account.metadata?.pdvCountingProfile;
-   if(!profile||!uuid.test(profile.cameraId??"")||!uuid.test(profile.moduleId??"")||!Number.isFinite(Date.parse(profile.effectiveFrom??"")))continue;
+   const profile=receiptRecoveryScope(account.metadata);
+   if(!profile)continue;
    const grants=(await loadLocalPdvCaptureGrants(db,{organizationId:account.organization_id,cameraIds:[profile.cameraId]})).filter(g=>g.moduleId===profile.moduleId);
    if(!grants.length)continue;
-   // Prefer the current adaptive rollout instead of spending the bounded cycle
-   // on stale pre-rollout footage. Legacy opted-in scopes keep their original start.
-   const adaptive=account.metadata?.pdvAdaptiveVideoSampling;
-   const from=adaptive?.version===1&&adaptive.enabled===true&&adaptive.cameraId===profile.cameraId&&adaptive.moduleId===profile.moduleId&&Number.isFinite(Date.parse(adaptive.effectiveFrom??""))?new Date(Math.max(Date.parse(profile.effectiveFrom),Date.parse(adaptive.effectiveFrom))).toISOString():profile.effectiveFrom;
+   const from=profile.from;
    const candidates=()=>db.from("pdv_sale_clips").select(recoveredEvidenceSelect+",local_module_id,sale_id")
     .eq("organization_id",account.organization_id).eq("camera_id",profile.cameraId).eq("local_module_id",profile.moduleId)
     .eq("status","ready").eq("visual_submitted",false).not("content_sha256","is",null)

@@ -19,7 +19,7 @@ export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registered
   return make("unverified","Não verificado",null,visual.localPreview.status==="inconclusive"?visual.localPreview.description:unavailable.summary);
  }
  // Wait for every authorized review, including a terminal inconclusive result.
- if(visual?.reviewPending&&now-Date.parse(sale.receivedAt)<86400000)return pending;
+ if(visual?.reviewPending)return pending;
  if(visual?.videoStatus==="incomplete")return make("unverified","Não verificado",null,"A gravação do atendimento está incompleta.");
  if(!visual||visual.status==="pending"||visual.videoStatus==="pending")return now-Date.parse(sale.receivedAt)<86400000?pending:unavailable;
  if(sale.isReversed)return make("unverified","Estorno",null,"Venda estornada no caixa. Confira o vídeo se necessário.");
