@@ -9,6 +9,9 @@ import {describeLocalPdvCandidate,summarizePdvTemporalObservation} from "@/src/p
 import {reviewLocalLunaCounter} from "@/src/pdv-legal/local-luna-independent-counter";
 import {analyzePdvTemporalSequence} from "@/src/vision/pdv-temporal-provider";
 import {countProbablePdvItems} from "@/src/pdv-legal/sale-visual-comparison";
+import {readV4Receipt} from "@/src/pdv-legal/local-pdv-v4-receipt";
+import {requiresContextualReview,finalizeV4Sale} from "@/src/pdv-legal/local-pdv-v4-policy";
+import {reviewV4WithReceipt} from "@/src/pdv-legal/local-pdv-v4-contextual-review";
 import {estimateSimultaneouslyVisibleItems} from "@/src/pdv-legal/counter-visible-estimate";
 
 export const runtime="nodejs";
@@ -18,8 +21,8 @@ const uuid=z.string().uuid(),sha=z.string().regex(/^[a-f0-9]{64}$/);
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const count=z.number().int().min(1).max(100).nullable();
 const pass=z.object({status:z.enum(["candidate","inconclusive","not_run"]),candidateCount:count,elapsedSeconds:z.number().min(0).max(900).optional()}).passthrough();
-const revision=z.enum(["qwen-v1","hybrid-v1","hybrid-v2","hybrid-v3"]);
-const reportSchema=z.object({engineRevision:revision.optional(),method:z.literal("pdv_local_qualification_v1"),production:z.literal(false),externalApiCalls:z.literal(0),video:z.object({duration:z.number().positive().max(200),width:z.number().int().positive(),height:z.number().int().positive(),decodedFrames:z.number().int().min(2).max(400)}).passthrough(),tracks:pass,snapshots:pass}).passthrough();
+const revision=z.enum(["qwen-v1","hybrid-v1","hybrid-v2","hybrid-v3","hybrid-v4"]);
+const reportSchema=z.object({engineRevision:revision.optional(),method:z.literal("pdv_local_qualification_v1"),production:z.literal(false),externalApiCalls:z.literal(0),video:z.object({duration:z.number().positive().max(200),width:z.number().int().positive(),height:z.number().int().positive(),decodedFrames:z.number().int().min(2).max(400)}).passthrough(),tracks:pass,snapshots:pass,reviewRouting:z.object({needsComplement:z.boolean()}).passthrough().optional(),qualityMode:z.string().optional()}).passthrough();
 const reviewScope={clipId:uuid,leaseId:uuid,videoSha256:sha,zoneSha256:sha};
 const reviewFrame=z.object({offsetMs:z.number().int().min(0).max(200000),jpeg:z.string().max(180000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict();
 const requestSchema=z.discriminatedUnion("action",[
@@ -38,7 +41,7 @@ export async function POST(request:NextRequest){
  const digest=createHash("sha256").update(bearer.slice(7)).digest("hex");
  const admin=createAdminClient();
  try{
-  const worker=await admin.from("pdv_local_inference_workers").select("agent_id,organization_id,camera_id,luna_enabled")
+  const worker=await admin.from("pdv_local_inference_workers").select("agent_id,organization_id,camera_id,luna_enabled,luna_review_percent,v4_enabled,v4_started_at")
    .eq("token_sha256",digest).eq("enabled",true).maybeSingle();
   if(worker.error||!worker.data)return reply({ok:false,error:"unauthorized"},401);
   const w=worker.data,org=w.organization_id,camera=w.camera_id,agent=w.agent_id;
@@ -68,7 +71,9 @@ export async function POST(request:NextRequest){
    frozenZones.set(zone.id,{polygon,profileId:zone.camera_profile_id,zoneHash:createHash("sha256").update(JSON.stringify({profile:zone.camera_profile_id,polygon})).digest("hex")});
   }
   const now=new Date().toISOString();
-  const source=()=>admin.from("pdv_sale_clips").select("id,zone_id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at")
+  const v4Enabled=w.v4_enabled===true&&w.luna_enabled===true&&w.luna_review_percent===100&&typeof w.v4_started_at==="string"&&Number.isFinite(Date.parse(w.v4_started_at));
+  const v4Allowed=(clip:{part_count:number;ready_at:string|null})=>v4Enabled&&clip.part_count===1&&typeof clip.ready_at==="string"&&Date.parse(clip.ready_at)>=Date.parse(w.v4_started_at);
+  const source=()=>admin.from("pdv_sale_clips").select("id,zone_id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at,ready_at,part_count,sale_id,branch_code,terminal_id")
    .eq("organization_id",org).eq("camera_id",camera).eq("agent_id",agent).in("zone_id",[...frozenZones.keys()])
    .eq("branch_code",g.branchId).eq("terminal_id",g.terminalId).eq("status","ready").eq("visual_submitted",false).gt("expires_at",now);
   // Bounded authenticated JSON. Only the review action accepts masked JPEGs.
@@ -87,7 +92,9 @@ export async function POST(request:NextRequest){
    const result=await admin.from("pdv_local_inference_results").select("status,engine_revision,report")
      .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("lease_id",input.leaseId)
      .eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).maybeSingle();
-   if(result.error||!result.data||!["hybrid-v2","hybrid-v3"].includes(result.data.engine_revision)||result.data.status==="claimed"||result.data.report?.reviewRouting?.needsComplement!==true)return reply({ok:false,error:"review_denied"},403);
+   if(result.error||!result.data||!["hybrid-v2","hybrid-v3","hybrid-v4"].includes(result.data.engine_revision)||result.data.status==="claimed"||result.data.report?.reviewRouting?.needsComplement!==true)return reply({ok:false,error:"review_denied"},403);
+   const v4=result.data.engine_revision==="hybrid-v4";
+   if(v4&&!v4Allowed(clip.data))return reply({ok:false,error:"v4_not_enabled"},403);
    if(input.action==="review-permit"){
     const permit=await admin.rpc("reserve_pdv_local_luna",{p_agent:agent,p_org:org,p_clip:input.clipId,p_lease:input.leaseId,p_video:input.videoSha256,p_zone:zoneHash});
     return permit.error?reply({ok:false,error:"review_unavailable"},503):reply({ok:true,permitId:permit.data??null});
@@ -123,10 +130,32 @@ export async function POST(request:NextRequest){
    try{
     const coverage={sessionComplete:false,maximumGapMs:gap};
     const firstRequest=analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:clip.data.zone_id,branchId:g.branchId,terminalId:g.terminalId,
-      startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:75000,maxOutputTokens:4096});
+      startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:v4?40000:75000,maxOutputTokens:4096});
     const independent=result.data.engine_revision==="hybrid-v3"?reviewLocalLunaCounter(images,frames):Promise.resolve(null);
     const [reviewResult,counterResult]=await Promise.allSettled([firstRequest,independent]);
     const counter=counterResult.status==="fulfilled"?counterResult.value:null;
+    if(v4){
+     // The independent call above has received no fiscal context or local counts.
+     const review=reviewResult.status==="fulfilled"?reviewResult.value:null;
+     const observation=review?.result??null;
+     const first=observation?countProbablePdvItems(observation,coverage):null;
+     const sameCallSnapshot=observation?estimateSimultaneouslyVisibleItems(observation,frames.map(f=>f.evidenceId)):null;
+     const local=result.data.report?.tracks;
+     const qwen=local?.status==="candidate"&&Number.isSafeInteger(local.candidateCount)?Number(local.candidateCount):null;
+     const luna=first&&first.possibleItems>0?first.possibleItems:null;
+     const scope={organizationId:org,branchCode:clip.data.branch_code,terminalId:clip.data.terminal_id,saleId:clip.data.sale_id};
+     const receipt=await readV4Receipt(admin,scope);
+     const contextualRequired=requiresContextualReview({fiscal:receipt?.fiscal??null,qwen,qwenLimited:local?.countLimited!==false||!Array.isArray(local?.uncertainties)||local.uncertainties.length!==0,
+       luna,lunaLimited:review?.status!=="completed"||first?.uncertainTracks!==0||!observation||observation.uncertainties.length>0,simultaneous:sameCallSnapshot});
+     const contextual=receipt&&contextualRequired?await reviewV4WithReceipt(images,receipt):null;
+     const fresh=receipt?await readV4Receipt(admin,scope):null;
+     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:luna,contextualRequired,contextualCount:contextual?.count??null,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
+     const firstCost=review?.usage?.estimatedCostUsd??null,contextCost=contextual?.usage.estimatedCostUsd??null;
+     const usage={providerCalls:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null};
+     diagnostic={status:final&&final.state!=="unverified"?"completed":"inconclusive",reason:final?null:"receipt_unavailable",firstCount:luna,secondCount:contextual?.count??null,usage,
+       qwenCount:qwen,sameCallSnapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualReason:contextual?.reason??null,final,
+       frameOffsets:frames.map(f=>({evidenceId:f.evidenceId,offsetMs:f.offsetMs})),preliminary:!final||final.state==="unverified"};
+    }else{
     if(reviewResult.status!=="fulfilled"){
      diagnostic={...diagnostic,secondCount:counter?.count??null,independentCounter:counter,providerCalls:result.data.engine_revision==="hybrid-v3"?2:1};
      throw Error("first_reference_failed");
@@ -140,6 +169,7 @@ export async function POST(request:NextRequest){
     const usage=result.data.engine_revision==="hybrid-v3"?{...review.usage,providerCalls:2,estimatedCostUsd:firstCost!==null&&secondCost!==null?firstCost+secondCost:null,firstCostUsd:firstCost,independentCostUsd:secondCost}:review.usage;
     diagnostic={status:review.status,reason:review.reason??null,usage,firstCount:first?.possibleItems||null,secondCount:second,independentCounter:counter,sameCallSnapshot,
       description:observation?summarizePdvTemporalObservation(observation)?.description:null,observation,frameOffsets:frames.map(f=>({evidenceId:f.evidenceId,offsetMs:f.offsetMs})),preliminary:true};
+    }
    }catch{}
    const saved=await admin.from("pdv_local_luna_reviews").update({status:diagnostic.status==="completed"?"completed":"inconclusive",report:diagnostic})
     .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("permit_id",input.permitId).eq("status","running").select("clip_id").maybeSingle();
@@ -151,8 +181,10 @@ export async function POST(request:NextRequest){
    const zoneHash=clip.data?frozenZones.get(clip.data.zone_id)?.zoneHash:undefined;
    if(clip.error||!clip.data||!zoneHash||clip.data.content_sha256!==input.videoSha256||input.zoneSha256!==zoneHash||
      Math.abs(Number(clip.data.actual_duration_seconds)-input.report.video.duration)>2)return reply({ok:false,error:"source_changed"},409);
-   // Store only a bounded diagnostic, never elevate its confidence into production.
-   const status=input.report.tracks.status==="candidate"&&input.report.snapshots.status==="candidate"?"candidate":"inconclusive";
+   const v4=input.report.engineRevision==="hybrid-v4";
+   if(v4&&(!v4Allowed(clip.data)||input.report.snapshots.status!=="not_run"||input.report.reviewRouting?.needsComplement!==true||input.report.qualityMode!=="single_pass_pilot"))return reply({ok:false,error:"v4_contract"},409);
+   // Store only a bounded diagnostic. The final V4 result is a separate scoped review.
+   const status=input.report.tracks.status==="candidate"&&(v4||input.report.snapshots.status==="candidate")?"candidate":"inconclusive";
    const updated=await admin.from("pdv_local_inference_results").update({status,report:{...input.report,presentation:{description:describeLocalPdvCandidate(input.report),preliminary:true}},updated_at:now})
     .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("lease_id",input.leaseId)
     .eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).eq("engine_revision",input.report.engineRevision??"qwen-v1").eq("status","claimed").gt("lease_until",now).select("clip_id").maybeSingle();
@@ -165,9 +197,13 @@ export async function POST(request:NextRequest){
   if(busy.error)return reply({ok:false,error:"unavailable"},503);
   if(busy.data?.length)return reply({ok:true,job:null});
   const engine=input.engineRevision??"qwen-v1";
-  const clips=await source().order("ready_at",{ascending:false}).limit(30);
+  if(engine==="hybrid-v4"&&!v4Enabled)return reply({ok:false,error:"v4_not_enabled"},403);
+  let candidates=source();
+  if(engine==="hybrid-v4")candidates=candidates.gte("ready_at",w.v4_started_at).eq("part_count",1);
+  const clips=await candidates.order("ready_at",{ascending:false}).limit(30);
   if(clips.error)return reply({ok:false,error:"unavailable"},503);
   for(const clip of clips.data??[]){
+   if(engine==="hybrid-v4"&&!v4Allowed(clip))continue;
    const frozen=frozenZones.get(clip.zone_id);if(!frozen)continue;
    const {polygon,zoneHash}=frozen;
    if(!sha.safeParse(clip.content_sha256).success||!Number.isSafeInteger(Number(clip.byte_size))||Number(clip.byte_size)<10000||Number(clip.byte_size)>100*1024*1024)continue;
@@ -182,7 +218,7 @@ export async function POST(request:NextRequest){
    const upgrade=prior.data&&prior.data.status!=="claimed"&&(fromQwen||fromHybrid||fromV2);
    if(prior.data&&!upgrade)continue;
    let profileContext:Record<string,unknown>|undefined;
-   if(engine==="hybrid-v3"){
+   if(engine==="hybrid-v3"||engine==="hybrid-v4"){
     const [profile,profileZones]=await Promise.all([
      admin.from("camera_profiles").select("id,version,environment_description,monitoring_goals,ignore_instructions").eq("id",frozen.profileId).eq("camera_id",camera).eq("organization_id",org).maybeSingle(),
      admin.from("camera_zones").select("id,name,zone_type,description").eq("camera_profile_id",frozen.profileId).eq("organization_id",org).limit(24)
