@@ -15,6 +15,7 @@ import {formatMonitoringDateTime,formatMonitoringDuration} from "@/src/lib/monit
 import {DashboardSidebar} from "../../dashboard-sidebar";
 import {DashboardSectionTabs} from "../../dashboard-section-tabs";
 import {PdvSaleMedia,type PdvMediaFrame,type PdvMediaClip} from "./sale-media";
+import {SaleStatusIndicator} from "../sale-status-indicator";
 import styles from "./sale-details.module.css";
 
 export const metadata={title:"Acontecimento fiscal · PDV"};
@@ -147,7 +148,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
 
    <section className={styles.panel} aria-label="Comparação do PDV com a IA">
     <div className={styles.sectionHeading}>
-     <div><span>CONFERÊNCIA AUTOMÁTICA</span><h2>{presentation.title}</h2></div>
+     <div><span>CONFERÊNCIA AUTOMÁTICA</span><h2><SaleStatusIndicator state={presentation.state} title={presentation.title}/></h2></div>
     </div>
     <p><strong>Vendidos: {sale.hasPaymentRecord===true&&!sale.isReversed?fiscalQuantityLabel(sale.fiscalDetails)??(presentation.sold===null?"—":units(presentation.sold)):presentation.sold===null?"—":units(presentation.sold)} · Encontrados: {presentation.found===null?"—":units(presentation.found)}</strong></p>
     <p>{presentation.summary}</p>
@@ -167,6 +168,33 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      Este registro contém imagens de um período compartilhado por outras vendas do mesmo caixa.
      Confira o horário e a gravação antes de relacionar movimentos ao cupom.
     </p>:null}
+   </section>
+
+   <section className={styles.panel} aria-label="Itens do cupom">
+    <h2>Itens informados pelo caixa</h2>
+    {sale.localReceipt&&sale.fiscalDetails?.items?<div className={styles.itemList}>
+      {sale.fiscalDetails.items.map(i=><div className={styles.item} key={i.lineId}>
+       <strong>{i.name}</strong><small>Código: {i.productCode}</small>
+       <span>{units(Number(i.quantity))} {i.unit} · {money(i.totalAmount)}</span>
+       <small>Unitário: {money(i.unitPrice)}{Number(i.discount)>0?" · Desconto: "+money(i.discount):""}</small>
+       {i.recordedAt?<small>Registrado: {fmt(i.recordedAt)}</small>:null}
+       {Number(i.cancelledQuantity)>0?<span>Cancelado: {units(Number(i.cancelledQuantity))} {i.unit}{i.cancelledAt?" · "+fmt(i.cancelledAt):""}</span>:<span>Registro fiscal</span>}
+      </div>)}
+     </div>:sale.localReceipt&&items?.length===0?<><dl className={styles.facts}>
+     <div><dt>Quantidade informada pela Syndata</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
+     <div><dt>Quantidade cancelada informada</dt><dd>{units(sale.cancelledUnits)} unidade(s)</dd></div>
+     <div><dt>Valor do cupom</dt><dd>{total}</dd></div>
+    </dl><p className={styles.footnote}>Os totais fiscais estão disponíveis. Os detalhes dos produtos ainda não foram recebidos.</p></>:items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
+     items.length===0?<p>Não há itens detalhados disponíveis neste cupom.</p>:
+     <div className={styles.itemList}>
+      {items.map((item,index)=><div className={styles.item} key={index}>
+       <strong>{item.product_name||item.sale_reference||item.product_code||`Item ${index+1}`}</strong>
+        {item.product_name&&(item.sale_reference||item.product_code)?<small>Código: {item.sale_reference||item.product_code}</small>:null}
+       <span>{Number.isFinite(Number(item.quantity))?`${units(Number(item.quantity))} unidade(s)`:"Quantidade não informada"}</span>
+       <span>{item.is_cancelled?"Item cancelado":"Registro fiscal"}</span>
+      </div>)}
+     </div>}
+    {truncated?<p>Lista limitada a 250 itens; consulte o PDV para o histórico completo.</p>:null}
    </section>
 
    {presentation.state!=="processing"&&visual?.productContext?.length?<section className={styles.panel} aria-label="Contexto dos produtos">
@@ -229,32 +257,6 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     </div>)}</div>:<p>Detalhes do pagamento ainda não disponíveis.</p>}
     {sale.isReversed?<p>Venda cancelada. Os pagamentos acima representam o registro original, não comprovam estorno.</p>:null}
    </section>:null}
-   <section className={styles.panel} aria-label="Itens do cupom">
-    <h2>Itens informados pelo caixa</h2>
-    {sale.localReceipt&&sale.fiscalDetails?.items?<div className={styles.itemList}>
-      {sale.fiscalDetails.items.map(i=><div className={styles.item} key={i.lineId}>
-       <strong>{i.name}</strong><small>Código: {i.productCode}</small>
-       <span>{units(Number(i.quantity))} {i.unit} · {money(i.totalAmount)}</span>
-       <small>Unitário: {money(i.unitPrice)}{Number(i.discount)>0?" · Desconto: "+money(i.discount):""}</small>
-       {i.recordedAt?<small>Registrado: {fmt(i.recordedAt)}</small>:null}
-       {Number(i.cancelledQuantity)>0?<span>Cancelado: {units(Number(i.cancelledQuantity))} {i.unit}{i.cancelledAt?" · "+fmt(i.cancelledAt):""}</span>:<span>Registro fiscal</span>}
-      </div>)}
-     </div>:sale.localReceipt&&items?.length===0?<><dl className={styles.facts}>
-     <div><dt>Quantidade informada pela Syndata</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
-     <div><dt>Quantidade cancelada informada</dt><dd>{units(sale.cancelledUnits)} unidade(s)</dd></div>
-     <div><dt>Valor do cupom</dt><dd>{total}</dd></div>
-    </dl><p className={styles.footnote}>Os totais fiscais estão disponíveis. Os detalhes dos produtos ainda não foram recebidos.</p></>:items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
-     items.length===0?<p>Não há itens detalhados disponíveis neste cupom.</p>:
-     <div className={styles.itemList}>
-      {items.map((item,index)=><div className={styles.item} key={index}>
-       <strong>{item.product_name||item.sale_reference||item.product_code||`Item ${index+1}`}</strong>
-        {item.product_name&&(item.sale_reference||item.product_code)?<small>Código: {item.sale_reference||item.product_code}</small>:null}
-       <span>{Number.isFinite(Number(item.quantity))?`${units(Number(item.quantity))} unidade(s)`:"Quantidade não informada"}</span>
-       <span>{item.is_cancelled?"Item cancelado":"Registro fiscal"}</span>
-      </div>)}
-     </div>}
-    {truncated?<p>Lista limitada a 250 itens; consulte o PDV para o histórico completo.</p>:null}
-   </section>
    <SaleNavigationBar navigation={navigation}/>
   </section>
  </main>;
