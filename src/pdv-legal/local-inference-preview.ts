@@ -2,7 +2,7 @@ import "server-only";
 import {createHash} from "node:crypto";
 import {z} from "zod";
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {officialCheckoutZoneIds} from "./official-zone-history";
+import {loadLocalCheckoutScopes,clipMatchesLocalCheckout,type LocalCheckoutScope} from "./local-checkout-scope";
 import {loadIntegrationAssignmentGroups} from "./integration-assignment";
 import {readV4Receipt} from "./local-pdv-v4-receipt";
 import {v4FinalSchema,type V4Final} from "./local-pdv-v4-policy";
@@ -34,20 +34,13 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
  // Reuse the exact active capture authorization, including legacy-shaped
  // bindings of official branches whose optional onboarding target is null.
  const groups=await loadIntegrationAssignmentGroups(db,org,[...new Set(allowed.map(c=>c.camera_id))]);
- const branches=await db.from("pdv_legal_official_branches").select("branch_code,terminal_ids")
-  .eq("organization_id",org).eq("status","enabled").eq("capture_enabled",true).in("branch_code",[...new Set(allowed.map(c=>c.branch_code))]);
- if(branches.error||!branches.data)return result;
- const versionSets=new Map<string,string[]>();
- for(const camera of new Set(allowed.map(c=>c.camera_id))){
-  const grants=groups[camera]??[];if(grants.length!==1)continue;
-  const g=grants[0]!;
-  versionSets.set(camera,await officialCheckoutZoneIds(db,{organizationId:org,cameraId:camera,branchCode:g.branchId,terminalId:g.terminalId,zoneId:g.zoneId}));
- }
- const scoped=allowed.filter(c=>{
-  const grants=groups[c.camera_id]??[];
-  return grants.length===1&&grants[0]!.branchId===c.branch_code&&grants[0]!.terminalId===c.terminal_id.toUpperCase()&&versionSets.get(c.camera_id)?.includes(c.zone_id)&&
-   branches.data.some(b=>b.branch_code===c.branch_code&&b.terminal_ids?.includes(c.terminal_id.toUpperCase()));
- });
+ const cameras=await db.from("cameras").select("id,site_id").eq("organization_id",org).in("id",[...new Set(allowed.map(c=>c.camera_id))]);
+ if(cameras.error||!cameras.data)return result;
+ const scopes=new Map<string,LocalCheckoutScope[]>();
+ await Promise.all(cameras.data.map(async c=>{
+  scopes.set(c.id,await loadLocalCheckoutScopes(db,org,c.id,c.site_id,groups[c.id]??[]));
+ }));
+ const scoped=allowed.filter(c=>clipMatchesLocalCheckout(scopes.get(c.camera_id)??[],c));
  if(!scoped.length)return result;
  const zones=await db.from("camera_zones").select("id,polygon,camera_profile_id").eq("organization_id",org).eq("zone_type","service").in("id",[...new Set(scoped.map(c=>c.zone_id))]);
  if(zones.error||!zones.data)return result;
