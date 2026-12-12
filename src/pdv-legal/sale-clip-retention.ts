@@ -1,3 +1,4 @@
+import {saleGalleryPaths} from "./sale-display-gallery-policy";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -21,10 +22,10 @@ export async function cleanupPdvSaleClips(admin?:SupabaseClient){
    const base=org+"/"+camera+"/"+id;
    const [video,frame]=await Promise.all([
      db.storage.from("pdv-sale-clips").remove([base+".mp4"]),
-     db.storage.from("pdv-sale-frames").remove([base+".jpg"]),
+     db.storage.from("pdv-sale-frames").remove([base+".jpg",...saleGalleryPaths(base)]),
    ]);
    if(video.error||frame.error)continue;
-   objects+=2;
+   objects+=2+saleGalleryPaths(base).length;
    const deleted=await db.from("pdv_sale_clips").delete()
      .eq("id",id).eq("organization_id",org).lt("expires_at",now)
      .select("id");

@@ -90,7 +90,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
  const labels=imageList.length===3?["Início","Momento intermediário","Fim"]:
   imageList.length===2?["Início","Fim"]:["Capa da gravação"];
  const images:PdvMediaFrame[]=imageList.map((frame,index)=>({
-  id:frame.saleClipId??(frame.sessionId+"-"+frame.evidenceId),
+  id:frame.saleClipId?frame.saleClipId+"-"+(frame.galleryRole??"preview"):(frame.sessionId+"-"+frame.evidenceId),
   url:pdvSaleFrameHref(frame),
   label:labels[index]??("Imagem "+(index+1)),
  }));
