@@ -62,12 +62,17 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
   // Process only the existing source window: no retroactive reassignment of
   // older receipts to a newly paired camera/Agent.
   const sales=await admin.from("pdv_legal_sale_records")
-    .select("branch_code,terminal_id,sale_id,opened_at,received_at").eq("organization_id",org)
+    .select("branch_code,terminal_id,sale_id,opened_at,received_at,registered_units,cancelled_units").eq("organization_id",org)
     .in("branch_code",[...new Set(bindings.map(b=>b.branchCode))])
     .gte("received_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
     .lte("received_at",new Date(now-2000).toISOString()).order("received_at",{ascending:false}).limit(150);
   if(sales.error||!sales.data)return unavailable;
-  const rows=buildPdvSaleClipRows(org,sales.data,bindings,now);
+  const linuxCandidates=bindings.filter(b=>candidates.get(b.agentId)?.platform==="linux");
+  const linuxWorkers=linuxCandidates.length?await admin.from("pdv_local_inference_workers")
+   .select("agent_id,camera_id").eq("organization_id",org).eq("enabled",true)
+   .in("agent_id",[...new Set(linuxCandidates.map(b=>b.agentId))]):{data:[],error:null};
+  const linuxBindings=linuxWorkers.error?[]:linuxCandidates.filter(b=>linuxWorkers.data?.some(w=>w.agent_id===b.agentId&&w.camera_id===b.cameraId));
+  const rows=buildPdvSaleClipRows(org,sales.data,bindings.map(b=>({...b,cloudMinuteWindow:linuxBindings.some(l=>l.agentId===b.agentId&&l.cameraId===b.cameraId)})),now);
   let inserted=0;
   if(rows.length){
    const result=await admin.from("pdv_sale_clips").upsert(rows,{
@@ -98,11 +103,6 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
   const androidBindings=bindings.filter(b=>candidates.get(b.agentId)?.android_private===true);
   // Linux is opt-in through the existing authorized local inference worker.
   // It may recover MP4 and thumbnail, but must not submit a paid AI session.
-  const linuxCandidates=bindings.filter(b=>candidates.get(b.agentId)?.platform==="linux");
-  const linuxWorkers=linuxCandidates.length?await admin.from("pdv_local_inference_workers")
-   .select("agent_id,camera_id").eq("organization_id",org).eq("enabled",true)
-   .in("agent_id",[...new Set(linuxCandidates.map(b=>b.agentId))]):{data:[],error:null};
-  const linuxBindings=linuxWorkers.error?[]:linuxCandidates.filter(b=>linuxWorkers.data?.some(w=>w.agent_id===b.agentId&&w.camera_id===b.cameraId));
   const recoveryBindings=[...androidBindings,...linuxBindings];
   if(recoveryBindings.length){
    const recent=await admin.from("pdv_sale_clips")

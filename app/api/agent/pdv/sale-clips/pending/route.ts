@@ -54,11 +54,14 @@ export async function GET(request:NextRequest){
   const local=agent.androidMode||request.headers.get("x-monitoria-pdv-local-receipts")!=="1"?[]:
     await loadLocalPdvCaptureGrants(admin,{organizationId:agent.organizationId,agentId:agent.id,cameraIds:validIds},now);
   if(!authorized.length&&!local.length)return response({ok:true,request:null});
+  const cloudWorker=agent.platform==="linux"?await admin.from("pdv_local_inference_workers").select("camera_id").eq("agent_id",agent.id).eq("organization_id",agent.organizationId).eq("enabled",true).maybeSingle():null;
+  if(cloudWorker?.error)return response({ok:false,error:"unavailable"},503);
+  const cloudCamera=cloudWorker?.data&&validIds.includes(cloudWorker.data.camera_id)?cloudWorker.data.camera_id:null;
   if(authorized.length){
   // Only sales the fiscal integration has ALREADY written. No receipt items,
   // customer identity, card details or provider credentials are transmitted.
   const sales=await admin.from("pdv_legal_sale_records")
-    .select("branch_code,terminal_id,sale_id,opened_at,received_at")
+    .select("branch_code,terminal_id,sale_id,opened_at,received_at,registered_units,cancelled_units")
     .eq("organization_id",agent.organizationId)
     .in("branch_code",[...new Set(authorized.map(a=>a.branchCode))])
     .gte("received_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
@@ -66,7 +69,7 @@ export async function GET(request:NextRequest){
     .order("received_at",{ascending:false}).limit(150);
   if(sales.error||!sales.data)return unavailable();
   const created=buildPdvSaleClipRows(agent.organizationId,sales.data,
-    authorized.map(binding=>({...binding,agentId:agent.id})),now);
+    authorized.map(binding=>({...binding,agentId:agent.id,cloudMinuteWindow:binding.cameraId===cloudCamera})),now);
   if(created.length){
     const insert=await admin.from("pdv_sale_clips").upsert(created,{
       onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index",ignoreDuplicates:true,
@@ -87,9 +90,6 @@ export async function GET(request:NextRequest){
   // Cleanup can wait until a PDV poll has returned its current work.
   // Keep the existing inline reaping order for other Agent channels.
   const pdvAndroid=agent.androidMode==="pdv";
-  const cloudWorker=agent.platform==="linux"?await admin.from("pdv_local_inference_workers").select("camera_id").eq("agent_id",agent.id).eq("organization_id",agent.organizationId).eq("enabled",true).maybeSingle():null;
-  if(cloudWorker?.error)return response({ok:false,error:"unavailable"},503);
-  const cloudCamera=cloudWorker?.data&&validIds.includes(cloudWorker.data.camera_id)?cloudWorker.data.camera_id:null;
   const isCloud=(row:{camera_id:string;local_module_id:string|null})=>!!cloudCamera&&row.camera_id===cloudCamera&&!row.local_module_id;
   const maintainClaims=async()=>{
     const budget=AbortSignal.timeout(6000);
