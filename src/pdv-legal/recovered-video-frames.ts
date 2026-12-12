@@ -88,3 +88,40 @@ export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:num
   return result;
  }finally{await rm(root,{recursive:true,force:true});}
 }
+
+/** Customer gallery: exactly three original frames at the start, middle and
+ * near the end. Independent of the AI sampling schedule and its retention. */
+export async function extractSaleDisplayFrames(video:Buffer,actualSeconds:number):Promise<RecoveredVideoFrame[]>{
+ if(video.length<10000||video.length>100*1024*1024||!Number.isFinite(actualSeconds)||actualSeconds<1||actualSeconds>200)throw Error("pdv_gallery_video_bounds");
+ const root=await mkdtemp(join(tmpdir(),"monitoria-pdv-gallery-"));
+ try{
+  const compressed=await readFile(resolve("runtime-assets/pdv/ffmpeg.gz"));
+  if(compressed.length>40*1024*1024||sha(compressed)!==compressedSha)throw Error("pdv_gallery_decoder_integrity");
+  const binary=gunzipSync(compressed,{maxOutputLength:85*1024*1024});
+  if(sha(binary)!==executableSha)throw Error("pdv_gallery_decoder_integrity");
+  const exe=join(root,"ffmpeg"),input=join(root,"input.mp4");
+  await writeFile(exe,binary,{mode:0o700});await writeFile(input,video,{mode:0o600});
+  const mid=(actualSeconds/2).toFixed(6),end=(actualSeconds-Math.min(.5,actualSeconds/8)).toFixed(6);
+  const selection="setpts=PTS-STARTPTS,select=if(isnan(prev_selected_t)\\,1\\,gte(t\\,"+mid+")*lt(prev_selected_t\\,"+mid+")+gte(t\\,"+end+")*lt(prev_selected_t\\,"+end+")),scale=w='min(960,iw)':h=-2,showinfo";
+  const {stderr}=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",selection,"-fps_mode","passthrough","-frames:v","3","-q:v","4",join(root,"gallery-%03d.jpg")],{timeout:45000,killSignal:"SIGKILL",maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C",NODE_ENV:"production"},encoding:"utf8",cwd:root});
+  const files=(await readdir(root)).filter(x=>/^gallery-\d{3}\.jpg$/.test(x)).sort();
+  const times=[...stderr.matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([\d.eE+-]+)/g)].map(m=>Math.round(Number(m[1])*1000));
+  if(files.length!==3||times.length!==3||times.some((t,i)=>!Number.isFinite(t)||t<0||t>actualSeconds*1000+200||(i>0&&t<=times[i-1]!))||Math.abs(times[1]!-actualSeconds*500)>Math.max(500,actualSeconds*50)||times[2]!<actualSeconds*750)throw Error("pdv_gallery_incomplete");
+  const frames:RecoveredVideoFrame[]=[];
+  for(let i=0;i<3;i++){
+   const raw=await readFile(join(root,files[i]!));
+   if(raw.length>2*1024*1024)throw Error("pdv_gallery_frame_size");
+   let jpeg:Buffer|null=null;
+   for(const width of [960,768,640,480]){
+    for(const quality of [82,68,54,40]){
+     const bytes=await sharp(raw,{limitInputPixels:4194304,failOn:"warning"}).resize({width,withoutEnlargement:true}).jpeg({quality}).toBuffer();
+     if(bytes.length>=1024&&bytes.length<=81920){jpeg=bytes;break;}
+    }
+    if(jpeg)break;
+   }
+   if(!jpeg)throw Error("pdv_gallery_frame_budget");
+   frames.push({offsetMs:times[i]!,bytes:jpeg});
+  }
+  return frames;
+ }finally{await rm(root,{recursive:true,force:true});}
+}
