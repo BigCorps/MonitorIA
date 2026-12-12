@@ -52,7 +52,7 @@ export function pdvSaleClipCompleteness(input:Readonly<{
 
 export const PDV_SALE_CLIP_SOURCE_WINDOW_MS = 35 * 60_000;
 export type PdvClipBinding = Readonly<{cameraId:string;zoneId:string;branchCode:string;terminalId:string;agentId:string;cloudMinuteWindow?:boolean}>;
-export type PdvClipSale = Readonly<{branch_code:string;terminal_id:string;sale_id:string;opened_at:string|null;received_at:string}>;
+export type PdvClipSale = Readonly<{branch_code:string;terminal_id:string;sale_id:string;opened_at:string|null;received_at:string;registered_units?:number|string|null;cancelled_units?:number|string|null}>;
 
 /** Shared by the Agent poll and server reconciliation. Never fabricate a
  * capture, transfer an existing claim, or resolve an ambiguous binding. */
@@ -64,7 +64,18 @@ export function buildPdvSaleClipRows(organizationId:string,sales:readonly PdvCli
     a.terminalId===String(sale.terminal_id).toUpperCase());
   if(matches.length!==1)continue;
   const binding=matches[0]!;
-  for(const part of planPdvSaleClipParts({openedAt:sale.opened_at,receivedAt:sale.received_at},{cloudMinuteWindow:binding.cloudMinuteWindow})){
+  const received=timestamp(sale.received_at);
+  // Pilot only the observed failure class: explicit full cancellations.
+  // Avoid a wider attribution window when another receipt of this terminal
+  // already intersects it. Do not apply this to normal paid sales.
+  const cancelled=sale.registered_units!==null&&sale.registered_units!==undefined&&Number(sale.registered_units)===0&&Number(sale.cancelled_units)>0;
+  const competing=sales.some(other=>{
+   if(other.sale_id===sale.sale_id||other.branch_code!==sale.branch_code||String(other.terminal_id).toUpperCase()!==String(sale.terminal_id).toUpperCase())return false;
+   const end=timestamp(other.received_at),start=timestamp(other.opened_at);
+   return !Number.isFinite(end)||(end>=received-60_000&&(!Number.isFinite(start)||start<=received+70_000));
+  });
+  const cloudMinuteWindow=binding.cloudMinuteWindow===true&&cancelled&&!competing;
+  for(const part of planPdvSaleClipParts({openedAt:sale.opened_at,receivedAt:sale.received_at},{cloudMinuteWindow})){
    if(Date.parse(part.clipEndsAt)>now-1000)continue;
    const expired=Date.parse(part.clipStartsAt)<now-PDV_SALE_CLIP_SOURCE_WINDOW_MS;
    rows.push({
