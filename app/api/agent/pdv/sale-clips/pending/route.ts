@@ -61,7 +61,7 @@ export async function GET(request:NextRequest){
   // Only sales the fiscal integration has ALREADY written. No receipt items,
   // customer identity, card details or provider credentials are transmitted.
   const sales=await admin.from("pdv_legal_sale_records")
-    .select("branch_code,terminal_id,sale_id,opened_at,received_at")
+    .select("branch_code,terminal_id,sale_id,opened_at,received_at,registered_units,cancelled_units")
     .eq("organization_id",agent.organizationId)
     .in("branch_code",[...new Set(authorized.map(a=>a.branchCode))])
     .gte("received_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
