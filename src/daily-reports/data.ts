@@ -296,7 +296,7 @@ export async function loadRollingActivity(expectedOrganizationId:string,siteId?:
  const starts=dates.map((date,i)=>daily?Date.parse(dateOnlyToIso(date,timezone)!):start+i*3600_000);
  const hours=starts.map((at,i)=>{
   const until=daily?Date.parse(dateOnlyToIso(addDaysToDateOnly(dates[i]!,1),timezone)!):at+3600_000;
-  return {startIso:new Date(at).toISOString(),date:dates[i]!,label:daily?dates[i]!.slice(8,10)+"/"+dates[i]!.slice(5,7):clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(Math.min(until,end)-1),events:0,sales:0};
+  return {startIso:new Date(at).toISOString(),date:dates[i]!,label:daily?dates[i]!.slice(8,10)+"/"+dates[i]!.slice(5,7):clock.format(at),range:dateTime.format(at)+" – "+dateTime.format((daily?Math.min(until,end):until)-1),events:0,sales:0};
  });
  function bucket(at:string){
   const t=Date.parse(at);
@@ -316,8 +316,8 @@ export async function loadRollingActivity(expectedOrganizationId:string,siteId?:
  }
  const monthLocal=daily&&localConnected&&mode!=="events"?await loadLocalPdvMonthlySales({organizationId:organization.id,cameraIds:selected.map(c=>String(c.id)),from,to,visibleFromByCamera:Object.fromEntries(selected.map(c=>{const e=rights.get(String(c.id))!;return [String(c.id),Math.max(Date.parse(from),end-Number(e.metadata_retention_days)*DAY,Date.parse(String(c.created_at)),e.access_source==="trial"?Date.parse(String(e.period_starts_at)):0)];})),visibleToByCamera:Object.fromEntries(selected.map(c=>{const e=rights.get(String(c.id))!;return [String(c.id),e.access_source==="trial"?Math.min(end,Date.parse(String(e.capture_ends_at))):end];}))}):null;
  if(monthLocal?.connected)for(const at of monthLocal.receivedAt){const day=bucket(at);if(day)day.sales++;}
- const fiscalAvailable=daily&&localConnected?monthLocal?.connected===true:!!pdv?.connected;
- const coverage=!localConnected&&fiscalAvailable?await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:pdv?.reportBranches??[],p_from:from,p_to:to}):null;
+ const fiscalAvailable=daily&&localConnected?monthLocal?.connected===true:!!pdv?.connected&&(!daily||typeof pdv.totalSalesCount==="number"&&pdv.totalSalesCount===pdv.sales.length);
+ const coverage=!daily&&!localConnected&&fiscalAvailable?await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:pdv?.reportBranches??[],p_from:from,p_to:to}):null;
  const fiscalComplete=!!pdv?.reportSourceComplete&&seenSales.size===pdv.sales.length&&fiscalIds.every(id=>fiscalCameraIds.has(id))&&!!coverage&&!coverage.error&&coverage.data===true;
  return {hours,from,to,period:dateTime.format(start)+" – "+dateTime.format(end),hasEvents:conventional.length>0,eventComplete,hasSales:configuredIds.size>0,fiscalAvailable,fiscalComplete};
 }
