@@ -23,7 +23,7 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
  try {
  const eligible=clips.filter(c=>c.status==="ready"&&c.part_count===1&&!c.visual_submitted&&/^[a-f0-9]{64}$/.test(c.content_sha256??""));
  if(!eligible.length)return result;
- const workers=await db.from("pdv_local_inference_workers").select("agent_id,camera_id")
+ const workers=await db.from("pdv_local_inference_workers").select("agent_id,camera_id,luna_enabled")
   .eq("organization_id",org).eq("enabled",true).eq("dashboard_preview_enabled",true).in("camera_id",[...new Set(eligible.map(c=>c.camera_id))]);
  if(workers.error||!workers.data?.length)return result;
  const allowed=eligible.filter(c=>workers.data.some(w=>w.agent_id===c.agent_id&&w.camera_id===c.camera_id));
@@ -57,8 +57,8 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
  for(let i=0;i<ids.length;i+=60){
   const chunk=ids.slice(i,i+60);
   const [local,reviews]=await Promise.all([
-   db.from("pdv_local_inference_results").select("clip_id,agent_id,video_sha256,zone_sha256,engine_revision,status,report").eq("organization_id",org).in("clip_id",chunk),
-   db.from("pdv_local_luna_reviews").select("clip_id,agent_id,video_sha256,zone_sha256,engine_revision,status,report").eq("organization_id",org).in("clip_id",chunk).eq("status","completed")
+   db.from("pdv_local_inference_results").select("clip_id,agent_id,video_sha256,zone_sha256,engine_revision,status,report,lease_until").eq("organization_id",org).in("clip_id",chunk),
+   db.from("pdv_local_luna_reviews").select("clip_id,agent_id,video_sha256,zone_sha256,engine_revision,status,report,expires_at").eq("organization_id",org).in("clip_id",chunk)
   ]);
   if(local.error||!local.data)continue;
   for(const clip of scoped.filter(c=>chunk.includes(c.id))){
@@ -76,7 +76,13 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
    const first=parsed.data.tracks.status==="candidate"?parsed.data.tracks.candidateCount:null;
    const second=parsed.data.snapshots.status==="candidate"?parsed.data.snapshots.candidateCount:null;
    const review=(!reviews.error?reviews.data??[]:[]).find(r=>r.clip_id===clip.id&&r.agent_id===clip.agent_id&&r.video_sha256===clip.content_sha256&&r.zone_sha256===zoneHash&&r.engine_revision===row.engine_revision);
-   const lr=lunaReport.safeParse(review?.report);
+   const worker=workers.data.find(w=>w.agent_id===clip.agent_id&&w.camera_id===clip.camera_id);
+   const activeReview=review&&["reserved","running"].includes(review.status)&&Date.parse(review.expires_at)>Date.now();
+   const waitingForReview=!review&&worker?.luna_enabled===true&&parsed.data.reviewRouting?.needsComplement===true&&Date.parse(row.lease_until??"")>Date.now();
+   if(activeReview||waitingForReview){
+    result.set(clip.id,{status:"pending",first:null,second:null,description:"A análise das imagens está sendo preparada.",needsReview:false});continue;
+   }
+   const lr=lunaReport.safeParse(review?.status==="completed"?review.report:undefined);
    const luna=lr.success?{first:lr.data.firstCount,second:lr.data.secondCount}:undefined;
    result.set(clip.id,{status:first!==null&&second!==null?"candidate":"inconclusive",first,second,
     description:describeLocalPdvCandidate({engineRevision:row.engine_revision,tracks:{candidateCount:first,excludedObjects:parsed.data.tracks.excludedObjects},snapshots:{candidateCount:second,excludedObjects:parsed.data.snapshots.excludedObjects}})+(row.engine_revision==="hybrid-v3"&&lr.success&&lr.data.description?" Conferência de referência: "+lr.data.description:""),
