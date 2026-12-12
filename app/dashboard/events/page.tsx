@@ -32,6 +32,7 @@ import {
 import { DashboardSectionTabs } from "../dashboard-section-tabs";
 import { EventExportButtons } from "./event-export-buttons";
 import { EventList } from "./event-list";
+import {loadCheckoutActivityLabels} from "@/src/pdv-legal/checkout-activity-labels";
 import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 import { PdvSaleThumbnail } from "./pdv-sale-thumbnail";
 import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
@@ -274,6 +275,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const selectedRows=merged.flatMap(item=>item.kind==="event"&&item.eventIndex!==undefined?[result.rows[item.eventIndex]!]:[]);
   const visibleCameraRows=rankJump&&selectedRows.length?await normalizeCompletedThumbnails(await createClient(),selectedRows):selectedRows;
   const selectedSales=merged.flatMap(item=>item.kind==="sale"&&item.sale?[item.sale]:[]);
+  const checkoutActivityPromise=pdv.connected?loadCheckoutActivityLabels(organization.id,visibleCameraRows.filter(r=>r.rowKind==="event"&&r.confidence>=0.7&&!r.requiresReview&&r.operationalSessionId&&["completed","closed_by_inactivity"].includes(r.sessionStatus??""))):Promise.resolve(new Set<string>());
   const pdvVisual:Map<string,PdvSaleVisualInfo>=selectedSales.length
     ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:selectedSales,summaryOnly:true})
     :new Map();
@@ -611,6 +613,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           <EventList
             rows={visibleCameraRows}
             integratedLayout={pdv.connected}
+            checkoutActivityIds={await checkoutActivityPromise}
             mediaGeometry={mediaGeometry}
             pdvSales={pdvVisibleSales}
             pdvVisual={pdvVisual}

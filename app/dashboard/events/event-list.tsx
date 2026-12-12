@@ -16,6 +16,7 @@ import { fiscalSaleEventDisplay } from "@/src/pdv-legal/fiscal-event-display";
 import {pdvSaleFrameHref,type PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
 import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
 import {PdvSaleThumbnail} from "./pdv-sale-thumbnail";
+import {CHECKOUT_NO_RECEIPT_TITLE,CHECKOUT_NO_RECEIPT_SUMMARY} from "@/src/pdv-legal/checkout-activity-policy";
 
 type Row = SearchEventRow | TimelineSearchRow;
 type Props = {
@@ -28,6 +29,7 @@ type Props = {
   pdvVisual?:ReadonlyMap<string,PdvSaleVisualInfo>;
   mediaGeometry?:Readonly<Record<string,PdvMediaGeometry>>;
   integratedLayout?:boolean;
+  checkoutActivityIds?:ReadonlySet<string>;
 };
 
 function detailHref(eventId: string, detailParams: Record<string, string> | undefined) {
@@ -44,12 +46,13 @@ function isProcessing(row: Row): row is TimelineSearchRow {
   return "rowKind" in row && row.rowKind === "analysis";
 }
 
-function CardContents({ event, timezone, sale, mediaGeometry }: {
-  event: Row; timezone: string; sale?: PdvMonitoringSale; mediaGeometry?:PdvMediaGeometry;
+function CardContents({ event, timezone, sale, mediaGeometry, checkoutActivity=false }: {
+  event: Row; timezone: string; sale?: PdvMonitoringSale; mediaGeometry?:PdvMediaGeometry; checkoutActivity?:boolean;
 }) {
   const processing = isProcessing(event);
   const unverifiedVisual = !processing && event.requiresReview && event.confidence<=0 && !event.humanVerdict;
   const visualChangeOnly=unverifiedVisual&&event.eventType==="scene_change";
+  const activity=checkoutActivity&&!processing&&!unverifiedVisual&&!sale;
   return (
     <>
       <div className={styles.thumbnail}>
@@ -77,13 +80,14 @@ function CardContents({ event, timezone, sale, mediaGeometry }: {
         <div className={styles.cardHeading}>
           <div>
             <span>{event.siteName} · {event.cameraName}</span>
-            <h2>{visualChangeOnly?"Alteração visual sem identificação":unverifiedVisual?"Movimento visual inconclusivo · revisão necessária":event.headline}</h2>
+            <h2>{activity?CHECKOUT_NO_RECEIPT_TITLE:visualChangeOnly?"Alteração visual sem identificação":unverifiedVisual?"Movimento visual inconclusivo · revisão necessária":event.headline}</h2>
           </div>
           <time>{formatMonitoringDateTime(event.startedAt, timezone)}</time>
         </div>
 
         <p>{visualChangeOnly?"A câmera registrou uma alteração entre imagens, mas não identificou com segurança o que aconteceu. Não é um alerta de perda ou venda não registrada.":unverifiedVisual?"A análise da câmera não conseguiu comprovar essa movimentação. Abra o registro para revisar as evidências antes de classificá-la como acontecimento confirmado.":event.summary}</p>
 
+        {activity?<p>{CHECKOUT_NO_RECEIPT_SUMMARY}</p>:null}
         {sale ? (
           <p><strong>Venda registrada para este horário:</strong>{" "}
             {countLabel(sale.registeredUnits,"unidade no caixa","unidades no caixa")}
@@ -180,6 +184,7 @@ export function EventList({
   pdvSales = [],
   mediaGeometry = {},
   integratedLayout = false,
+  checkoutActivityIds = new Set<string>(),
   pdvClockCalibrated = false,
   pdvVisual = new Map<string,PdvSaleVisualInfo>(),
 }: Props) {
@@ -220,7 +225,7 @@ export function EventList({
       </article>
     ):(
       <Link key={event.id} href={detailHref(event.id,detailParams)} prefetch={false} className={eventCardClass}>
-        <CardContents event={event} timezone={timezone} mediaGeometry={mediaGeometry[event.cameraId]} />
+        <CardContents event={event} timezone={timezone} mediaGeometry={mediaGeometry[event.cameraId]} checkoutActivity={checkoutActivityIds.has(event.id)} />
       </Link>
     );
   };
