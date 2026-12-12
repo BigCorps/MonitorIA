@@ -60,7 +60,7 @@ test("authorized cloud minute-collapsed timestamps retain real surrounding video
   assert.deepEqual(planPdvSaleClipParts(input,{cloudMinuteWindow:true}),planPdvSaleClipParts(input));
  }
  assert.deepEqual(planPdvSaleClipParts({openedAt:"2026-12-12T21:07:04Z",receivedAt:"2026-12-12T21:07:04Z"},{cloudMinuteWindow:true}),planPdvSaleClipParts({openedAt:"2026-12-12T21:07:04Z",receivedAt:"2026-12-12T21:07:04Z"}));
- const row={branch_code:"37766",terminal_id:"ABCDEF123456",sale_id:"one",opened_at:sale.openedAt,received_at:sale.receivedAt};
+ const row={branch_code:"37766",terminal_id:"ABCDEF123456",sale_id:"one",opened_at:sale.openedAt,received_at:sale.receivedAt,registered_units:"0.000",cancelled_units:"2.000"};
  const binding={cameraId:"camera",zoneId:"zone",branchCode:"37766",terminalId:row.terminal_id,agentId:"agent",cloudMinuteWindow:true};
  assert.deepEqual(buildPdvSaleClipRows("org",[row],[binding],Date.parse("2026-12-12T21:07:30Z")),[]);
  const rows=buildPdvSaleClipRows("org",[row],[binding],Date.parse("2026-12-12T21:08:15Z"));
@@ -68,4 +68,11 @@ test("authorized cloud minute-collapsed timestamps retain real surrounding video
  assert.equal(rows[0]?.requested_start_at,wide.clipStartsAt);
  assert.equal(rows[0]?.requested_end_at,wide.clipEndsAt);
  assert.equal(rows[0]?.zone_id,"zone");
+ const now=Date.parse("2026-12-12T21:09:00Z");
+ const paid=buildPdvSaleClipRows("org",[{...row,registered_units:1,cancelled_units:0}],[binding],now);
+ assert.equal(paid[0]?.requested_start_at,old.clipStartsAt);
+ const adjacent={...row,sale_id:"other",opened_at:"2026-12-12T21:07:25Z",received_at:"2026-12-12T21:07:35Z"};
+ const overlapping=buildPdvSaleClipRows("org",[row,adjacent],[binding],now);
+ assert.equal(overlapping.find(x=>x.sale_id==="one")?.requested_start_at,old.clipStartsAt);
+
 });
