@@ -74,8 +74,8 @@ export function finalizeV4Sale(input:{
  if(fiscal.isReversed)return unavailable("Venda estornada no caixa. Confira o atendimento no vídeo.");
  const found=input.contextualRequired?input.contextualCount:input.independentCount;
  const method=input.contextualRequired?"contextual_review":"independent_agreement";
- if(!fiscal.hasPaymentRecord&&fiscal.registeredUnits===0&&fiscal.cancelledUnits>0){
-  return {state:"difference",found:validCount(found)?found:null,summary:"Operação cancelada sem compra registrada. Confira o atendimento no vídeo; isso não indica perda.",fiscal,method:"cancelled_operation"};
+ if(fiscal.registeredUnits===0&&fiscal.cancelledUnits>0){
+  return {state:"difference",found:validCount(found)?found:null,summary:"Operação com produtos cancelados e nenhuma unidade vendida. Confira o atendimento no vídeo; isso não indica perda.",fiscal,method:"cancelled_operation"};
  }
  if(!fiscal.hasPaymentRecord)return unavailable("O registro fiscal não confirma pagamento. Confira o atendimento.");
  if(!validCount(found))return unavailable("Não foi possível determinar a quantidade de produtos com segurança nas imagens. Confira o vídeo.");
