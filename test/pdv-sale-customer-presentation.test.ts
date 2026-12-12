@@ -37,3 +37,50 @@ test("a persisted first count is not a final result while an independent review 
  assert.equal(saleCustomerPresentation(sale,{...visual,reviewPending:false},now).state,"compatible");
  assert.equal(saleCustomerPresentation(sale,{...visual,reviewPending:true,videoStatus:"incomplete"},now).state,"processing");
 });
+
+import {receiptRecoveryScope,receiptRecoveryPending,receiptPartProcessing,receiptReviewPending} from "../src/pdv-legal/receipt-processing-state";
+const camera="11111111-1111-4111-8111-111111111111",moduleId="22222222-2222-4222-8222-222222222222";
+const env={MONITORIA_AGENT_PDV_PILOT_ENABLED:"true",PDV_SALE_CLIPS_ENABLED:"true",PDV_TEMPORAL_API_ENABLED:"true"};
+const metadata={pdvCountingProfile:{enabled:true,mode:"continuous_passage_v1",cameraId:camera,moduleId,effectiveFrom:"2026-12-09T03:00:00Z"},pdvAdaptiveVideoSampling:{version:1,enabled:true,cameraId:camera,moduleId,effectiveFrom:"2026-12-10T13:46:18Z"}};
+const scope=receiptRecoveryScope(metadata,env);
+const part={status:"ready",analysis_state:"inconclusive",visual_submitted:false,content_sha256:"a".repeat(64),camera_id:camera,local_module_id:moduleId,requested_start_at:"2026-12-12T11:47:53Z",requested_end_at:"2026-12-12T11:50:00Z",actual_duration_seconds:"126.833",expires_at:"2026-12-19T11:50:00Z"};
+test("ready MP4 without submission is processing while the existing recovery cron is eligible",()=>{
+ assert.ok(scope);
+ assert.equal(receiptRecoveryPending(part,scope,now),true);
+ assert.equal(receiptPartProcessing(part,scope,now,true),true);
+ assert.equal(saleCustomerPresentation(sale,{...visual,status:"inconclusive",reviewPending:receiptPartProcessing(part,scope,now,true)},now).title,"Processando");
+ assert.equal(receiptRecoveryPending({...part,camera_id:"other"},scope,now),false);
+ assert.equal(receiptRecoveryPending({...part,visual_submitted:true},scope,now),false);
+ assert.equal(receiptRecoveryPending({...part,actual_duration_seconds:"0.5"},scope,now),false);
+ assert.equal(receiptRecoveryPending({...part,requested_start_at:"2026-12-10T13:45:00Z",requested_end_at:"2026-12-10T13:47:00Z"},scope,now),false);
+ assert.equal(receiptRecoveryPending(part,receiptRecoveryScope(metadata,{}),now),false);
+ assert.equal(receiptRecoveryPending(part,scope,Date.parse(part.expires_at)),false);
+ assert.equal(receiptPartProcessing({...part,status:"unavailable"},scope,now,true),false);
+});
+test("all active parts must finish; terminal partial coverage remains unverified",()=>{
+ const active={...part,status:"retry"};
+ assert.equal(receiptPartProcessing(active,scope,now,true),true);
+ assert.equal(saleCustomerPresentation(sale,{...visual,videoStatus:"incomplete",reviewPending:true},now).title,"Processando");
+ assert.equal(saleCustomerPresentation(sale,{...visual,videoStatus:"incomplete",reviewPending:false},now).title,"Não verificado");
+});
+test("only active or claimable independent reviews wait; finished failures and expired sessions are terminal",()=>{
+ const p={...part,analysis_state:"analyzed",visual_submitted:true};
+ const session={state:"done",expires_at:"2026-12-12T13:00:00Z"};
+ const options={expected:true,readFailed:false,recent:true,now};
+ const run={state:"running",hash:p.content_sha256,finished:null};
+ assert.equal(receiptReviewPending(p,undefined,session,options),true);
+ assert.equal(receiptReviewPending(p,run,session,options),true);
+ for(const state of ["done","inconclusive","failed"])assert.equal(receiptReviewPending(p,{...run,state,finished:"2026-12-12T11:59:00Z"},session,options),false);
+ assert.equal(receiptReviewPending(p,undefined,{...session,expires_at:"2026-12-12T11:59:00Z"},options),false);
+ assert.equal(receiptReviewPending(p,undefined,session,{...options,expected:false}),false);
+ assert.equal(receiptReviewPending(p,undefined,undefined,options),false);
+ assert.equal(receiptReviewPending(p,undefined,undefined,{...options,readFailed:true}),true);
+});
+test("actual recovery can outlive the generic 24h display fallback without changing the final V4 verdict",()=>{
+ const later=now+2*86400000;
+ assert.equal(receiptPartProcessing(part,scope,later,false),true);
+ assert.equal(saleCustomerPresentation(sale,{...visual,reviewPending:true},later).title,"Processando");
+ assert.equal(saleCustomerPresentation(sale,undefined,later).title,"Não verificado");
+ const preview={status:"inconclusive" as const,first:null,second:null,description:"Terminal",needsReview:true};
+ assert.equal(saleCustomerPresentation(sale,{...visual,reviewPending:true,localPreview:preview},now).title,"Não verificado");
+});
