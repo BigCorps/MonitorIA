@@ -65,7 +65,15 @@ test("monitoring totals are exact and independent of the capped fiscal cards",as
  assert.ok(loader.includes("totalSalesCount:requestedDayFrom"));
  assert.ok(loader.includes("selectedDaySalesCount:requestedDayFrom"));
  assert.ok(loader.includes("results.every(row=>"),"incomplete counts must not be published as exact totals");
- assert.ok(page.includes("countDayFromIso:dateOnlyToIso(toDate,timeZone)"));
- assert.ok(page.includes("const pdvHeading=pdvCountKnown"));
+ assert.ok(page.includes("countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined"),"day and hour filters count their selected window");
+ assert.ok(page.includes('const pdvHeading=eventScopeOnly?"Acontecimentos de câmera":pdvCountKnown'),"only the fiscal stream uses the known fiscal count");
  assert.ok(page.includes("pdvTotal>pdv.sales.length"),"display limit is not the period total");
+});
+
+test("zero registered units and explicit cancellations are a cancelled receipt even with a payment flag",()=>{
+ const cancelled=fiscalSaleEventDisplay({...sample,registeredUnits:0,cancelledUnits:1,hasPaymentRecord:true});
+ assert.equal(cancelled.kind,"cancelled");
+ assert.equal(cancelled.headline,"Venda Cancelada no PDV");
+ assert.equal(fiscalSaleEventDisplay({...sample,registeredUnits:2,cancelledUnits:1}).kind,"paid");
+ assert.equal(fiscalSaleEventDisplay({...sample,registeredUnits:0,cancelledUnits:0,hasPaymentRecord:false}).kind,"unpaid");
 });

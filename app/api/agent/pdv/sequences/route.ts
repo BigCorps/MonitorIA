@@ -122,6 +122,20 @@ export async function POST(request:NextRequest){
   if(local.error||!local.data||local.data.status!=="claimed"||local.data.claim_token!==claim||Date.parse(local.data.lease_expires_at??"")<=Date.now())return reply({error:"pdv_unavailable"},403);
  }
  if(!await authorizeTemporalIngestion(admin,parsed.sequence))return reply({error:"pdv_unavailable"},404);
+ // A registered Linux worker owns newly captured receipt clips. Reject legacy
+ // JPEG admission before storage/reservation/provider calls, not the MP4 itself.
+ // Keep any existing legacy sessions intact, and do not affect independent
+ // activity sequences, Android, or Windows receipt modules.
+ if(agent.platform==="linux"&&parsed.sequence.version===1&&isFiscalVideoPath){
+  const [worker,clip]=await Promise.all([
+   admin.from("pdv_local_inference_workers").select("camera_id").eq("agent_id",agent.id).eq("organization_id",agent.organizationId).eq("camera_id",cameraId).eq("enabled",true).maybeSingle(),
+   admin.from("pdv_sale_clips").select("id,branch_code,terminal_id,zone_id,status,local_module_id").eq("id",parsed.sequence.sessionId).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).eq("camera_id",cameraId).maybeSingle()
+  ]);
+  if(worker.error||clip.error)return reply({error:"pdv_unavailable"},503);
+  const s=parsed.sequence;
+  if(worker.data&&clip.data&&clip.data.status==="claimed"&&!clip.data.local_module_id&&clip.data.branch_code===s.branchId&&clip.data.terminal_id===s.terminalId&&clip.data.zone_id===s.zoneId)
+   return reply({ok:false,error:"local_inference_required"},409);
+ }
  // Only the explicitly enabled local MP4 path can defer Agent JPEG admission.
  // Do not acknowledge a sequence that was not durably registered: the current
  // Agent reports visualSubmitted=false but still acknowledges the uploaded video.
