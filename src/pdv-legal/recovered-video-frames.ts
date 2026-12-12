@@ -18,7 +18,7 @@ export type RecoveredVideoFrame=Readonly<{offsetMs:number;bytes:Buffer}>;
 /** Use actual decoded frames, not a synthetic cover or frames borrowed from
  * another sale. Source timing is explicitly unverified, as on Android.
  * All input and output stays in private temporary storage; no shell/network. */
-export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number,maxFrames=24,adaptiveBounds?:AttendedBounds,priorityOffsetsMs:readonly number[]=[],pairedMotion=false):Promise<RecoveredVideoFrame[]>{
+export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:number,requestedMs:number,maxFrames=24,adaptiveBounds?:AttendedBounds,priorityOffsetsMs:readonly number[]=[],pairedMotion=false,checkoutReview=false):Promise<RecoveredVideoFrame[]>{
  if(!Number.isInteger(maxFrames)||maxFrames<4||maxFrames>64)throw Error("pdv_recovery_frame_limit");
  if(video.length<10000||video.length>100*1024*1024||!Number.isFinite(actualSeconds)||actualSeconds<=0||actualSeconds>200||!Number.isInteger(requestedMs)||requestedMs<1000||requestedMs>180000)throw Error("pdv_recovery_video_bounds");
  const root=await mkdtemp(join(tmpdir(),"monitoria-pdv-"));
@@ -59,7 +59,7 @@ export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:num
    }
   }
   const filter=selection+",scale=w='min(960,iw)':h=-2,showinfo";
-  const {stderr}=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",filter,"-fps_mode","passthrough","-frames:v",String(count),"-q:v","4",join(root,"frame-%03d.jpg")],{timeout:45000,killSignal:"SIGKILL",maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C",NODE_ENV:"production"},encoding:"utf8",cwd:root});
+  const {stderr}=await exec(exe,["-nostdin","-hide_banner","-loglevel","info","-xerror","-max_alloc","67108864","-filter_threads","1","-threads","2","-protocol_whitelist","file,pipe","-f","mov","-enable_drefs","0","-i",input,"-map","0:v:0","-an","-sn","-dn","-vf",filter,"-fps_mode","passthrough","-frames:v",String(count),"-q:v","4",join(root,"frame-%03d.jpg")],{timeout:checkoutReview?18000:45000,killSignal:"SIGKILL",maxBuffer:2*1024*1024,env:{PATH:"/usr/bin:/bin",LANG:"C",NODE_ENV:"production"},encoding:"utf8",cwd:root});
   const files=(await readdir(root)).filter(x=>/^frame-\d{3}\.jpg$/.test(x)).sort();
   const times=[...stderr.matchAll(/\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:([\d.eE+-]+)/g)].map(m=>Number(m[1]));
   if(files.length<2||files.length>count||times.length!==files.length)throw Error("pdv_recovery_frame_count");
@@ -72,7 +72,7 @@ export async function extractRecoveredVideoFrames(video:Buffer,actualSeconds:num
    if(result.length&&offsetMs<=result[result.length-1]!.offsetMs)throw Error("pdv_recovery_frame_order");
    const raw=await readFile(join(root,files[i]!));
    if(raw.length>2*1024*1024)throw Error("pdv_recovery_frame_size");
-   const gallery=i===0||i===Math.floor((files.length-1)/2)||i===files.length-1;
+   const gallery=checkoutReview||i===0||i===Math.floor((files.length-1)/2)||i===files.length-1;
    const cap=(gallery?80:36)*1024;
    let jpeg:Buffer|null=null;
    for(const width of gallery?[960,768,640,480]:[640,512,384,256]){

@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/cron/pdv-monitoring": ["./runtime-assets/pdv/ffmpeg.gz"],
     "/api/cron/pdv-sale-gallery": ["./runtime-assets/pdv/ffmpeg.gz"],
+    "/api/pdv/local-inference": ["./runtime-assets/pdv/ffmpeg.gz"],
   },
   reactStrictMode: true,
   async headers() {
