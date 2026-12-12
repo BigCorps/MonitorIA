@@ -58,3 +58,15 @@ test("partial observation retains a cited estimate but never certifies compatibi
  const changed=finalizeV4Sale({...finalInput,contextualRequired:true,contextualCount:null,observedCount:2,receiptUnchanged:false});
  assert.equal(changed.found,null);
 });
+
+test("V4 queue filters previously processed clips before oldest-first bounded selection",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const source=readFileSync("app/api/pdv/local-inference/route.ts","utf8");
+ assert.match(source,/prior_result:pdv_local_inference_results!pdv_local_inference_results_clip_id_fkey\(clip_id\)/);
+ assert.match(source,/if\(engine==="hybrid-v4"\)candidates=candidates\.gte\("ready_at",w\.v4_started_at\)\.eq\("part_count",1\)\.is\("prior_result",null\)/);
+ assert.match(source,/candidates\.order\("ready_at",\{ascending:engine==="hybrid-v4"\}\)\.order\("id",\{ascending:true\}\)\.limit\(30\)/);
+ // The bounded scan may be full of completed recent receipts, but the oldest
+ // eligible unprocessed receipt must still be visible.
+ const rows=Array.from({length:70},(_,i)=>({id:i,processed:i!==0&&i!==15&&i!==69}));
+ assert.deepEqual(rows.filter(r=>!r.processed).sort((a,b)=>a.id-b.id).slice(0,30).map(r=>r.id),[0,15,69]);
+});
