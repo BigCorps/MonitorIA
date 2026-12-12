@@ -188,7 +188,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      {visual?.excludedObjects?.length?<div className={styles.analysisDetail}><h4>Objetos não comerciais desconsiderados</h4><p>{visual.excludedObjects.join(", ")}. Não incluídos na estimativa de mercadorias.</p></div>:null}
      {sale.localReceipt&&visual?.status==="analyzed"&&!(visual.comparison?.possibleItems&&visual.comparison.possibleItems>0)?<p className={styles.caution}>Quantidade visual não determinada. Isso não significa que nenhum produto passou pelo caixa. Confira a visibilidade dos produtos no balcão e o vídeo antes de concluir.</p>:null}
      {!visual?.localPreview&&presentation.state!=="processing"&&visual?.description?<div className={styles.analysisDetail}>
-      <h4>Explicação da IA</h4><p>{visual.description}</p>
+      <h4>Explicação detalhada da IA</h4><p>{visual.description}</p>
      </div>:null}
      {visual?.movements.length?<div className={styles.analysisDetail}>
       <h4>Movimentos identificados ({visual.movements.length})</h4>
