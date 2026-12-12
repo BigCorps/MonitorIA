@@ -145,11 +145,11 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
         <div className={styles.cardHeading}>
           <div>
             <span>{sale.cameraName} · {sale.zoneName||`Caixa ${sale.terminalId}`} · Filial {sale.branchCode}</span>
-            <h2>{presentation.title}</h2>
+            <h2>{visual?.comparison?.status==="possible_difference"?visual.comparison.title:event.headline}</h2>
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p><strong>Vendidos: {presentation.sold??"—"}</strong> · <strong>Encontrados: {presentation.found??"—"}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null}</p>
+        <p className={styles.saleStatusLine}><strong>{presentation.title}</strong> · <strong>Vendidos: {presentation.sold??"—"}</strong> · <strong>Encontrados: {presentation.found??"—"}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null}</p>
         <p>{presentation.summary}</p>
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
