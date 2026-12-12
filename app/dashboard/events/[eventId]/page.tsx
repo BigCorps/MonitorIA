@@ -2,6 +2,8 @@ import Link from "next/link";
 import { analysisPlanDisplayName } from "@/src/lib/analysis-plans";
 import { notFound, redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
+import {loadCheckoutActivityLabels} from "@/src/pdv-legal/checkout-activity-labels";
+import {CHECKOUT_NO_RECEIPT_TITLE,CHECKOUT_NO_RECEIPT_SUMMARY} from "@/src/pdv-legal/checkout-activity-policy";
 import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
 import {
   getCurrentOrganization,
@@ -268,6 +270,7 @@ export default async function EventDetailPage({
     cameraId:event.cameraId,startedAt:event.startedAt,endedAt:event.endedAt,
   });
 
+  const checkoutActivity=!linkedSale&&event.sourceKind==="live_camera"&&event.confidence>=0.7&&!event.requiresReview&&(await loadCheckoutActivityLabels(organization.id,[{id:event.id,cameraId:event.cameraId}])).has(event.id);
   const contextParams = detailContext(rawSearchParams);
   const detailQuery = contextParams.toString();
   const recordingSource = contextParams.get("recordingSource");
@@ -347,7 +350,7 @@ export default async function EventDetailPage({
             <span className="dashboard-eyebrow">
               ACONTECIMENTO · {event.cameraName.toUpperCase()}
             </span>
-            <h1>{event.headline}</h1>
+            <h1>{checkoutActivity?CHECKOUT_NO_RECEIPT_TITLE:event.headline}</h1>
             <p>
               {formatMonitoringDateTime(event.startedAt, event.timezone)} ·{" "}
               {formatMonitoringDuration(
@@ -437,6 +440,7 @@ export default async function EventDetailPage({
           <div>
             <span>RESUMO</span>
             <h2>{event.summary}</h2>
+            {checkoutActivity?<p>{CHECKOUT_NO_RECEIPT_SUMMARY}</p>:null}
 
             <div className={styles.heroMeta}>
               <span>{eventTypeLabel(event.eventType)}</span>
