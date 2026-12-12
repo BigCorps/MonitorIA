@@ -16,7 +16,7 @@ const timestamp=(value:string|null|undefined)=>{
 };
 export function planPdvSaleClipParts(sale:Readonly<{
   openedAt:string|null;receivedAt:string;
-}>):readonly PdvSaleClipPart[]{
+}>,options:Readonly<{cloudMinuteWindow?:boolean}>={}):readonly PdvSaleClipPart[]{
  const received=timestamp(sale.receivedAt);
  const reported=timestamp(sale.openedAt);
  if(!Number.isFinite(received))return [];
@@ -24,14 +24,18 @@ export function planPdvSaleClipParts(sale:Readonly<{
  const opened=estimated?received-120_000:reported;
  if(opened>received||received-opened>PDV_SALE_CLIP_MAX_WINDOW_MS-20_000)return [];
  // The source's openedAt can be rounded to a whole minute; retain pre/post-roll.
- const start=opened-10_000,end=received+10_000;
+ const collapsedMinute=options.cloudMinuteWindow===true&&!estimated&&opened===received&&received%60_000===0;
+ // Equal minute-rounded fiscal timestamps do not establish a zero-length
+ // interaction. Cover the preceding minute and the recorded minute, without
+ // changing the fiscal timestamp or treating the estimated start as exact.
+ const start=opened-(collapsedMinute?60_000:10_000),end=received+(collapsedMinute?70_000:10_000);
  const parts=Math.ceil((end-start)/PDV_SALE_CLIP_PART_MS);
  if(parts<1||parts>PDV_SALE_CLIP_MAX_PARTS)return [];
  return Array.from({length:parts},(_,partIndex)=>{
   const a=start+partIndex*PDV_SALE_CLIP_PART_MS;
   const b=Math.min(end,a+PDV_SALE_CLIP_PART_MS);
   return {partIndex,partCount:parts,clipStartsAt:new Date(a).toISOString(),
-    clipEndsAt:new Date(b).toISOString(),durationSeconds:(b-a)/1000,estimatedStart:estimated};
+    clipEndsAt:new Date(b).toISOString(),durationSeconds:(b-a)/1000,estimatedStart:estimated||collapsedMinute};
  });
 }
 export function pdvSaleClipCompleteness(input:Readonly<{
@@ -47,7 +51,7 @@ export function pdvSaleClipCompleteness(input:Readonly<{
 }
 
 export const PDV_SALE_CLIP_SOURCE_WINDOW_MS = 35 * 60_000;
-export type PdvClipBinding = Readonly<{cameraId:string;zoneId:string;branchCode:string;terminalId:string;agentId:string}>;
+export type PdvClipBinding = Readonly<{cameraId:string;zoneId:string;branchCode:string;terminalId:string;agentId:string;cloudMinuteWindow?:boolean}>;
 export type PdvClipSale = Readonly<{branch_code:string;terminal_id:string;sale_id:string;opened_at:string|null;received_at:string}>;
 
 /** Shared by the Agent poll and server reconciliation. Never fabricate a
@@ -60,7 +64,7 @@ export function buildPdvSaleClipRows(organizationId:string,sales:readonly PdvCli
     a.terminalId===String(sale.terminal_id).toUpperCase());
   if(matches.length!==1)continue;
   const binding=matches[0]!;
-  for(const part of planPdvSaleClipParts({openedAt:sale.opened_at,receivedAt:sale.received_at})){
+  for(const part of planPdvSaleClipParts({openedAt:sale.opened_at,receivedAt:sale.received_at},{cloudMinuteWindow:binding.cloudMinuteWindow})){
    if(Date.parse(part.clipEndsAt)>now-1000)continue;
    const expired=Date.parse(part.clipStartsAt)<now-PDV_SALE_CLIP_SOURCE_WINDOW_MS;
    rows.push({
