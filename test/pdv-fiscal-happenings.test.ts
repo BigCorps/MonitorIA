@@ -66,7 +66,7 @@ test("monitoring totals are exact and independent of the capped fiscal cards",as
  assert.ok(loader.includes("selectedDaySalesCount:requestedDayFrom"));
  assert.ok(loader.includes("results.every(row=>"),"incomplete counts must not be published as exact totals");
  assert.ok(page.includes("countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined"),"day and hour filters count their selected window");
- assert.ok(page.includes("const pdvHeading=pdvCountKnown"));
+ assert.ok(page.includes('const pdvHeading=eventScopeOnly?"Acontecimentos de câmera":pdvCountKnown'),"only the fiscal stream uses the known fiscal count");
  assert.ok(page.includes("pdvTotal>pdv.sales.length"),"display limit is not the period total");
 });
 
