@@ -124,14 +124,14 @@ async function RollingActivityCard({organizationId,siteId,cameraIds,selectedCame
   const partial=mode!=="events"&&(localConnected||!activity?.fiscalComplete);
   return (
     <section className={reportCardStyles.card} style={{padding:"12px 16px",minWidth:0}} aria-label={monthly?"Atividade dos últimos 30 dias":"Atividade das últimas 24 horas"}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap",marginBottom:8}}>
-        <div>
+      <div className={styles.chartHeader} data-integrated={integrated?"true":undefined}>
+        <div className={styles.chartHeading}>
           <h2 style={{fontSize:16,margin:"0 0 4px"}}>{monthly?"Últimos 30 dias":"Últimas 24 horas"}</h2>
           <p style={{fontSize:12,margin:0,color:"var(--dashboard-muted,#526a7d)"}}>{activity?.period??dateTime.format(Date.parse(from))+" – "+dateTime.format(Date.parse(to))}</p>
         </div>
-        <div className={styles.chartControls}>
-          {integrated?<nav className={styles.chartPeriod} aria-label="Período do gráfico">{(["day","month"] as const).map(p=><Link key={p} href={"/dashboard/events?"+new URLSearchParams({...toggleParams,activity_period:p})} prefetch={false} scroll={false} aria-current={period===p?"page":undefined}>{p==="day"?"Dia":"Mês"}</Link>)}</nav>:null}
-          <Link href="/dashboard/avisos/relatorios" className="panel-secondary-action">Relatórios Diários</Link>
+        <div className={styles.chartControls} data-integrated={integrated?"true":undefined}>
+          {integrated?<nav className={styles.chartPeriod} aria-label="Período do gráfico">{(["day","month"] as const).map(p=><Link key={p} href={"/dashboard/events?"+new URLSearchParams({...toggleParams,activity_period:p})} prefetch={false} scroll={false} aria-current={period===p?"page":undefined} aria-label={p==="day"?"Dia":"Mês"} title={p==="day"?"Dia":"Mês"}><span className={styles.chartFullLabel}>{p==="day"?"Dia":"Mês"}</span><span className={styles.chartShortLabel} aria-hidden="true">{p==="day"?"D":"M"}</span></Link>)}</nav>:null}
+          <Link href="/dashboard/avisos/relatorios" className={integrated?"panel-secondary-action "+styles.chartReport:"panel-secondary-action"} aria-label="Relatórios Diários" title="Relatórios Diários"><span className={integrated?styles.chartFullLabel:undefined}>Relatórios Diários</span>{integrated?<svg className={styles.chartShortLabel} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 12h8M8 16h8"/></svg>:null}</Link>
         </div>
       </div>
       <h3 style={{fontSize:13,margin:"6px 0 2px"}}>{label}</h3>
