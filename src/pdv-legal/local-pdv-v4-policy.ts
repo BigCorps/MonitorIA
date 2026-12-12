@@ -32,13 +32,13 @@ export const v4ContextualOutput=z.object({
 export type V4ContextualOutput=z.infer<typeof v4ContextualOutput>;
 
 const validCount=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0&&n<=100;
-export function contextualEvidenceCount(raw:unknown,frameCount:number):number|null{
+function evidenceCount(raw:unknown,frameCount:number,allowPartial:boolean):number|null{
  const checked=v4ContextualOutput.safeParse(raw);
  if(!checked.success||!Number.isInteger(frameCount)||frameCount<2||frameCount>12)return null;
  const value=checked.data;
- if(value.visibility!=="sufficient"||value.uncertainty!=="none")return null;
+ if(value.visibility==="insufficient"||(!allowPartial&&(value.visibility!=="sufficient"||value.uncertainty!=="none")))return null;
  const references=(numbers:readonly number[])=>new Set(numbers).size>=2&&numbers.every(n=>n<=frameCount);
- if(value.zeroObserved)return value.distinctGroups.length===0&&references(value.zeroEvidenceFrames)?0:null;
+ if(value.zeroObserved)return value.visibility==="sufficient"&&value.uncertainty==="none"&&value.distinctGroups.length===0&&references(value.zeroEvidenceFrames)?0:null;
  if(value.zeroEvidenceFrames.length||!value.distinctGroups.length)return null;
  const seen=new Set<string>();
  let total=0;
@@ -50,6 +50,9 @@ export function contextualEvidenceCount(raw:unknown,frameCount:number):number|nu
  }
  return validCount(total)?total:null;
 }
+
+export const contextualEvidenceCount=(raw:unknown,frameCount:number)=>evidenceCount(raw,frameCount,false);
+export const contextualObservedCount=(raw:unknown,frameCount:number)=>evidenceCount(raw,frameCount,true);
 
 /** The receipt is used only for routing after both independent observations. */
 export function requiresContextualReview(input:{
@@ -65,20 +68,24 @@ export function requiresContextualReview(input:{
 
 export function finalizeV4Sale(input:{
  fiscal:V4Fiscal; independentCount:number|null; contextualRequired:boolean;
- contextualCount:number|null; receiptUnchanged:boolean; completeVideo:boolean;
+ contextualCount:number|null; observedCount?:number|null; receiptUnchanged:boolean; completeVideo:boolean;
 }):V4Final{
  const fiscal=input.fiscal;
- const unavailable=(summary:string):V4Final=>({state:"unverified",found:null,summary,fiscal,method:"insufficient_evidence"});
+ const unavailable=(summary:string,estimate:number|null=null):V4Final=>({state:"unverified",found:estimate,summary,fiscal,method:"insufficient_evidence"});
  if(!input.receiptUnchanged)return unavailable("O registro fiscal foi atualizado durante a conferência. É necessária uma nova análise.");
  if(!input.completeVideo)return unavailable("A gravação não cobre todos os trechos do atendimento. Confira o vídeo.");
  if(fiscal.isReversed)return unavailable("Venda estornada no caixa. Confira o atendimento no vídeo.");
  const found=input.contextualRequired?input.contextualCount:input.independentCount;
  const method=input.contextualRequired?"contextual_review":"independent_agreement";
  if(fiscal.registeredUnits===0&&fiscal.cancelledUnits>0){
-  return {state:"difference",found:validCount(found)?found:null,summary:"Operação com produtos cancelados e nenhuma unidade vendida. Confira o atendimento no vídeo; isso não indica perda.",fiscal,method:"cancelled_operation"};
+  return {state:"difference",found:validCount(found)?found:validCount(input.observedCount)&&input.observedCount>0?input.observedCount:null,summary:"Operação com produtos cancelados e nenhuma unidade vendida. Confira o atendimento no vídeo; isso não indica perda.",fiscal,method:"cancelled_operation"};
  }
  if(!fiscal.hasPaymentRecord)return unavailable("O registro fiscal não confirma pagamento. Confira o atendimento.");
- if(!validCount(found))return unavailable("Não foi possível determinar a quantidade de produtos com segurança nas imagens. Confira o vídeo.");
+ if(!validCount(found)){
+  const estimated=input.observedCount;
+  if(validCount(estimated)&&estimated>0)return unavailable(`A IA estimou ${estimated} produto(s) nas imagens; a contagem pode estar incompleta ou imprecisa. O caixa registrou ${fiscal.registeredUnits}. Confira o vídeo para concluir.`,estimated);
+  return unavailable("Não foi possível determinar a quantidade de produtos com segurança nas imagens. Confira o vídeo.");
+ }
  if(found!==fiscal.registeredUnits)return {state:"difference",found,summary:`Foram identificados ${found} produto(s) nas imagens e ${fiscal.registeredUnits} registrado(s) no caixa. A diferença é indicativa; confira o vídeo antes de concluir.`,fiscal,method};
  return {state:"compatible",found,summary:`A quantidade de ${found} produto(s) identificada nas imagens é compatível com o registro fiscal. Não comprova entrega.`,fiscal,method};
 }
