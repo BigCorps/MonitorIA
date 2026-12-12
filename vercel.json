@@ -78,6 +78,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/pdv-sale-gallery",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/customer-service",
       "schedule": "0 13-21 * * *"
     },
