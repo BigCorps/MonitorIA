@@ -11,6 +11,7 @@ import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "./temporal-ingesti
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
 import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
+import {loadSequentialVisualResolution} from "./sequential-visual-review";
 import {selectCounterReviewIndices,selectContinuousCounterReviewIndices,corroborateCounterReview,type CounterReviewSample} from "./counter-review-selection";
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[a-f0-9]{64}$/);
@@ -52,7 +53,7 @@ async function runCounterReviewForOrganization(org:string|undefined){
  try{
   const [t,c]=await Promise.all([
    admin.from("pdv_temporal_sessions").select("sequence,frames,digest,visual,expires_at,state").eq("organization_id",org).eq("session_id",job.clip_id).eq("state","done").gt("expires_at",now()).maybeSingle(),
-   admin.from("pdv_sale_clips").select("id,camera_id,zone_id,branch_code,terminal_id,content_sha256,local_module_id,agent_id").eq("organization_id",org).eq("id",job.clip_id).eq("status","ready").gt("expires_at",now()).maybeSingle(),
+   admin.from("pdv_sale_clips").select("id,camera_id,zone_id,branch_code,terminal_id,content_sha256,local_module_id,agent_id,sale_id").eq("organization_id",org).eq("id",job.clip_id).eq("status","ready").gt("expires_at",now()).maybeSingle(),
   ]);
   if(t.error||c.error||!t.data||!c.data||t.data.digest!==job.source_digest||c.data.content_sha256!==job.source_video_sha256)throw new Error("counter_source_unavailable");
   const seq=pdvTemporalSequenceSchema.parse(t.data.sequence),visual=parseStoredTemporalVisual(t.data.visual);
@@ -111,6 +112,10 @@ async function runCounterReviewForOrganization(org:string|undefined){
   const scored=crops.map((f,i)=>({...f,score:diff(f.pixels,crops[0]!.pixels)-0.7*Math.min(diff(f.pixels,crops[Math.max(0,i-1)]!.pixels),diff(f.pixels,crops[Math.min(crops.length-1,i+1)]!.pixels))}));
   const selected=(continuous?selectContinuousCounterReviewIndices(scored,32):selectCounterReviewIndices(scored,12)).map(i=>scored[i]!);
   if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
+  if(!job.is_test&&c.data.local_module_id){
+   const decision=await loadSequentialVisualResolution(admin,org,c.data.local_module_id,c.data.terminal_id,c.data.sale_id);
+   if(decision?.matched){usage={providerCalls:0,status:"not_called"};await finish(null,[],"quantity_already_matched");return {status:"done"};}
+  }
   const client=new OpenAI({apiKey:process.env.OPENAI_API_KEY,maxRetries:0,timeout:45000});
   const parts:OpenAI.Chat.Completions.ChatCompletionContentPart[]=selected.flatMap((f,i)=>[{type:"text" as const,text:"Quadro "+(i+1)},{type:"image_url" as const,image_url:{url:f.dataUrl,detail:"high" as const}}]);
   usage={provider:"openai",model:PDV_OPENAI_VISION_MODEL,providerCalls:1,status:"unknown"};

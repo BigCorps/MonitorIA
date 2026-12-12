@@ -21,7 +21,8 @@ test("zero requires explicit evidence and is distinct from unknown",()=>{
 });
 test("independent evidence agreement avoids contextual call; discordance requires it",()=>{
  assert.equal(requiresContextualReview(route),false);
- for(const change of [{qwen:null},{qwenLimited:true},{luna:1},{lunaLimited:true},{simultaneous:null},{fiscal:{...fiscal,registeredUnits:3}},{fiscal:{...fiscal,cancelledUnits:1}}]){
+ for(const change of [{qwen:null},{qwenLimited:true},{luna:1},{lunaLimited:true},{simultaneous:null}])assert.equal(requiresContextualReview({...route,...change}),false);
+ for(const change of [{fiscal:{...fiscal,registeredUnits:3}},{fiscal:{...fiscal,cancelledUnits:1}}]){
   assert.equal(requiresContextualReview({...route,...change}),true);
  }
  assert.equal(requiresContextualReview({...route,fiscal:null}),false);
@@ -47,14 +48,14 @@ test("cancelled zero-unit receipt is a reviewable divergence even with a payment
  assert.equal(result.state,"difference");assert.equal(result.found,null);assert.match(result.summary,/não indica perda/);
 });
 
-test("partial observation retains a cited estimate but never certifies compatibility",()=>{
+test("partial observation with cited matching quantity is operationally compatible",()=>{
  const partial={...supported,visibility:"partial",uncertainty:"identity_ambiguous"};
  assert.equal(contextualEvidenceCount(partial,4),null);
  assert.equal(contextualObservedCount(partial,4),2);
  assert.equal(contextualObservedCount({...partial,distinctGroups:[group,group]},4),null);
  assert.equal(contextualObservedCount({...partial,distinctGroups:[],zeroObserved:true,zeroEvidenceFrames:[1,4]},4),null);
  const result=finalizeV4Sale({...finalInput,contextualRequired:true,contextualCount:null,observedCount:2});
- assert.equal(result.state,"unverified");assert.equal(result.found,2);assert.match(result.summary,/estimou/);
+ assert.equal(result.state,"compatible");assert.equal(result.found,2);assert.match(result.summary,/compatível/);
  const changed=finalizeV4Sale({...finalInput,contextualRequired:true,contextualCount:null,observedCount:2,receiptUnchanged:false});
  assert.equal(changed.found,null);
 });

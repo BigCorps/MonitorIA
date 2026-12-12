@@ -1,4 +1,5 @@
 import {fiscalUnitsComparable} from "./fiscal-quantity";
+import {loadSequentialVisualResolution,type SequentialVisualResolution} from "./sequential-visual-review";
 import {receiptRecoveryScope,receiptPartProcessing,receiptReviewPending} from "./receipt-processing-state";
 import {receiptGallery,type SaleGalleryRole} from "./sale-display-gallery-policy";
 import {officialCheckoutZoneIds} from "./official-zone-history";
@@ -116,6 +117,12 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     }
 
     const localPreviews=await loadLocalPdvPreviews(admin,input.organizationId,receiptClips);
+    const sequential=new Map<string,SequentialVisualResolution>();
+    const localSales=sales.filter(s=>s.localReceipt&&s.hasPaymentRecord===true&&!s.isReversed&&fiscalUnitsComparable(s.fiscalDetails));
+    for(let offset=0;offset<localSales.length;offset+=8)await Promise.all(localSales.slice(offset,offset+8).map(async s=>{
+      const decision=await loadSequentialVisualResolution(admin,input.organizationId,s.localReceipt!.moduleId,s.terminalId,s.localReceipt!.saleId);
+      if(decision)sequential.set(s.key,decision);
+    }));
     // Receipt identity is stable, but the checkout polygon is versioned.
     // Resolve only scopes that actually have a historical clip on this page.
     const historicalZones=new Map<string,string[]>();
@@ -319,13 +326,14 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // The same status contract is used for every receipt source. An existing
       // local inference preview owns its own final/review state; unsubmitted
       // legacy footage remains processing only while recovery can still run.
-      const reviewPending=parts.some(p=>receiptPartProcessing(p,recoveryScope,now,recent)||
+      const decision=sequential.get(sale.key);
+      const reviewPending=(!decision?.matched&&(parts.some(p=>receiptPartProcessing(p,recoveryScope,now,recent)||
         receiptReviewPending(p,localReviewStates.get(p.id),reviewSessions.get(p.id),{
           expected:!!control?.data?.auto_enabled_at&&Date.parse(p.requested_start_at)>=Date.parse(control.data.auto_enabled_at)&&
             (!p.local_module_id||sale.hasPaymentRecord===true&&!sale.isReversed),
           readFailed:reviewReadFailed&&(!!control?.error||!!control?.data?.auto_enabled_at),
           recent,now,
-        }));
+        }))||decision?.thirdPending===true));
       const savedMovements=Array.isArray(persisted?.analysis_movements)?
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
@@ -342,8 +350,8 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         analysis_counter_visible_items:p.analysis_counter_visible_items??bySession.get(p.id)?.simultaneousVisibleItems??null,
       })));
       let comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,comparableUnits:fiscalUnitsComparable(sale.fiscalDetails),
-        cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,
-        simultaneousItems:estimate?.simultaneousItems,limited:estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
+        cancelledUnits:sale.cancelledUnits,possibleItems:decision?decision.possibleItems:estimate?.possibleItems??null,
+        simultaneousItems:estimate?.simultaneousItems,limited:decision?.limited??estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
       if(sale.localReceipt&&sale.hasPaymentRecord===true&&!sale.isReversed&&complete==="ready"&&parts.some(p=>p.analysis_state!=="analyzed")){
         comparison={...comparison,status:"inconclusive",title:"Análise visual parcial",summary:"Há gravação da venda, mas nem todos os trechos foram interpretados. As observações disponíveis não representam a quantidade total da venda. Confira o vídeo; não há conclusão sobre perda.",possibleItems:null,recommendVideo:false,partialEvidence:true};

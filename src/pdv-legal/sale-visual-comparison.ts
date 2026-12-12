@@ -150,10 +150,10 @@ export function comparePdvSaleItems(input:{
         (cancelled?" A venda tem item cancelado; confira se o produto foi devolvido.":""),
       recommendVideo:true,partialEvidence:input.limited};
   }
-  if(!cancelled&&input.simultaneousItems===net&&input.possibleItems===net){
+  if(!cancelled&&input.hasPaymentRecord!==false&&input.possibleItems===net){
     return {...base,status:"no_clear_difference",title:"Quantidade visível compatível com o caixa",
-      summary:`Caixa: ${unitsLabel(net)}. IA: ${itemsLabel(net)} simultaneamente. Sem inconsistência aparente na quantidade visível; não confirma entrega.`,
-      recommendVideo:false,partialEvidence:true};
+      summary:`Caixa: ${unitsLabel(net)}. IA: ${itemsLabel(net)}. Quantidade visual compatível com o registro fiscal; não confirma entrega.`,
+      recommendVideo:false,partialEvidence:input.limited};
   }
   if(input.limited||input.possibleItems!==net){
     return {...base,status:"inconclusive",title:"Conferência visual parcial",

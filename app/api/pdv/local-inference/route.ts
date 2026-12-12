@@ -10,7 +10,7 @@ import {reviewLocalLunaCounter} from "@/src/pdv-legal/local-luna-independent-cou
 import {analyzePdvTemporalSequence} from "@/src/vision/pdv-temporal-provider";
 import {countProbablePdvItems} from "@/src/pdv-legal/sale-visual-comparison";
 import {readV4Receipt} from "@/src/pdv-legal/local-pdv-v4-receipt";
-import {requiresContextualReview,finalizeV4Sale,contextualObservedCount} from "@/src/pdv-legal/local-pdv-v4-policy";
+import {requiresContextualReview,finalizeV4Sale,contextualObservedCount,matchesPaidFiscalCount} from "@/src/pdv-legal/local-pdv-v4-policy";
 import {expandedCheckout} from "@/src/pdv-legal/expanded-checkout-policy";
 import {prepareExpandedCheckout,exclusiveCheckoutWindow} from "@/src/pdv-legal/expanded-checkout-review";
 import {reviewV4WithReceipt} from "@/src/pdv-legal/local-pdv-v4-contextual-review";
@@ -96,6 +96,11 @@ export async function POST(request:NextRequest){
    const v4=result.data.engine_revision==="hybrid-v4";
    if(v4&&!v4Allowed(clip.data))return reply({ok:false,error:"v4_not_enabled"},403);
    if(input.action==="review-permit"){
+    if(v4){
+     const fiscal=await readV4Receipt(admin,{organizationId:org,branchCode:clip.data.branch_code,terminalId:clip.data.terminal_id,saleId:clip.data.sale_id});
+     const local=result.data.report?.tracks;
+     if(local?.status==="candidate"&&matchesPaidFiscalCount(fiscal?.fiscal,local.candidateCount))return reply({ok:true,permitId:null});
+    }
     const permit=await admin.rpc("reserve_pdv_local_luna",{p_agent:agent,p_org:org,p_clip:input.clipId,p_lease:input.leaseId,p_video:input.videoSha256,p_zone:zoneHash});
     return permit.error?reply({ok:false,error:"review_unavailable"},503):reply({ok:true,permitId:permit.data??null});
    }
@@ -159,7 +164,7 @@ export async function POST(request:NextRequest){
      // A newly synchronized competing receipt invalidates expanded attribution.
      const wideStillExclusive=!wide||!!expanded&&await exclusiveCheckoutWindow(admin,org,clip.data,expanded);
      const observed=(wideStillExclusive?contextualObservedCount(contextual?.observation,contextualImages.length):null)??luna??qwen;
-     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:luna,contextualRequired,contextualCount:wideStillExclusive?contextual?.count??null:null,observedCount:observed,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
+     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,sameCallSnapshot)?sameCallSnapshot:luna,contextualRequired,contextualCount:wideStillExclusive?contextual?.count??null:null,observedCount:observed,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
      const firstCost=review?.usage?.estimatedCostUsd??null,contextCost=contextual?.usage.estimatedCostUsd??null;
      const usage={providerCalls:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null};
      diagnostic={status:final&&final.state!=="unverified"?"completed":"inconclusive",reason:final?null:"receipt_unavailable",firstCount:luna,secondCount:contextual?.count??null,usage,

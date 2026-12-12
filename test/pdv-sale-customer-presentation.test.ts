@@ -100,3 +100,13 @@ test("mixed physical measures remain separate even when fiscal aggregate is an i
  assert.equal(saleCustomerPresentation(mixed,{...visual,reviewPending:true},now).title,"Processando");
  assert.equal(fiscalUnitsComparable(undefined),true);
 });
+
+test("positive matching estimate is compatible even when limited; missing video and cancellations retain their guard",()=>{
+ const args={registeredUnits:2,cancelledUnits:0,possibleItems:2,limited:true,videoReady:true,hasPaymentRecord:true};
+ const result=comparePdvSaleItems(args);
+ assert.equal(result.status,"no_clear_difference");assert.equal(result.partialEvidence,true);
+ assert.equal(saleCustomerPresentation(sale,{...visual,comparison:result},now).state,"compatible");
+ assert.equal(comparePdvSaleItems({...args,videoReady:false}).status,"inconclusive");
+ assert.equal(comparePdvSaleItems({...args,cancelledUnits:1}).status,"inconclusive");
+ assert.equal(comparePdvSaleItems({...args,possibleItems:0}).status,"inconclusive");
+});

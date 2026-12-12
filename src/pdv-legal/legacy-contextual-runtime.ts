@@ -15,6 +15,7 @@ import {selectContinuousCounterReviewIndices} from "./counter-review-selection";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
 import {reviewV4WithReceipt} from "./local-pdv-v4-contextual-review";
 import {contextualObservedCount} from "./local-pdv-v4-policy";
+import {loadSequentialVisualResolution} from "./sequential-visual-review";
 
 const hash=(bytes:Buffer|string)=>createHash("sha256").update(bytes).digest("hex");
 const manifestSchema=z.array(z.object({evidenceId:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),storagePath:z.string().max(250),byteSize:z.number().int().min(8).max(262144)}).strict()).min(2).max(64);
@@ -86,6 +87,8 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
       return !clip.error&&clip.data?.content_sha256===s.clip.hash&&sameTemporalZone(zone?.context,s.zone.context);
     }))).every(Boolean);
   if(!await authorized()||(await readReceipt(db,config,job))?.fiscal.revision!==receipt.fiscal.revision)throw Error("changed");
+  const decision=await loadSequentialVisualResolution(db,org,config.moduleId,job.terminalId,job.saleId);
+  if(decision?.matched){reason="quantity_already_matched";throw Error(reason);}
   const result=await reviewV4WithReceipt(images,receipt,"attended_legacy");
   usage=result.usage;
   if(!await authorized()||(await readReceipt(db,config,job))?.fiscal.revision!==receipt.fiscal.revision){reason="scope_or_receipt_changed";}

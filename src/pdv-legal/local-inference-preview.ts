@@ -5,7 +5,7 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {loadLocalCheckoutScopes,clipMatchesLocalCheckout,type LocalCheckoutScope} from "./local-checkout-scope";
 import {loadIntegrationAssignmentGroups} from "./integration-assignment";
 import {readV4Receipt} from "./local-pdv-v4-receipt";
-import {v4FinalSchema,type V4Final} from "./local-pdv-v4-policy";
+import {v4FinalSchema,finalizeV4Sale,matchesPaidFiscalCount,type V4Final} from "./local-pdv-v4-policy";
 import {describeLocalPdvCandidate} from "./sale-evidence-presentation";
 
 const count=z.number().int().min(1).max(100).nullable();
@@ -77,6 +77,11 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
    const second=parsed.data.snapshots.status==="candidate"?parsed.data.snapshots.candidateCount:null;
    const review=(!reviews.error?reviews.data??[]:[]).find(r=>r.clip_id===clip.id&&r.agent_id===clip.agent_id&&r.video_sha256===clip.content_sha256&&r.zone_sha256===zoneHash&&r.engine_revision===row.engine_revision);
    const worker=workers.data.find(w=>w.agent_id===clip.agent_id&&w.camera_id===clip.camera_id);
+   const currentFiscal=fiscal.get(clip.id)?.fiscal;
+   if(row.engine_revision==="hybrid-v4"&&worker?.v4_enabled===true&&currentFiscal&&matchesPaidFiscalCount(currentFiscal,first)){
+    const final=finalizeV4Sale({fiscal:currentFiscal,independentCount:first,contextualRequired:false,contextualCount:null,receiptUnchanged:true,completeVideo:true});
+    result.set(clip.id,{status:"candidate",first:null,second:null,description:final.summary,needsReview:false,final});continue;
+   }
    const activeReview=review&&["reserved","running"].includes(review.status)&&Date.parse(review.expires_at)>Date.now();
    const waitingForReview=!review&&worker?.luna_enabled===true&&parsed.data.reviewRouting?.needsComplement===true&&Date.parse(row.lease_until??"")>Date.now();
    if(activeReview||waitingForReview){

@@ -54,13 +54,17 @@ function evidenceCount(raw:unknown,frameCount:number,allowPartial:boolean):numbe
 export const contextualEvidenceCount=(raw:unknown,frameCount:number)=>evidenceCount(raw,frameCount,false);
 export const contextualObservedCount=(raw:unknown,frameCount:number)=>evidenceCount(raw,frameCount,true);
 
-/** The receipt is used only for routing after both independent observations. */
+/** The fiscal record is used only for routing, not the blind count. */
+export function matchesPaidFiscalCount(fiscal:V4Fiscal|null|undefined,count:unknown):boolean{
+ return !!fiscal&&fiscal.hasPaymentRecord&&!fiscal.isReversed&&fiscal.cancelledUnits===0&&validCount(count)&&Number(count)>0&&count===fiscal.registeredUnits;
+}
 export function requiresContextualReview(input:{
  fiscal:V4Fiscal|null; qwen:number|null; qwenLimited:boolean;
  luna:number|null; lunaLimited:boolean; simultaneous:number|null;
 }):boolean{
  const {fiscal,qwen,luna,simultaneous}=input;
  if(!fiscal)return false; // no usable receipt: never send invented context
+ if(matchesPaidFiscalCount(fiscal,qwen)||matchesPaidFiscalCount(fiscal,luna)||matchesPaidFiscalCount(fiscal,simultaneous))return false;
  return fiscal.isReversed||!fiscal.hasPaymentRecord||fiscal.cancelledUnits>0||
   input.qwenLimited||input.lunaLimited||!validCount(qwen)||!validCount(luna)||
   qwen!==luna||qwen!==fiscal.registeredUnits||simultaneous!==luna;
@@ -75,7 +79,7 @@ export function finalizeV4Sale(input:{
  if(!input.receiptUnchanged)return unavailable("O registro fiscal foi atualizado durante a conferência. É necessária uma nova análise.");
  if(!input.completeVideo)return unavailable("A gravação não cobre todos os trechos do atendimento. Confira o vídeo.");
  if(fiscal.isReversed)return unavailable("Venda estornada no caixa. Confira o atendimento no vídeo.");
- const found=input.contextualRequired?input.contextualCount:input.independentCount;
+ const found=input.contextualRequired?(input.contextualCount??(matchesPaidFiscalCount(fiscal,input.observedCount)?input.observedCount:null)):input.independentCount;
  const method=input.contextualRequired?"contextual_review":"independent_agreement";
  if(fiscal.registeredUnits===0&&fiscal.cancelledUnits>0){
   return {state:"difference",found:validCount(found)?found:validCount(input.observedCount)&&input.observedCount>0?input.observedCount:null,summary:"Operação com produtos cancelados e nenhuma unidade vendida. Confira o atendimento no vídeo; isso não indica perda.",fiscal,method:"cancelled_operation"};
