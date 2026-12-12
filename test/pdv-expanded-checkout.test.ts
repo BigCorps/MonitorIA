@@ -53,6 +53,7 @@ test("expanded scope never creates a third call on independent agreement; ambigu
  const fiscal={registeredUnits:10,cancelledUnits:0,hasPaymentRecord:true,isReversed:false,revision:"a".repeat(64)};
  const route={fiscal,qwen:10,qwenLimited:false,luna:10,lunaLimited:false,simultaneous:10};
  assert.equal(requiresContextualReview(route),false);
- assert.equal(requiresContextualReview({...route,qwen:2,luna:3}),true);
+ assert.equal(requiresContextualReview({...route,qwen:2,luna:3}),false); // same-call visual snapshot already matches
+ assert.equal(requiresContextualReview({...route,qwen:2,luna:3,simultaneous:4}),true);
  assert.equal(contextualEvidenceCount({visibility:"partial",distinctGroups:[{description:"Possível outra compra",quantity:10,frameNumbers:[1,2]}],zeroObserved:false,zeroEvidenceFrames:[],uncertainty:"identity_ambiguous"},4),null);
 });
