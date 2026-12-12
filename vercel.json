@@ -96,6 +96,10 @@
     {
       "path": "/api/internal/marketing/deliver",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/pdv-legacy-contextual",
+      "schedule": "* * * * *"
     }
   ]
 }
