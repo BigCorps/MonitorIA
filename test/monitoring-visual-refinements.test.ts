@@ -37,5 +37,5 @@ test("only terminal comparisons render thumbs; mobile uses three columns with ev
  assert.match(css,/data-even-sites="true".*data-all-sites="true"\]\{grid-column:1\/-1\}/);
  const page=readFileSync("app/dashboard/events/page.tsx","utf8");
  assert.match(page,/activity_period:"month",range:"custom",from:h.date,to:h.date/);
- assert.match(page,/period=activityPeriod\(scalar\(rawParams.activity_period\),pdv.connected\)/);
+ assert.match(page,/period=activityPeriod\(scalar\(rawParams.activity_period\),integratedLayout\)/);
 });
