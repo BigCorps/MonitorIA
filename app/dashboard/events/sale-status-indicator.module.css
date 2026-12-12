@@ -1,0 +1,5 @@
+.indicator{display:inline-flex;align-items:center;gap:5px;vertical-align:middle;font-weight:700;color:inherit}
+.indicator svg{flex:0 0 auto}
+.indicator[data-state="compatible"]{color:#15803d}
+.indicator[data-state="difference"]{color:#b91c1c}
+.down{transform:rotate(180deg)}

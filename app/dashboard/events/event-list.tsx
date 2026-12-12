@@ -16,6 +16,7 @@ import { fiscalSaleEventDisplay } from "@/src/pdv-legal/fiscal-event-display";
 import {pdvSaleFrameHref,type PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
 import {fiscalQuantityLabel} from "@/src/pdv-legal/fiscal-quantity";
 import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
+import {SaleStatusIndicator} from "./sale-status-indicator";
 import {PdvSaleThumbnail} from "./pdv-sale-thumbnail";
 import {CHECKOUT_NO_RECEIPT_TITLE,CHECKOUT_NO_RECEIPT_SUMMARY} from "@/src/pdv-legal/checkout-activity-policy";
 
@@ -154,7 +155,7 @@ function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p className={styles.saleStatusLine}><strong>{presentation.title}</strong> · <strong>Vendidos: {sale.hasPaymentRecord===true&&!sale.isReversed?fiscalQuantityLabel(sale.fiscalDetails)??presentation.sold??"—":presentation.sold??"—"}</strong> · <strong>Encontrados: {presentation.found??"—"}</strong>{sale.hasItemCancellation?<> · Cancelados: {fiscalQuantityLabel(sale.fiscalDetails,true)??sale.cancelledUnits}</>:null}</p>
+        <p className={styles.saleStatusLine}><SaleStatusIndicator state={presentation.state} title={presentation.title}/> · <strong>Vendidos: {sale.hasPaymentRecord===true&&!sale.isReversed?fiscalQuantityLabel(sale.fiscalDetails)??presentation.sold??"—":presentation.sold??"—"}</strong> · <strong>Encontrados: {presentation.found??"—"}</strong>{sale.hasItemCancellation?<> · Cancelados: {fiscalQuantityLabel(sale.fiscalDetails,true)??sale.cancelledUnits}</>:null}</p>
         <p>{presentation.summary}</p>
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
