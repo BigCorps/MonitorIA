@@ -1,3 +1,4 @@
+import {fiscalUnitsComparable} from "./fiscal-quantity";
 import {receiptRecoveryScope,receiptPartProcessing,receiptReviewPending} from "./receipt-processing-state";
 import {receiptGallery,type SaleGalleryRole} from "./sale-display-gallery-policy";
 import {officialCheckoutZoneIds} from "./official-zone-history";
@@ -340,7 +341,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         analysis_probable_items:p.analysis_probable_items??bySession.get(p.id)?.count?.possibleItems??null,
         analysis_counter_visible_items:p.analysis_counter_visible_items??bySession.get(p.id)?.simultaneousVisibleItems??null,
       })));
-      let comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
+      let comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,comparableUnits:fiscalUnitsComparable(sale.fiscalDetails),
         cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,
         simultaneousItems:estimate?.simultaneousItems,limited:estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
@@ -376,7 +377,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         reviewDirection:comparison.status==="possible_difference"&&comparison.possibleItems!==null?(comparison.possibleItems>sale.registeredUnits?"more":"less"):undefined,
         analysisMode:mode,
         counterReviewDescription:counterDescription,
-        supplementary:receiptMode&&!sale.isReversed&&sale.hasPaymentRecord===true?interpretStoredSale({parts,videoReady:complete==="ready",registeredUnits:sale.registeredUnits,hasItemCancellation:sale.hasItemCancellation,cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,includePositive:true}):null,
+        supplementary:receiptMode&&fiscalUnitsComparable(sale.fiscalDetails)&&!sale.isReversed&&sale.hasPaymentRecord===true?interpretStoredSale({parts,videoReady:complete==="ready",registeredUnits:sale.registeredUnits,hasItemCancellation:sale.hasItemCancellation,cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,includePositive:true}):null,
         excludedObjects:pdvExcludedObjectLabels(parts.filter(p=>p.status==="ready").flatMap(p=>[...(Array.isArray(p.analysis_excluded_object_kinds)?p.analysis_excluded_object_kinds:[]),...(bySession.get(p.id)?.excludedObjectKinds??[])])),
         simultaneousVisibleItems:bomPrecoPilot&&pilotCounts?.partial?null:maximumVisibleEstimate(parts.filter(p=>p.status==="ready").flatMap(p=>[p.analysis_counter_visible_items,bySession.get(p.id)?.simultaneousVisibleItems])),
       });

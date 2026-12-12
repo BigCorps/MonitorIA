@@ -117,8 +117,10 @@ export function comparePdvSaleItems(input:{
   limited:boolean;videoReady:boolean;isReversed?:boolean;hasPaymentRecord?:boolean;
   hasItemCancellation?:boolean;
   simultaneousItems?:number|null;
+  comparableUnits?:boolean;
 }):PdvVisualComparison {
   // registeredUnits is already NET of cancelled item lines at ingestion; never subtract twice.
+  if(input.comparableUnits===false)return {status:"inconclusive",title:"Quantidades em medidas diferentes",summary:"O caixa registrou produtos em unidades de medida diferentes. A câmera estima volumes físicos, não metros, peso ou conteúdo de embalagens. Confira os itens e o vídeo; não há comparação direta de quantidades.",possibleItems:input.possibleItems&&input.possibleItems>0?input.possibleItems:null,fiscalUnits:null,recommendVideo:false,partialEvidence:true};
   const net=input.registeredUnits;
   const countValid=Number.isSafeInteger(net)&&net>=0&&net<=1000&&
     Number.isFinite(input.cancelledUnits)&&input.cancelledUnits>=0;

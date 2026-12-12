@@ -7,6 +7,7 @@ import {getOrganizationCameras,getCurrentOrganization} from "@/src/lib/dashboard
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {loadAdjacentPdvSales,pdvSaleDetailHref} from "@/src/pdv-legal/sale-adjacent-navigation";
+import {fiscalQuantityLabel} from "@/src/pdv-legal/fiscal-quantity";
 import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
 import {fiscalSaleEventDisplay} from "@/src/pdv-legal/fiscal-event-display";
 import {loadPdvSaleVisualEvidence,pdvSaleFrameHref} from "@/src/pdv-legal/sale-visual-evidence";
@@ -136,8 +137,8 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      </div>
     </div>
     <div className={styles.stats}>
-     <div><span>{sale.hasPaymentRecord===true&&!sale.isReversed?"Produtos efetivamente vendidos":"Produtos registrados no caixa"}</span><strong>{units(sale.registeredUnits)}</strong></div>
-     <div><span>Produtos cancelados</span><strong>{units(sale.cancelledUnits)}</strong></div>
+     <div><span>{sale.hasPaymentRecord===true&&!sale.isReversed?"Produtos efetivamente vendidos":"Produtos registrados no caixa"}</span><strong>{fiscalQuantityLabel(sale.fiscalDetails)??units(sale.registeredUnits)}</strong></div>
+     <div><span>Produtos cancelados</span><strong>{fiscalQuantityLabel(sale.fiscalDetails,true)??units(sale.cancelledUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
      <div><span>Produtos encontrados</span><strong>{presentation.found===null?"—":units(presentation.found)}</strong></div>
      <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
@@ -148,7 +149,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <div className={styles.sectionHeading}>
      <div><span>CONFERÊNCIA AUTOMÁTICA</span><h2>{presentation.title}</h2></div>
     </div>
-    <p><strong>Vendidos: {presentation.sold===null?"—":units(presentation.sold)} · Encontrados: {presentation.found===null?"—":units(presentation.found)}</strong></p>
+    <p><strong>Vendidos: {sale.hasPaymentRecord===true&&!sale.isReversed?fiscalQuantityLabel(sale.fiscalDetails)??(presentation.sold===null?"—":units(presentation.sold)):presentation.sold===null?"—":units(presentation.sold)} · Encontrados: {presentation.found===null?"—":units(presentation.found)}</strong></p>
     <p>{presentation.summary}</p>
    </section>
 
@@ -212,8 +213,8 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div><dt>Registro recebido</dt><dd>{fmt(sale.receivedAt)}</dd></div>
      {sale.openedAt?<div><dt>Abertura fiscal</dt><dd>{fmt(sale.openedAt)}</dd></div>:null}
      <div><dt>Situação</dt><dd>{fiscal.status}</dd></div>
-     <div><dt>Unidades registradas</dt><dd>{units(sale.registeredUnits)}</dd></div>
-     <div><dt>Unidades canceladas</dt><dd>{units(sale.cancelledUnits)}</dd></div>
+     <div><dt>Quantidades registradas</dt><dd>{fiscalQuantityLabel(sale.fiscalDetails)??units(sale.registeredUnits)}</dd></div>
+     <div><dt>Quantidades canceladas</dt><dd>{fiscalQuantityLabel(sale.fiscalDetails,true)??units(sale.cancelledUnits)}</dd></div>
      <div><dt>Valor informado</dt><dd>{total}</dd></div>
     </dl>
    </section>

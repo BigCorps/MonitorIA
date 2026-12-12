@@ -40,6 +40,7 @@ import {loadModuleSalesPage,loadLocalPdvHourlySales,loadLocalPdvBindings} from "
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
+import {fiscalUnitsComparable} from "@/src/pdv-legal/fiscal-quantity";
 import {comparePdvSaleItems} from "@/src/pdv-legal/sale-visual-comparison";
 import type {PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
 import {mergePdvTimelinePage} from "@/src/pdv-legal/monitoring-timeline";
@@ -284,7 +285,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
     // even if temporary media/analysis lookups are unavailable.
     for(const sale of selectedSales){
       if(!sale.visualEstimate)continue;
-      const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,
+      const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,comparableUnits:fiscalUnitsComparable(sale.fiscalDetails),
         cancelledUnits:sale.cancelledUnits,possibleItems:sale.visualEstimate.possibleItems,
         limited:sale.visualEstimate.limited,videoReady:true,isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});

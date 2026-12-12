@@ -1,9 +1,11 @@
+import {fiscalUnitsComparable} from "./fiscal-quantity";
 import type {PdvMonitoringSale} from "./monitoring-sales";
 import type {PdvSaleVisualInfo} from "./sale-visual-evidence";
 
 export type SaleCardState="processing"|"compatible"|"difference"|"unverified";
-export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registeredUnits"|"cancelledUnits"|"hasPaymentRecord"|"isReversed"|"receivedAt">,visual?:Pick<PdvSaleVisualInfo,"status"|"videoStatus"|"comparison"|"localPreview"|"reviewPending">,now=Date.now()){
- const sold=sale.hasPaymentRecord===true&&!sale.isReversed?sale.registeredUnits:sale.hasPaymentRecord===false&&!sale.isReversed&&sale.registeredUnits===0?0:null;
+export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registeredUnits"|"cancelledUnits"|"hasPaymentRecord"|"isReversed"|"receivedAt"|"fiscalDetails">,visual?:Pick<PdvSaleVisualInfo,"status"|"videoStatus"|"comparison"|"localPreview"|"reviewPending">,now=Date.now()){
+ const comparable=fiscalUnitsComparable(sale.fiscalDetails);
+ const sold=!comparable?null:sale.hasPaymentRecord===true&&!sale.isReversed?sale.registeredUnits:sale.hasPaymentRecord===false&&!sale.isReversed&&sale.registeredUnits===0?0:null;
  const make=(state:SaleCardState,title:string,found:number|null,summary:string)=>({state,title,sold,found,summary});
  const pending=make("processing","Processando",null,"Aguardando a conclusão da conferência das imagens.");
  const unavailable=make("unverified","Não verificado",null,"As imagens não permitem confirmar a quantidade de produtos. Confira o vídeo quando disponível.");
@@ -29,6 +31,7 @@ export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registered
   return make("difference","Divergência",visual.comparison?.possibleItems??null,"Operação cancelada sem compra registrada. Confira o atendimento no vídeo; isso não indica perda.");
  }
  const comparison=visual.comparison;
+ if(!comparable&&visual.videoStatus==="ready")return make("unverified","Medidas diferentes",comparison?.possibleItems??null,"O caixa registra medidas comerciais diferentes; a câmera estima volumes físicos. Confira os itens e o vídeo, sem comparação direta de quantidades.");
  if(visual.videoStatus!=="ready"||!comparison||sold===null)return unavailable;
  if(comparison.status==="possible_difference"&&comparison.possibleItems!==null)return make("difference","Divergência",comparison.possibleItems,comparison.summary);
  if(comparison.status==="no_clear_difference"&&comparison.possibleItems===sold)return make("compatible","Compatível",comparison.possibleItems,comparison.summary);

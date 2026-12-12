@@ -84,3 +84,19 @@ test("actual recovery can outlive the generic 24h display fallback without chang
  const preview={status:"inconclusive" as const,first:null,second:null,description:"Terminal",needsReview:true};
  assert.equal(saleCustomerPresentation(sale,{...visual,reviewPending:true,localPreview:preview},now).title,"Não verificado");
 });
+
+import {fiscalUnitsComparable,fiscalQuantityLabel} from "../src/pdv-legal/fiscal-quantity";
+import {comparePdvSaleItems} from "../src/pdv-legal/sale-visual-comparison";
+test("mixed physical measures remain separate even when fiscal aggregate is an integer",()=>{
+ const item=(unit:string,quantity:string,lineId:string)=>({lineId,productCode:lineId,name:"Produto",unit,quantity,cancelledQuantity:"0.000",unitPrice:"1.0000",totalAmount:"1.00",discount:"0.00",recordedAt:null,cancelledAt:null});
+ const fiscalDetails={version:1 as const,items:[item("UN","3.000","1"),item("M","2.500","2")]};
+ assert.equal(fiscalUnitsComparable(fiscalDetails),false);
+ assert.equal(fiscalQuantityLabel(fiscalDetails),"3 un. + 2,5 m");
+ assert.equal(fiscalUnitsComparable({version:1,items:[item("M","2.000","1")]}),false);
+ const mixed={...sale,registeredUnits:5.5,fiscalDetails};
+ const result=comparePdvSaleItems({registeredUnits:5.5,cancelledUnits:0,possibleItems:4,limited:false,videoReady:true,comparableUnits:false});
+ assert.equal(result.status,"inconclusive");assert.equal(result.fiscalUnits,null);
+ assert.equal(saleCustomerPresentation(mixed,{...visual,comparison:result},now).state,"unverified");
+ assert.equal(saleCustomerPresentation(mixed,{...visual,reviewPending:true},now).title,"Processando");
+ assert.equal(fiscalUnitsComparable(undefined),true);
+});
