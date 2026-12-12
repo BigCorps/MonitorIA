@@ -2,7 +2,7 @@ import type {PdvMonitoringSale} from "./monitoring-sales";
 import type {PdvSaleVisualInfo} from "./sale-visual-evidence";
 
 export type SaleCardState="processing"|"compatible"|"difference"|"unverified";
-export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registeredUnits"|"cancelledUnits"|"hasPaymentRecord"|"isReversed"|"receivedAt">,visual?:Pick<PdvSaleVisualInfo,"status"|"videoStatus"|"comparison"|"localPreview">,now=Date.now()){
+export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registeredUnits"|"cancelledUnits"|"hasPaymentRecord"|"isReversed"|"receivedAt">,visual?:Pick<PdvSaleVisualInfo,"status"|"videoStatus"|"comparison"|"localPreview"|"reviewPending">,now=Date.now()){
  const sold=sale.hasPaymentRecord===true&&!sale.isReversed?sale.registeredUnits:sale.hasPaymentRecord===false&&!sale.isReversed&&sale.registeredUnits===0?0:null;
  const make=(state:SaleCardState,title:string,found:number|null,summary:string)=>({state,title,sold,found,summary});
  const pending=make("processing","Processando",null,"Aguardando a conclusão da conferência das imagens.");
@@ -18,6 +18,8 @@ export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registered
   }
   return make("unverified","Não verificado",null,visual.localPreview.status==="inconclusive"?visual.localPreview.description:unavailable.summary);
  }
+ // Wait for every authorized review, including a terminal inconclusive result.
+ if(visual?.reviewPending&&now-Date.parse(sale.receivedAt)<86400000)return pending;
  if(visual?.videoStatus==="incomplete")return make("unverified","Não verificado",null,"A gravação do atendimento está incompleta.");
  if(!visual||visual.status==="pending"||visual.videoStatus==="pending")return now-Date.parse(sale.receivedAt)<86400000?pending:unavailable;
  if(sale.isReversed)return make("unverified","Estorno",null,"Venda estornada no caixa. Confira o vídeo se necessário.");

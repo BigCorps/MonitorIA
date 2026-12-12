@@ -30,3 +30,10 @@ test("cancelled zero-unit fiscal operation is a review category, not a claim of 
 test("old records lacking evidence are not left processing indefinitely",()=>{
  assert.equal(saleCustomerPresentation({...sale,receivedAt:"2026-12-10T12:00:00Z"},undefined,now).state,"unverified");
 });
+
+test("a persisted first count is not a final result while an independent review is running",()=>{
+ const waiting=saleCustomerPresentation(sale,{...visual,reviewPending:true,comparison:{...comparison,status:"possible_difference",possibleItems:1}},now);
+ assert.equal(waiting.title,"Processando");assert.equal(waiting.found,null);assert.equal(waiting.sold,2);
+ assert.equal(saleCustomerPresentation(sale,{...visual,reviewPending:false},now).state,"compatible");
+ assert.equal(saleCustomerPresentation(sale,{...visual,reviewPending:true,videoStatus:"incomplete"},now).state,"processing");
+});

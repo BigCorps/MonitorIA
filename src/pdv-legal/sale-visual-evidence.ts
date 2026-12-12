@@ -35,6 +35,7 @@ export type PdvSaleVisualInfo=Readonly<{
   pilotCounts?:ReturnType<typeof summarizeSyndataStoredCounts>;
   productContext?:readonly ProductContext[];
   localPreview?:LocalPdvPreview;
+  reviewPending?:boolean;
 }>;
 export function pdvSaleFrameHref(image:PdvSaleImage){
   return image.saleClipId?"/api/pdv/sale-clips/"+image.saleClipId+"/frame":"/api/pdv/temporal/sessions/"+image.sessionId+"/frames/"+image.evidenceId;
@@ -131,6 +132,15 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
           if(description)counterReviews.set(row.clip_id,{count:row.visible_items,description});
         }
       }
+    }
+    // The local attended pilot has an independent second review even when
+    // its published count is null. Read its state, not the presence of a count.
+    const localReviewStates=new Map<string,{state:string;hash:string;finished:string|null}>();
+    const localReviewIds=[...new Set(receiptClips.filter(p=>p.local_module_id&&p.status==="ready"&&p.analysis_state==="analyzed"&&p.visual_submitted&&p.content_sha256).map(p=>p.id))];
+    const control=localReviewIds.length?await admin.from("pdv_counter_review_controls").select("auto_enabled_at").eq("organization_id",input.organizationId).abortSignal(AbortSignal.timeout(3000)).maybeSingle():null;
+    for(let i=0;i<localReviewIds.length;i+=60){
+      const rows=await admin.from("pdv_counter_review_runs").select("clip_id,state,source_video_sha256,finished_at").eq("organization_id",input.organizationId).eq("is_test",false).in("clip_id",localReviewIds.slice(i,i+60)).abortSignal(AbortSignal.timeout(3000));
+      if(!rows.error)for(const row of rows.data??[])localReviewStates.set(row.clip_id,{state:row.state,hash:row.source_video_sha256,finished:row.finished_at});
     }
     type TemporalRow=Readonly<{
       session_id:string;camera_id:string;sequence:unknown;frames:unknown;
@@ -292,6 +302,18 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         complete==="ready"&&parts.every(p=>p.analysis_state==="analyzed")?"analyzed" as const:
         parts.some(p=>p.status==="pending"||p.status==="claimed"||p.status==="retry"||p.status==="ready"&&p.analysis_state==="pending")?"pending" as const:"inconclusive" as const:
         undefined;
+      const recent=Date.now()-Date.parse(sale.receivedAt)<86400000;
+      const reviewPending=bomPrecoPilot&&sale.hasPaymentRecord===true&&!sale.isReversed&&recent&&(
+        localStatus==="pending"||
+        parts.some(p=>{
+          if(p.status!=="ready"||p.analysis_state!=="analyzed"||!p.visual_submitted||!p.content_sha256)return false;
+          const run=localReviewStates.get(p.id);
+          if(run&&run.hash===p.content_sha256)return !run.finished||!["done","inconclusive"].includes(run.state);
+          // A missing row may be waiting for the cron. Preserve the existing
+          // 24h display deadline, including transient read failures.
+          return !!control?.error||!!control?.data?.auto_enabled_at&&Date.parse(p.requested_start_at)>=Date.parse(control.data.auto_enabled_at);
+        })
+      );
       const savedMovements=Array.isArray(persisted?.analysis_movements)?
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
@@ -338,7 +360,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
           preferred?.status??"pending"),
         videoStatus:receiptMode?complete:
           videos.length?"ready":"pending",
-        comparison,pilotCounts,
+        comparison,pilotCounts,reviewPending,
         productContext:!input.summaryOnly&&sale.localReceipt&&sale.hasPaymentRecord===true&&!sale.isReversed?contextualProductCandidates(sale.fiscalDetails?.items,exact.filter(e=>e.status==="analyzed").flatMap(e=>e.productHints)):undefined,
         reviewDirection:comparison.status==="possible_difference"&&comparison.possibleItems!==null?(comparison.possibleItems>sale.registeredUnits?"more":"less"):undefined,
         analysisMode:mode,
