@@ -1,3 +1,4 @@
+import {receiptRecoveryScope,receiptPartProcessing,receiptReviewPending} from "./receipt-processing-state";
 import {receiptGallery,type SaleGalleryRole} from "./sale-display-gallery-policy";
 import {officialCheckoutZoneIds} from "./official-zone-history";
 import {loadLocalPdvPreviews,type LocalPdvPreview} from "./local-inference-preview";
@@ -86,6 +87,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     const receiptMode=process.env.PDV_SALE_CLIPS_ENABLED==="true";
     const geometryAccount=receiptMode&&sales.some(s=>!!s.localReceipt)?await admin.from("billing_accounts").select("metadata").eq("organization_id",input.organizationId).abortSignal(AbortSignal.timeout(3000)).maybeSingle():null;
     const geometryMetadata=geometryAccount&&!geometryAccount.error?geometryAccount.data?.metadata:undefined;
+    const recoveryScope=receiptRecoveryScope(geometryMetadata);
 
     // Fiscal receipts and their ready media are the source of truth in the
     // dedicated PDV mode. Do not hide a paid sale's verified MP4/JPEG just
@@ -93,7 +95,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     type ReceiptClip=Readonly<{
       id:string;local_module_id:string|null;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
       zone_id:string;agent_id:string;content_sha256:string|null;visual_submitted:boolean;part_index:number;part_count:number;status:string;
-      requested_start_at:string;requested_end_at:string;preview_sha256:string|null;display_gallery:unknown;
+      requested_start_at:string;requested_end_at:string;preview_sha256:string|null;display_gallery:unknown;expires_at:string;actual_duration_seconds:number|string|null;
       analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
       analysis_probable_items:number|null;analysis_uncertain_tracks:number|null;
       analysis_count_limited:boolean|null;analysis_counter_visible_items:number|null;analysis_excluded_object_kinds:unknown;
@@ -104,7 +106,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // filter over 31 days) must not lose older clips to a time-window cap.
       const saleIds=[...new Set(sales.map(sale=>sale.localReceipt?.saleId??decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,content_sha256,visual_submitted,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,display_gallery,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
+        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,content_sha256,visual_submitted,part_index,part_count,status,requested_start_at,requested_end_at,preview_sha256,display_gallery,expires_at,actual_duration_seconds,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -137,11 +139,19 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     // The local attended pilot has an independent second review even when
     // its published count is null. Read its state, not the presence of a count.
     const localReviewStates=new Map<string,{state:string;hash:string;finished:string|null}>();
-    const localReviewIds=[...new Set(receiptClips.filter(p=>p.local_module_id&&p.status==="ready"&&p.analysis_state==="analyzed"&&p.visual_submitted&&p.content_sha256).map(p=>p.id))];
+    const localReviewIds=[...new Set(receiptClips.filter(p=>p.status==="ready"&&p.analysis_state==="analyzed"&&p.visual_submitted&&p.content_sha256).map(p=>p.id))];
     const control=localReviewIds.length?await admin.from("pdv_counter_review_controls").select("auto_enabled_at").eq("organization_id",input.organizationId).abortSignal(AbortSignal.timeout(3000)).maybeSingle():null;
+    const reviewSessions=new Map<string,{state:string;expires_at:string}>();
+    let reviewReadFailed=!!control?.error;
     for(let i=0;i<localReviewIds.length;i+=60){
       const rows=await admin.from("pdv_counter_review_runs").select("clip_id,state,source_video_sha256,finished_at").eq("organization_id",input.organizationId).eq("is_test",false).in("clip_id",localReviewIds.slice(i,i+60)).abortSignal(AbortSignal.timeout(3000));
-      if(!rows.error)for(const row of rows.data??[])localReviewStates.set(row.clip_id,{state:row.state,hash:row.source_video_sha256,finished:row.finished_at});
+      if(rows.error)reviewReadFailed=true;
+      else for(const row of rows.data??[])localReviewStates.set(row.clip_id,{state:row.state,hash:row.source_video_sha256,finished:row.finished_at});
+      if(control?.data?.auto_enabled_at){
+        const sessions=await admin.from("pdv_temporal_sessions").select("session_id,state,expires_at").eq("organization_id",input.organizationId).in("session_id",localReviewIds.slice(i,i+60)).abortSignal(AbortSignal.timeout(3000));
+        if(sessions.error)reviewReadFailed=true;
+        else for(const row of sessions.data??[])reviewSessions.set(row.session_id,{state:row.state,expires_at:row.expires_at});
+      }
     }
     type TemporalRow=Readonly<{
       session_id:string;camera_id:string;sequence:unknown;frames:unknown;
@@ -304,18 +314,17 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         complete==="ready"&&parts.every(p=>p.analysis_state==="analyzed")?"analyzed" as const:
         parts.some(p=>p.status==="pending"||p.status==="claimed"||p.status==="retry"||p.status==="ready"&&p.analysis_state==="pending")?"pending" as const:"inconclusive" as const:
         undefined;
-      const recent=Date.now()-Date.parse(sale.receivedAt)<86400000;
-      const reviewPending=bomPrecoPilot&&sale.hasPaymentRecord===true&&!sale.isReversed&&recent&&(
-        localStatus==="pending"||
-        parts.some(p=>{
-          if(p.status!=="ready"||p.analysis_state!=="analyzed"||!p.visual_submitted||!p.content_sha256)return false;
-          const run=localReviewStates.get(p.id);
-          if(run&&run.hash===p.content_sha256)return !run.finished||!["done","inconclusive"].includes(run.state);
-          // A missing row may be waiting for the cron. Preserve the existing
-          // 24h display deadline, including transient read failures.
-          return !!control?.error||!!control?.data?.auto_enabled_at&&Date.parse(p.requested_start_at)>=Date.parse(control.data.auto_enabled_at);
-        })
-      );
+      const now=Date.now(),recent=now-Date.parse(sale.receivedAt)<86400000;
+      // The same status contract is used for every receipt source. An existing
+      // local inference preview owns its own final/review state; unsubmitted
+      // legacy footage remains processing only while recovery can still run.
+      const reviewPending=parts.some(p=>receiptPartProcessing(p,recoveryScope,now,recent)||
+        receiptReviewPending(p,localReviewStates.get(p.id),reviewSessions.get(p.id),{
+          expected:!!control?.data?.auto_enabled_at&&Date.parse(p.requested_start_at)>=Date.parse(control.data.auto_enabled_at)&&
+            (!p.local_module_id||sale.hasPaymentRecord===true&&!sale.isReversed),
+          readFailed:reviewReadFailed&&(!!control?.error||!!control?.data?.auto_enabled_at),
+          recent,now,
+        }));
       const savedMovements=Array.isArray(persisted?.analysis_movements)?
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
