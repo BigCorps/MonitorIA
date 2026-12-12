@@ -45,3 +45,27 @@ test("server can plan a sale before the Agent contacts it, with stable unique ke
  assert.equal(buildPdvSaleClipRows(org,[sale],[binding],now+36*60_000)[0]?.error_code,"source_expired_before_request");
  assert.deepEqual(buildPdvSaleClipRows(org,[sale],[binding],Date.parse(sale.received_at)),[]);
 });
+
+test("authorized cloud minute-collapsed timestamps retain real surrounding video; legacy stays unchanged",()=>{
+ const sale={openedAt:"2026-12-12T21:07:00Z",receivedAt:"2026-12-12T21:07:00Z"};
+ const old=planPdvSaleClipParts(sale)[0]!;
+ assert.equal(old.durationSeconds,20);assert.equal(old.estimatedStart,false);
+ const wide=planPdvSaleClipParts(sale,{cloudMinuteWindow:true})[0]!;
+ assert.equal(wide.durationSeconds,130);
+ assert.equal(wide.clipStartsAt,"2026-12-12T21:06:00.000Z");
+ assert.equal(wide.clipEndsAt,"2026-12-12T21:08:10.000Z");
+ assert.equal(wide.estimatedStart,true);
+ for(const openedAt of ["2026-12-12T21:06:30Z",null,"2026-12-12T21:07:01Z"]){
+  const input={...sale,openedAt};
+  assert.deepEqual(planPdvSaleClipParts(input,{cloudMinuteWindow:true}),planPdvSaleClipParts(input));
+ }
+ assert.deepEqual(planPdvSaleClipParts({openedAt:"2026-12-12T21:07:04Z",receivedAt:"2026-12-12T21:07:04Z"},{cloudMinuteWindow:true}),planPdvSaleClipParts({openedAt:"2026-12-12T21:07:04Z",receivedAt:"2026-12-12T21:07:04Z"}));
+ const row={branch_code:"37766",terminal_id:"ABCDEF123456",sale_id:"one",opened_at:sale.openedAt,received_at:sale.receivedAt};
+ const binding={cameraId:"camera",zoneId:"zone",branchCode:"37766",terminalId:row.terminal_id,agentId:"agent",cloudMinuteWindow:true};
+ assert.deepEqual(buildPdvSaleClipRows("org",[row],[binding],Date.parse("2026-12-12T21:07:30Z")),[]);
+ const rows=buildPdvSaleClipRows("org",[row],[binding],Date.parse("2026-12-12T21:08:15Z"));
+ assert.equal(rows.length,1);assert.equal(rows[0]?.estimated_start,true);
+ assert.equal(rows[0]?.requested_start_at,wide.clipStartsAt);
+ assert.equal(rows[0]?.requested_end_at,wide.clipEndsAt);
+ assert.equal(rows[0]?.zone_id,"zone");
+});
