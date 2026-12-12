@@ -1,3 +1,4 @@
+import {parseSaleGallery,saleGalleryPath,SALE_GALLERY_ROLES,type SaleGalleryRole} from "@/src/pdv-legal/sale-display-gallery-policy";
 import {NextResponse} from "next/server";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import {correctedCameraImage} from "@/src/lib/camera-image-response";
@@ -19,10 +20,10 @@ export async function GET(request:Request,{params}:{params:Promise<{clipId:strin
  const admin=createAdminClient();
  try{
   const row=await admin.from("pdv_sale_clips")
-    .select("id,organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,local_module_id,status,expires_at,preview_sha256")
+    .select("id,organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,local_module_id,status,expires_at,preview_sha256,content_sha256,display_gallery")
     .eq("id",clipId).eq("organization_id",org.id).eq("status","ready")
     .gt("expires_at",new Date().toISOString()).maybeSingle();
-  if(row.error||!row.data?.preview_sha256)return gone();
+  if(row.error||!row.data)return gone();
   const clip=row.data;
   // Also verify the receipt, authorized camera and active binding: a video
   // cannot leak after a camera moves to a different organization or terminal.
@@ -42,13 +43,21 @@ export async function GET(request:Request,{params}:{params:Promise<{clipId:strin
      entitlement.data?.monitoring_allowed!==true||entitlement.data?.plan_code!=="intensive"||entitlement.data?.clip_enabled!==true||
      entitlement.data.capture_ends_at&&Date.parse(entitlement.data.capture_ends_at)<=Date.now())return gone();
   }
-  if(clip.local_module_id&&new URL(request.url).searchParams.get("original")!=="1"){
+  const params=new URL(request.url).searchParams;
+  const position=params.get("position");
+  if(position!==null&&!SALE_GALLERY_ROLES.includes(position as SaleGalleryRole))return gone();
+  const frame=position?parseSaleGallery(clip.display_gallery,clip.content_sha256)?.frames.find(f=>f.role===position):null;
+  if(position&&!frame||!position&&!clip.preview_sha256)return gone();
+  const basePath=org.id+"/"+clip.camera_id+"/"+clipId;
+  const path=frame?saleGalleryPath(basePath,frame.role):basePath+".jpg";
+  const sha256=frame?.sha256??clip.preview_sha256;
+  if(clip.local_module_id&&params.get("original")!=="1"){
    const geometry=(await loadCameraDisplayGeometry(org.id,[clip.camera_id]))[clip.camera_id];
-   const corrected=await correctedCameraImage(admin,request,{bucket:"pdv-sale-frames",path:org.id+"/"+clip.camera_id+"/"+clipId+".jpg",geometry,id:clipId,maxBytes:524288,sha256:clip.preview_sha256});
+   const corrected=await correctedCameraImage(admin,request,{bucket:"pdv-sale-frames",path,geometry,id:clipId,maxBytes:524288,sha256});
    if(corrected)return corrected;
   }
   const signed=await admin.storage.from("pdv-sale-frames")
-    .createSignedUrl(org.id+"/"+clip.camera_id+"/"+clipId+".jpg",Math.min(300,Math.max(1,Math.floor((Date.parse(clip.expires_at)-Date.now())/1000))));
+    .createSignedUrl(path,Math.min(300,Math.max(1,Math.floor((Date.parse(clip.expires_at)-Date.now())/1000))));
   if(signed.error||!signed.data?.signedUrl)return gone();
   const target=new URL(signed.data.signedUrl),base=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL??"");
   if(target.protocol!=="https:"||target.origin!==base.origin||
