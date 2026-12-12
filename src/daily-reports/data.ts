@@ -8,6 +8,8 @@ import {loadPdvMonitoringSales,isPdvDifferenceCandidate,type PdvMonitoringSale} 
 import {planPdvSaleClipParts,pdvSaleClipCompleteness} from "@/src/pdv-legal/sale-clip-plan";
 import {aggregateReportEvents,aggregateReportSales,reportLocalDay,previousReportDay,type ReportSale} from "./aggregate";
 import {isReportDate} from "./links";
+import {activityBucketIndex,type ActivityPeriod} from "./rolling-period";
+import {loadLocalPdvMonthlySales} from "@/src/lib/pdv-module-sales-data";
 import {protectInstallationEnabled} from "@/src/protect/installation";
 import {protectDailyReport} from "@/src/protect/report";
 import {AVISO_KINDS} from "@/src/avisos/rule-catalog";
@@ -76,7 +78,7 @@ export async function loadDailyReport(scope:Scope){
  return loadOrganizationDailyReport(organization,scope,await createClient(),"session");
 }
 /** Internal cron-only entry, no caller-controlled organization from HTTP. */
-async function loadReportWindow(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>,rolling=false,rollingCameraIds?:readonly string[]){
+async function loadReportWindow(organization:{id:string;name:string},scope:Scope,client:Client|ReturnType<typeof createAdminClient>,rolling=false,rollingCameraIds?:readonly string[],period:ActivityPeriod="day",monthlyMode?:"sales"|"events"|"all",monthlyLocal=false){
  const [sitesRes,camerasRes,entitlements]=await Promise.all([
   client.from("sites").select("id,name,timezone,created_at").eq("organization_id",organization.id).order("created_at").order("id").limit(101),
   client.from("cameras").select("id,site_id,name,source_kind,created_at").eq("organization_id",organization.id).order("id").limit(501),
@@ -94,7 +96,7 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
  // Keep 24 local clock-hour slots, including the current (possibly incomplete) hour.
  const localMinute=Number(new Intl.DateTimeFormat("en-US",{timeZone:timezone,minute:"numeric"}).format(new Date(now)));
  const hourStart=Math.floor(Date.parse(now)/60000)*60000-localMinute*60000;
- const from=rolling?new Date(hourStart-23*3600_000).toISOString():dateOnlyToIso(date,timezone),to=rolling?now:dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
+ const from=rolling?(period==="month"?dateOnlyToIso(addDaysToDateOnly(date,-29),timezone):new Date(hourStart-23*3600_000).toISOString()):dateOnlyToIso(date,timezone),to=rolling?now:dateOnlyToIso(addDaysToDateOnly(date,1),timezone);
  if(!from||!to||Date.parse(from)>=Date.parse(to))return null;
  const day={date,timezone}, rights=new Map(entitlements.data.map(e=>[String(e.camera_id),e]));
  // The entitlement resolver intentionally leaves period_starts_at null
@@ -132,7 +134,7 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
  if(configured.error||!configured.data||configured.data.length>500)return null;
  const configuredIds=new Set(configured.data.map(c=>String(c.camera_id)));
  const fiscalIds=[...configuredIds];
- const pdv=fiscalIds.length>0&&fiscalIds.length<=32?await loadPdvMonitoringSales({organizationId:organization.id,selectedCameraIds:fiscalIds,fromIso:from,toIso:to,countDayFromIso:from,completeReportRange:true}):null;
+ const pdv=fiscalIds.length>0&&fiscalIds.length<=32&&!(period==="month"&&(monthlyMode==="events"||monthlyLocal))?await loadPdvMonitoringSales({organizationId:organization.id,selectedCameraIds:fiscalIds,fromIso:from,toIso:to,countDayFromIso:from,completeReportRange:true,...(period==="month"?{exportRange:true}:{})}):null;
  const fiscalCameraIds=new Set(pdv?.cameraIds??[]);
  const bindings=pdv?.reportBindings??[];
  const fiscalFilter=Boolean(scope.branch||scope.terminal);
@@ -141,7 +143,7 @@ async function loadReportWindow(organization:{id:string;name:string},scope:Scope
  const reportCameraIds=fiscalFilter?[...new Set(matchedBindings.map(b=>b.cameraId))]:ids;
  // The monitoring timeline includes independent events from all cameras,
  // including the cash register. Historical daily report rules stay unchanged.
- const conventional=fiscalFilter?[]:rolling?ids:ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id));
+ const conventional=fiscalFilter||period==="month"&&monthlyMode==="sales"?[]:rolling?ids:ids.filter(id=>!configuredIds.has(id)&&!fiscalCameraIds.has(id));
  const queryEvents=()=>client.from("events").select("id,started_at,camera_id,trial_run_id,outside_declared_hours,after_confirmed_closing",{count:"exact"})
    .eq("organization_id",organization.id).in("camera_id",conventional).gte("started_at",from).lt("started_at",to).is("deleted_at",null).gt("expires_at",now)
    .or("human_verdict.is.null,human_verdict.neq.irrelevant").order("started_at").order("id");
@@ -278,23 +280,27 @@ export async function loadOrganizationDailyReport(organization:{id:string;name:s
 
 /** Same authorization, retention and fiscal visibility as the daily report.
  * No historical report generation, media, analysis, or push dispatch. */
-export async function loadRollingActivity(expectedOrganizationId:string,siteId?:string,cameraIds?:readonly string[]){
+export async function loadRollingActivity(expectedOrganizationId:string,siteId?:string,cameraIds?:readonly string[],period:ActivityPeriod="day",mode:"sales"|"events"|"all"="all",localConnected=false){
  const actor=await requirePushActor();
  const organization=await getCurrentOrganization(actor.userId);
  if(!organization||organization.id!==actor.organizationId||organization.id!==expectedOrganizationId)return null;
- const window=await loadReportWindow(organization,siteId?{site:siteId}:{},await createClient(),true,cameraIds);
+ const window=await loadReportWindow(organization,siteId?{site:siteId}:{},await createClient(),true,cameraIds,period,mode,localConnected);
  if(!window||window.empty)return null;
  const {from,to,timezone,events,eventComplete,conventional,configuredIds,fiscalIds,fiscalCameraIds,pdv,rights,selected}=window;
  const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
  const dateTime=new Intl.DateTimeFormat("pt-BR",{timeZone:timezone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
  const start=Date.parse(from),end=Date.parse(to);
- const hours=Array.from({length:24},(_,i)=>{
-  const at=start+i*3600_000,until=at+3600_000;
-  return {startIso:new Date(at).toISOString(),label:clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(until-1),events:0,sales:0};
+ const localDay=reportLocalDay(to,timezone);
+ const daily=period==="month";
+ const dates=Array.from({length:daily?30:24},(_,i)=>daily?addDaysToDateOnly(localDay,i-29):"");
+ const starts=dates.map((date,i)=>daily?Date.parse(dateOnlyToIso(date,timezone)!):start+i*3600_000);
+ const hours=starts.map((at,i)=>{
+  const until=daily?Date.parse(dateOnlyToIso(addDaysToDateOnly(dates[i]!,1),timezone)!):at+3600_000;
+  return {startIso:new Date(at).toISOString(),date:dates[i]!,label:daily?dates[i]!.slice(8,10)+"/"+dates[i]!.slice(5,7):clock.format(at),range:dateTime.format(at)+" – "+dateTime.format(Math.min(until,end)-1),events:0,sales:0};
  });
  function bucket(at:string){
   const t=Date.parse(at);
-  return Number.isFinite(t)&&t>=start&&t<end?hours[Math.floor((t-start)/3600_000)]:undefined;
+  return hours[activityBucketIndex(starts,end,t)];
  }
  const seenEvents=new Set<string>();
  for(const event of events){
@@ -308,8 +314,10 @@ export async function loadRollingActivity(expectedOrganizationId:string,siteId?:
     (e.access_source==="trial"&&(t<Date.parse(String(e.period_starts_at))||t>=Date.parse(String(e.capture_ends_at))))||seenSales.has(sale.key))continue;
   const hour=bucket(sale.receivedAt);if(hour){hour.sales++;seenSales.add(sale.key);}
  }
- const fiscalAvailable=!!pdv?.connected;
- const coverage=fiscalAvailable?await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:pdv?.reportBranches??[],p_from:from,p_to:to}):null;
+ const monthLocal=daily&&localConnected&&mode!=="events"?await loadLocalPdvMonthlySales({organizationId:organization.id,cameraIds:selected.map(c=>String(c.id)),from,to,visibleFromByCamera:Object.fromEntries(selected.map(c=>{const e=rights.get(String(c.id))!;return [String(c.id),Math.max(Date.parse(from),end-Number(e.metadata_retention_days)*DAY,Date.parse(String(c.created_at)),e.access_source==="trial"?Date.parse(String(e.period_starts_at)):0)];})),visibleToByCamera:Object.fromEntries(selected.map(c=>{const e=rights.get(String(c.id))!;return [String(c.id),e.access_source==="trial"?Math.min(end,Date.parse(String(e.capture_ends_at))):end];}))}):null;
+ if(monthLocal?.connected)for(const at of monthLocal.receivedAt){const day=bucket(at);if(day)day.sales++;}
+ const fiscalAvailable=daily&&localConnected?monthLocal?.connected===true:!!pdv?.connected;
+ const coverage=!localConnected&&fiscalAvailable?await createAdminClient().rpc("daily_report_fiscal_coverage",{p_org:organization.id,p_branches:pdv?.reportBranches??[],p_from:from,p_to:to}):null;
  const fiscalComplete=!!pdv?.reportSourceComplete&&seenSales.size===pdv.sales.length&&fiscalIds.every(id=>fiscalCameraIds.has(id))&&!!coverage&&!coverage.error&&coverage.data===true;
  return {hours,from,to,period:dateTime.format(start)+" – "+dateTime.format(end),hasEvents:conventional.length>0,eventComplete,hasSales:configuredIds.size>0,fiscalAvailable,fiscalComplete};
 }
