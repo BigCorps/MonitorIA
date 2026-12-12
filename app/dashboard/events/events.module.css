@@ -494,3 +494,9 @@
 .card[data-source="pdv-legal"][data-sale-state="unverified"] { border-color: #9ca3af; }
 .card[data-source="pdv-legal"][data-sale-state="compatible"] { border-color: #16a34a; }
 .card[data-source="pdv-legal"][data-sale-state="difference"] { border-color: #dc2626; }
+
+/* Status and counts form one colored line below the original fiscal heading. */
+.card[data-source="pdv-legal"] .cardBody > .saleStatusLine { color: #6b7280; }
+.card[data-source="pdv-legal"][data-sale-state="compatible"] .cardBody > .saleStatusLine { color: #15803d; }
+.card[data-source="pdv-legal"][data-sale-state="difference"] .cardBody > .saleStatusLine { color: #b91c1c; }
+.card[data-source="pdv-legal"] .saleStatusLine strong { color: inherit; }
