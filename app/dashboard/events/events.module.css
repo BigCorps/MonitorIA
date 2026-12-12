@@ -488,3 +488,9 @@
 .unitSelector>a{flex:1 1 135px;min-width:0;max-width:100%;justify-content:center;text-align:center;white-space:normal;overflow-wrap:anywhere;}
 .streamSelector{width:100%;box-sizing:border-box;}
 .streamSelector a{flex:1;min-width:0;}
+
+/* Only fiscal sale cards receive comparison borders; ordinary events stay unchanged. */
+.card[data-source="pdv-legal"][data-sale-state="processing"],
+.card[data-source="pdv-legal"][data-sale-state="unverified"] { border-color: #9ca3af; }
+.card[data-source="pdv-legal"][data-sale-state="compatible"] { border-color: #16a34a; }
+.card[data-source="pdv-legal"][data-sale-state="difference"] { border-color: #dc2626; }
