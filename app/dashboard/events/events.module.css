@@ -500,3 +500,25 @@
 .card[data-source="pdv-legal"][data-sale-state="compatible"] .cardBody > .saleStatusLine { color: #15803d; }
 .card[data-source="pdv-legal"][data-sale-state="difference"] .cardBody > .saleStatusLine { color: #b91c1c; }
 .card[data-source="pdv-legal"] .saleStatusLine strong { color: inherit; }
+
+
+/* Integrated locations are compact filters rather than stretched actions. */
+.unitFilters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px;align-items:center;min-width:0}
+.unitFilters>a{display:flex;align-items:center;justify-content:center;min-height:38px;padding:7px 14px;box-sizing:border-box;max-width:100%;border:1px solid #dfe6ee;border-radius:10px;background:#fff;color:var(--dashboard-muted,#526a7d);font-size:13px;font-weight:700;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere;text-decoration:none}
+.unitFilters>a[aria-current="page"]{background:#e7f7f3;color:#08745f;border-color:#8ddaca}
+.unitFilters>a:focus-visible,.chartPeriod>a:focus-visible{outline:2px solid #159e89;outline-offset:2px}
+.chartControls{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;max-width:100%}
+.chartPeriod{display:inline-flex;gap:3px;border:1px solid #dfe6ee;background:#fff;border-radius:10px;padding:3px;box-sizing:border-box}
+.chartPeriod>a{padding:7px 12px;border-radius:7px;font-size:12px;line-height:1.2;font-weight:700;text-align:center;color:var(--dashboard-muted,#526a7d);text-decoration:none}
+.chartPeriod>a[aria-current="page"]{background:#e7f7f3;color:#08745f}
+@media(max-width:760px){
+ .unitFilters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+ .unitFilters>a{min-width:0;min-height:42px;padding:7px 5px;font-size:12px}
+ .unitFilters[data-even-sites="true"]:not([data-three-fit="true"]):not([data-three-sites="true"]){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .unitFilters[data-even-sites="true"]:not([data-three-fit="true"])>a[data-all-sites="true"]{grid-column:1/-1}
+ .chartControls{justify-content:flex-start}
+}
+@media(max-width:350px){
+ .unitFilters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .unitFilters[data-even-sites="true"]>a[data-all-sites="true"]{grid-column:1/-1}
+}
