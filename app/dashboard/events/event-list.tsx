@@ -14,6 +14,7 @@ import { orderPdvMonitoringTimeline, groupRepeatedVisualChanges, type PdvTimelin
 import { matchPdvSalesByTime } from "@/src/pdv-legal/monitoring-match";
 import { fiscalSaleEventDisplay } from "@/src/pdv-legal/fiscal-event-display";
 import {pdvSaleFrameHref,type PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
+import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
 import {PdvSaleThumbnail} from "./pdv-sale-thumbnail";
 
 type Row = SearchEventRow | TimelineSearchRow;
@@ -133,27 +134,25 @@ function CardContents({ event, timezone, sale, mediaGeometry }: {
 
 function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string;visual?:PdvSaleVisualInfo}) {
   const event=fiscalSaleEventDisplay(sale);
+  const presentation=saleCustomerPresentation(sale,visual);
   const href=`/dashboard/events/pdv-sale?key=${encodeURIComponent(sale.key)}&at=${encodeURIComponent(sale.receivedAt)}`;
   return (
     <Link href={href} prefetch={false} className={styles.card}
       aria-label={`Ver detalhes da venda no PDV de ${formatMonitoringDateTime(sale.receivedAt,timezone)}`}
-      data-source="pdv-legal">
+      data-source="pdv-legal" data-sale-state={presentation.state}>
       <PdvSaleThumbnail src={visual?.image?pdvSaleFrameHref(visual.image):null} mediaGeometry={visual?.mediaGeometry} videoReady={visual?.videoStatus==="ready"}/>
       <div className={styles.cardBody}>
         <div className={styles.cardHeading}>
           <div>
             <span>{sale.cameraName} · {sale.zoneName||`Caixa ${sale.terminalId}`} · Filial {sale.branchCode}</span>
-            <h2>{visual?.comparison?.status==="possible_difference"?visual.comparison.title:event.headline}</h2>
+            <h2>{presentation.title}</h2>
           </div>
           <time dateTime={sale.receivedAt}>{formatMonitoringDateTime(sale.receivedAt,timezone)}</time>
         </div>
-        <p><strong>{sale.hasPaymentRecord===true&&!sale.isReversed?"Vendidos":"Registrados no caixa"}: {sale.registeredUnits}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null}{visual?.localPreview?<> · <strong>1ª contagem: {visual.localPreview.first??"não determinada"}</strong> · <strong>2ª contagem: {visual.localPreview.second??"não determinada"}</strong></>:<> · <strong>Estimativa visual: {visual?.comparison?.possibleItems??"não determinada"}</strong></>}</p>
-        {visual?.reviewDirection?<p><strong>{visual.reviewDirection==="more"?"Produtos a mais na imagem — conferir":"Produtos a menos na imagem — possível limitação da câmera"}</strong></p>:null}
-        {visual?.counterReviewDescription?<p>{visual.counterReviewDescription}</p>:null}
-        {visual?.localPreview?<><p><strong>Análise preliminar{visual.localPreview.status==="pending"?" — em preparação":visual.localPreview.status==="inconclusive"?" — inconclusiva":""}</strong></p><p>{visual.localPreview.description}</p>{visual.localPreview.luna?<p><strong>Conferência complementar:</strong> 1ª estimativa: {visual.localPreview.luna.first??"não determinada"} · Produtos simultâneos: {visual.localPreview.luna.second??"não determinada"}.</p>:null}{visual.localPreview.needsReview?<p>Confira o vídeo para esclarecer as diferenças. Não há conclusão sobre perda.</p>:null}</>:<p>{visual?.supplementary?.summary??visual?.comparison?.summary??(visual?.status==="analyzed"&&visual.description?visual.description:event.summary)}</p>}
+        <p><strong>Vendidos: {presentation.sold??"—"}</strong> · <strong>Encontrados: {presentation.found??"—"}</strong>{sale.hasItemCancellation?<> · Cancelados: {sale.cancelledUnits}</>:null}</p>
+        <p>{presentation.summary}</p>
         <div className={styles.meta}>
           <span data-state={event.kind==="reversed"?"irrelevant":"processing"}>{event.status}</span>
-          {!visual?.localPreview&&visual?.comparison?<span data-state={visual.comparison.status==="possible_difference"?"pending":"processing"}>{visual.comparison.title}</span>:null}
           {visual?.analysisMode?<span>{visual.analysisMode==="shared"?"Análise dos dois balcões":"Análise do balcão individual"}</span>:null}
           {sale.totalAmount!==null&&Number.isFinite(sale.totalAmount)?(
             <span>{new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount)}</span>
