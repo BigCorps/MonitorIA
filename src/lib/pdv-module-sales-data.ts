@@ -106,3 +106,50 @@ export async function loadModuleSalesPage(input:{
   return {sales,total:data.total,nextCursor:data.rows.length>input.limit&&tail?{receivedAt:tail.receivedAt,key:tail.key}:null};
  }catch{return null;}
 }
+
+
+/** Monthly chart: narrow timestamps only, scoped to the same activated
+ * module/site/terminal bindings and visibility floor as the hourly RPC.
+ * No receipt JSON, clips or AI, no unbounded history. Fail closed on read
+ * errors or oversized results rather than fabricate a complete series. */
+export async function loadLocalPdvMonthlySales(input:{organizationId:string;cameraIds:string[];from:string;to:string;visibleFromByCamera:Record<string,number>;visibleToByCamera:Record<string,number>}):Promise<{connected:boolean;receivedAt:string[]}|null>{
+ if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!input.cameraIds.length||input.cameraIds.length>500||
+  !Number.isFinite(Date.parse(input.from))||!Number.isFinite(Date.parse(input.to))||Date.parse(input.to)<=Date.parse(input.from)||Date.parse(input.to)-Date.parse(input.from)>31*86400_000)return null;
+ try{
+  const bindings=await loadLocalPdvBindings(input);
+  if(!bindings.length||bindings.length>32)return null;
+  const admin=createAdminClient();
+  const modules=await admin.from("agent_pdv_modules").select("id,sales_visible_from").eq("organization_id",input.organizationId)
+   .eq("enabled",true).not("activated_at","is",null).in("id",[...new Set(bindings.map(b=>b.moduleId))]).limit(33);
+  if(modules.error||!modules.data||modules.data.length!==new Set(bindings.map(b=>b.moduleId)).size)return null;
+  const moduleById=new Map(modules.data.map(m=>[String(m.id),m]));
+  const receivedAt:string[]=[];
+  const unique=new Set<string>();
+  for(const b of bindings){
+   const m=moduleById.get(b.moduleId);
+   if(!m)return null;
+   const lower=Math.max(Date.parse(input.from),input.visibleFromByCamera[b.cameraId]??Infinity,m.sales_visible_from?Date.parse(m.sales_visible_from):0);
+   const upper=Math.min(Date.parse(input.to),input.visibleToByCamera[b.cameraId]??-Infinity);
+   if(!Number.isFinite(lower)||!Number.isFinite(upper))return null;
+   if(lower>=upper)continue;
+   const query=()=>admin.from("agent_pdv_receipts").select("sale_id,sale_received_at",{count:"exact"})
+    .eq("module_id",b.moduleId).eq("terminal_id",b.terminalId).gte("sale_received_at",new Date(lower).toISOString()).lt("sale_received_at",new Date(upper).toISOString());
+   let total:number|null=null,read=0;
+   for(let offset=0;offset<20000;offset+=500){
+    const res=await query().order("sale_received_at").order("sale_id").range(offset,offset+499).abortSignal(AbortSignal.timeout(5000));
+    if(res.error||!res.data||typeof res.count!=="number"||res.count>20000-receivedAt.length+read)return null;
+    total??=res.count;
+    if(res.count!==total)return null;
+    for(const row of res.data){
+     const key=b.moduleId+":"+row.sale_id;
+     if(unique.has(key)||!Number.isFinite(Date.parse(row.sale_received_at)))return null;
+     unique.add(key);receivedAt.push(row.sale_received_at);read++;
+    }
+    if(read===total)break;
+    if(res.data.length<500)return null;
+   }
+   if(read!==total)return null;
+  }
+  return {connected:true,receivedAt};
+ }catch{return null;}
+}
