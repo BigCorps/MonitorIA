@@ -62,7 +62,7 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
   // Process only the existing source window: no retroactive reassignment of
   // older receipts to a newly paired camera/Agent.
   const sales=await admin.from("pdv_legal_sale_records")
-    .select("branch_code,terminal_id,sale_id,opened_at,received_at").eq("organization_id",org)
+    .select("branch_code,terminal_id,sale_id,opened_at,received_at,registered_units,cancelled_units").eq("organization_id",org)
     .in("branch_code",[...new Set(bindings.map(b=>b.branchCode))])
     .gte("received_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
     .lte("received_at",new Date(now-2000).toISOString()).order("received_at",{ascending:false}).limit(150);
