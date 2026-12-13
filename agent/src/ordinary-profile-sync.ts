@@ -16,7 +16,16 @@ export class OrdinaryProfileSync {
   private tail: Promise<void> = Promise.resolve();
   private generation = 0;
   private running = false;
-  constructor(private readonly fetchProfile: FetchProfile = fetchOrdinaryInferenceProfile) {}
+  constructor(
+    private readonly fetchProfile: FetchProfile = fetchOrdinaryInferenceProfile,
+    private readonly io: { write: (value: string) => Promise<void>; remove: () => Promise<void> } = {
+      write: async value => writeFileAtomic(await this.target(), value),
+      remove: async () => { await rm(await this.target(), { force: true }); },
+    },
+  ) {}
+
+  /** Test and controlled shutdown can await all pending local writes. */
+  settled(): Promise<void> { return this.tail; }
 
   private async target() {
     return path.join((await resolvePaths()).root, "ordinary-profiles.json");
@@ -26,7 +35,7 @@ export class OrdinaryProfileSync {
     this.generation++;
     this.cache.clear();
     this.tail = this.tail.catch(() => {}).then(async () => {
-      await rm(await this.target(), { force: true });
+      await this.io.remove();
     }).catch(() => {});
   }
 
@@ -65,13 +74,13 @@ export class OrdinaryProfileSync {
       }
       if (!current() || generation !== this.generation) return;
       for (const [id, value] of next) if (value.expiresAt <= Date.now()) next.delete(id);
-      await writeFileAtomic(await this.target(), JSON.stringify({
+      await this.io.write(JSON.stringify({
         schemaVersion: 1, agentId, cameras: Object.fromEntries(next),
       }));
       this.cache = next;
     }).catch(async () => {
       this.cache.clear();
-      await rm(await this.target(), { force: true }).catch(() => {});
+      await this.io.remove().catch(() => {});
     }).finally(() => { this.running = false; });
   }
 }
