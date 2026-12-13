@@ -101,7 +101,7 @@ export function profileCalibration(frozen: unknown, camera: string, frames: z.in
   } : {};
   const profile = entry.data.cameraProfile;
   const profileContext = {
-    operationalContext: profile.operationalContext,
+    operationalContext: profile.operationalContext ?? "custom",
     environmentDescription: profile.environmentDescription,
     monitoringGoals: profile.monitoringGoals,
     ignoreInstructions: profile.ignoreInstructions,

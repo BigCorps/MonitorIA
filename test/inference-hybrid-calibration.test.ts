@@ -35,5 +35,7 @@ test("an exclusion is projected without disabling the other operational zones", 
     ignoreZones:[{id:excluded.id,polygon:[[.1,.2],[.4,.2],[.4,.5],[.1,.5]]}],
   });
   assert.equal(result.profileContext.environmentDescription,"Comércio");
+  assert.equal(result.profileContext.operationalContext,"commerce");
+  assert.equal(result.profileContext.intelligenceMode,"auto");
   assert.equal(result.profileContext.zones[1].type,"ignore");
 });
