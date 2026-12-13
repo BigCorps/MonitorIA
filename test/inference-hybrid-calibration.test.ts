@@ -26,8 +26,14 @@ test("exit polygons require direction and unknown framing keeps spatial rules of
   assert.deepEqual(unknown.rules,{});
 });
 
-test("a configured exclusion gates rule projection until the excluded area is validated", () => {
-  const result = profileCalibration(frozen([{...region,type:"ignore"}]),camera,manifest);
+test("an exclusion is projected without disabling the other operational zones", () => {
+  const excluded = {...region,id:"7aa34144-ea56-4601-8488-4d9bf5a08c22",name:"Área ignorada",type:"ignore"};
+  const result = profileCalibration(frozen([region,excluded]),camera,manifest);
   assert.deepEqual(result.flags,["ignore_zone"]);
-  assert.deepEqual(result.rules,{});
+  assert.deepEqual(result.rules,{
+    zones:[{id:region.id,polygon:[[.1,.2],[.4,.2],[.4,.5],[.1,.5]]}],
+    ignoreZones:[{id:excluded.id,polygon:[[.1,.2],[.4,.2],[.4,.5],[.1,.5]]}],
+  });
+  assert.equal(result.profileContext.environmentDescription,"Comércio");
+  assert.equal(result.profileContext.zones[1].type,"ignore");
 });

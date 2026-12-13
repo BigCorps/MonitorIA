@@ -86,16 +86,30 @@ export function profileCalibration(frozen: unknown, camera: string, frames: z.in
   if (!lines.length && zones.some(item => item.type === "entry" || item.type === "exit"))
     flags.add("line_review");
   if (zones.some(item => item.type === "service")) flags.add("threshold_review");
-  const usable = zones.filter(item => item.type !== "ignore" && item.polygon.length <= 24 && item.polygon.length >= 3);
-  if (usable.length > 16 || zones.some(item => item.type !== "ignore" && !usable.includes(item))) flags.add("polygon_review");
-  // The source profile has normalized polygons. No directional line or
-  // dwell/occupancy thresholds can be recovered from its operational labels.
-  const rules = !flags.has("framing_review") && !flags.has("ignore_zone") ? {
-    zones: usable.slice(0,16).map(item => ({ id:item.id, polygon:item.polygon.map(point => [point.x,point.y]),
-      ...(item.type === "restricted" ? { restricted:true } : {}) })),
+  const usable = zones.filter(item => item.type !== "ignore");
+  const excluded = zones.filter(item => item.type === "ignore");
+  const polygonsValid = zones.length <= 16 && zones.every(item => item.polygon.length >= 3 && item.polygon.length <= 24);
+  if (!polygonsValid) flags.add("polygon_review");
+  // Normalized profile polygons are reusable after framing is confirmed.
+  // Exclusions are first-class rules; their presence must not disable other zones.
+  // Directional lines and dwell/queue thresholds still require explicit calibration.
+  const rules = !flags.has("framing_review") && !flags.has("polygon_review") ? {
+    ...(usable.length ? { zones: usable.map(item => ({ id:item.id, polygon:item.polygon.map(point => [point.x,point.y]),
+      ...(item.type === "restricted" ? { restricted:true } : {}) })) } : {}),
+    ...(excluded.length ? { ignoreZones: excluded.map(item => ({ id:item.id, polygon:item.polygon.map(point => [point.x,point.y]) })) } : {}),
     ...(lines.length ? { lines } : {}),
   } : {};
-  return { flags:[...flags], rules, profileVersion:entry.data.profileVersion };
+  const profile = entry.data.cameraProfile;
+  const profileContext = {
+    operationalContext: profile.operationalContext,
+    environmentDescription: profile.environmentDescription,
+    monitoringGoals: profile.monitoringGoals,
+    ignoreInstructions: profile.ignoreInstructions,
+    zones: profile.zones.map(({id,name,type,personRoleHint,description}) => ({id,name,type,personRoleHint,description})),
+    intelligenceMode: profile.intelligence.mode,
+    sceneDensity: profile.intelligence.sceneDensity,
+  };
+  return { flags:[...flags], rules, profileContext, profileVersion:entry.data.profileVersion };
 }
 
 async function ingestion(admin: SupabaseClient, id: string, org: string) {
