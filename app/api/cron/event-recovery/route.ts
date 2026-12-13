@@ -60,6 +60,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+  if (process.env.MONITORIA_INFERENCE_HYBRID_SWEEP === "1") {
+    const {error} = await supabase.rpc("inference_hybrid_sweep");
+    if (error) console.error("inference_hybrid_sweep_failed",error.code ?? "database_unavailable");
+  }
   // Cada lote escolhe primeiro o evento mais antigo de cada organizacao:
   // o backlog de uma empresa nunca deve monopolizar o primeiro lote.
   const { data: rows, error } = await supabase.rpc("select_monitoria_recovery_candidates", {

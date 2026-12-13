@@ -11,6 +11,7 @@ import {
 } from "@/src/lib/event-ingestion-context";
 import { sanitizePostgresText } from "@/src/lib/postgres-safe-json";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
+import { hybridAdmissionEnabled } from "@/src/vision/inference-hybrid";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,6 +84,21 @@ function decodeBase64(value: string) {
 
 
 async function existingResponse(supabase: any, job: any) {
+  // Só existe ACK durável quando todas as evidências já chegaram ao Storage.
+  // Isso fecha a janela em que um job podia existir, falhar no terceiro frame
+  // e uma repetição receber 202 para um pacote incompleto.
+  const { data: ingestion } = await supabase
+    .from("event_ingestions")
+    .select("id,status,expected_frame_count,evidence_ready_at")
+    .eq("analysis_job_id", job.id)
+    .maybeSingle();
+
+  if (ingestion?.status === "hybrid_complete") {
+    return NextResponse.json({ ok: true, duplicate: true, pending: false, analysisJobId: String(job.id),
+      ingestionId: String(ingestion.id), relevant: null, eventId: null, clipRequest: null },
+    { headers: { "Cache-Control": "no-store" } });
+  }
+
   if (job.status === "completed") {
     const { data: event } = await supabase
       .from("events")
@@ -104,15 +120,6 @@ async function existingResponse(supabase: any, job: any) {
       clipRequest: null,
     }, { headers: { "Cache-Control": "no-store" } });
   }
-
-  // Só existe ACK durável quando todas as evidências já chegaram ao Storage.
-  // Isso fecha a janela em que um job podia existir, falhar no terceiro frame
-  // e uma repetição receber 202 para um pacote incompleto.
-  const { data: ingestion } = await supabase
-    .from("event_ingestions")
-    .select("id,status,expected_frame_count,evidence_ready_at")
-    .eq("analysis_job_id", job.id)
-    .maybeSingle();
 
   if (!ingestion?.evidence_ready_at || ingestion.status === "receiving") {
     return NextResponse.json({
@@ -273,7 +280,22 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (existingError) {
     return NextResponse.json({ ok: false, error: "event_idempotency_unavailable" }, { status: 500 });
   }
-  if (existing) return existingResponse(supabase, existing);
+  if (existing) {
+    if (existing.ingestion_id && hybridAdmissionEnabled(authenticated)) {
+      const row = await supabase.from("event_ingestions").select("status,expected_frame_count")
+        .eq("id", existing.ingestion_id).eq("status", "receiving").maybeSingle();
+      if (row.data) {
+        const manifest = await supabase.from("event_ingestion_frames").select("frame_label,content_sha256")
+          .eq("ingestion_id", existing.ingestion_id);
+        if (!manifest.error && manifest.data?.length===row.data.expected_frame_count &&
+            manifest.data.every(frame => decoded.some(candidate => candidate.label===frame.frame_label &&
+              candidate.sha256===frame.content_sha256))) {
+          await supabase.rpc("inference_hybrid_admit", {p_ingestion:existing.ingestion_id});
+        }
+      }
+    }
+    return existingResponse(supabase, existing);
+  }
 
   let preliminaryContext;
   try {
@@ -439,6 +461,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   const uploadedStoragePaths: string[] = [];
+  let admittedToHybrid = false;
 
   try {
     for (const frame of effectiveDecoded) {
@@ -505,15 +528,40 @@ export async function POST(request: NextRequest, context: RouteContext) {
       if (manifestError) throw manifestError;
     }
 
-    const evidenceReadyAt = new Date().toISOString();
-    const { data: readyRow, error: readyError } = await supabase.from("event_ingestions").update({
-      status: "queued",
-      evidence_ready_at: evidenceReadyAt,
-      last_error: null,
-      next_retry_at: null,
-      updated_at: evidenceReadyAt,
-    }).eq("id", ingestionId).eq("status", "receiving").select("id").maybeSingle();
-    if (readyError || !readyRow) throw readyError ?? new Error("event_ingestion_ready_transition_failed");
+    if (hybridAdmissionEnabled(authenticated)) {
+      const { data, error } = await supabase.rpc("inference_hybrid_admit", { p_ingestion: ingestionId });
+      if (error) {
+        // Confirm the durable outcome before deleting any private media.
+        const receipt = await supabase.from("event_ingestions").select("status").eq("id", ingestionId).maybeSingle();
+        if (receipt.error || !receipt.data) {
+          return NextResponse.json({ ok: false, error: "hybrid_admission_unconfirmed" },
+            { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } });
+        }
+        if (receipt.data.status==="receiving") {
+          return NextResponse.json({ ok:false,error:"hybrid_admission_unconfirmed" },
+            { status:503,headers:{ "Retry-After":"5","Cache-Control":"no-store" } });
+        }
+        if (!["hybrid_queued", "hybrid_complete"].includes(receipt.data.status)) throw error;
+        admittedToHybrid = true;
+      } else {
+        if (data !== true) {
+          return NextResponse.json({ok:false,error:"hybrid_station_not_eligible"},
+            {status:503,headers:{"Retry-After":"5","Cache-Control":"no-store"}});
+        }
+        admittedToHybrid = true;
+      }
+    }
+    if (!admittedToHybrid) {
+      const evidenceReadyAt = new Date().toISOString();
+      const { data: readyRow, error: readyError } = await supabase.from("event_ingestions").update({
+        status: "queued",
+        evidence_ready_at: evidenceReadyAt,
+        last_error: null,
+        next_retry_at: null,
+        updated_at: evidenceReadyAt,
+      }).eq("id", ingestionId).eq("status", "receiving").select("id").maybeSingle();
+      if (readyError || !readyRow) throw readyError ?? new Error("event_ingestion_ready_transition_failed");
+    }
   } catch (error) {
     const message = sanitizePostgresText(error instanceof Error ? error.message : String(error));
     console.error(`Falha ao persistir evidência ${ingestionId}:`, message.slice(0, 800));
@@ -529,7 +577,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   // libera o Agent imediatamente e usa a Function atual apenas como disparo
   // do processamento. Se a execução for interrompida por deploy/timeout, a
   // lease expira e o cron de recovery assume o mesmo ingestionId.
-  after(async () => {
+  if (!admittedToHybrid) after(async () => {
     try {
       await processMonitoriaEventCore(ingestionId, "after");
     } catch (error) {
