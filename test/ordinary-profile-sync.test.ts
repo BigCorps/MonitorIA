@@ -47,3 +47,33 @@ test("failure or mismatch cannot refresh an existing profile", async () => {
     assert.equal(Object.keys(JSON.parse(value).cameras).length,phase===0?1:0);
   }
 });
+
+test("a new profile scope supersedes an in-flight refresh", async () => {
+  const writes: string[] = [];
+  let version = 2;
+  let finishOld!: () => void;
+  let startOld!: () => void;
+  const started = new Promise<void>(resolve => { startOld = resolve; });
+  const wait = new Promise<void>(resolve => { finishOld = resolve; });
+  const sync = new OrdinaryProfileSync(async (_base, _token, _camera, known) => {
+    const fetchedVersion = version;
+    if (known) {
+      startOld();
+      await wait;
+    }
+    return { ok: true, unchanged: false, revision, profile: { ...profile, version: fetchedVersion } };
+  }, { write: async value => { writes.push(value); }, remove: async () => {} });
+
+  const refresh = (activeProfileVersion: number) =>
+    sync.refresh("https://monitoria.cam", "private-test-token", agent, [{ ...camera, activeProfileVersion }], () => true);
+  refresh(2);
+  await sync.settled();
+  refresh(2);
+  await started;
+  version = 3;
+  refresh(3);
+  finishOld();
+  await sync.settled();
+
+  assert.deepEqual(writes.map(value => JSON.parse(value).cameras[id].profile.version), [2, 3]);
+});

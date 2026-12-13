@@ -12,6 +12,9 @@ function reply(body: unknown, status = 200) {
 }
 
 export async function GET(request: NextRequest) {
+  if (process.env.MONITORIA_ORDINARY_PROFILE_SYNC !== "1") {
+    return reply({ ok: false, error: "profile_sync_disabled" }, 404);
+  }
   const agent = await authenticateAgent(request);
   if (!agent) return reply({ ok: false, error: "invalid_agent_token" }, 401);
   // Initial consumer is the Linux ordinary-event pilot, not a fiscal or Android worker.

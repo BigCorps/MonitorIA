@@ -15,7 +15,8 @@ export class OrdinaryProfileSync {
   private cache = new Map<string, Entry>();
   private tail: Promise<void> = Promise.resolve();
   private generation = 0;
-  private running = false;
+  private activeGeneration: number | undefined;
+  private scope: { key: string; token: string } | undefined;
   constructor(
     private readonly fetchProfile: FetchProfile = fetchOrdinaryInferenceProfile,
     private readonly io: { write: (value: string) => Promise<void>; remove: () => Promise<void> } = {
@@ -33,6 +34,7 @@ export class OrdinaryProfileSync {
 
   clear(): void {
     this.generation++;
+    this.scope = undefined;
     this.cache.clear();
     this.tail = this.tail.catch(() => {}).then(async () => {
       await this.io.remove();
@@ -40,14 +42,21 @@ export class OrdinaryProfileSync {
   }
 
   refresh(baseUrl: string, token: string, agentId: string, cameras: RemoteCamera[], current: () => boolean): void {
-    if (this.running) return;
-    this.running = true;
+    if (!current()) return;
+    const selected = cameras.filter(c => c.monitoringEnabled && c.monitoringAllowed === true &&
+      uuid.test(c.id) && c.activeProfileId && uuid.test(c.activeProfileId) &&
+      Number.isSafeInteger(c.activeProfileVersion) && Number(c.activeProfileVersion) > 0);
+    const key = JSON.stringify([baseUrl, agentId, selected.map(c =>
+      [c.id, c.activeProfileId, c.activeProfileVersion]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+    if (this.scope?.key !== key || this.scope.token !== token) {
+      if (this.scope) this.clear();
+      this.scope = { key, token };
+    }
     const generation = this.generation;
+    if (this.activeGeneration === generation) return;
+    this.activeGeneration = generation;
     this.tail = this.tail.catch(() => {}).then(async () => {
       if (!current() || generation !== this.generation) return;
-      const selected = cameras.filter(c => c.monitoringEnabled && c.monitoringAllowed === true &&
-        uuid.test(c.id) && c.activeProfileId && uuid.test(c.activeProfileId) &&
-        Number.isSafeInteger(c.activeProfileVersion) && Number(c.activeProfileVersion) > 0);
       const next = new Map<string, Entry>();
       // Four independent reads at a time; do not block the capture/PDV scheduler.
       for (let i = 0; i < selected.length; i += 4) {
@@ -81,6 +90,8 @@ export class OrdinaryProfileSync {
     }).catch(async () => {
       this.cache.clear();
       await this.io.remove().catch(() => {});
-    }).finally(() => { this.running = false; });
+    }).finally(() => {
+      if (this.activeGeneration === generation) this.activeGeneration = undefined;
+    });
   }
 }

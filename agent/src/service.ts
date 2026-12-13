@@ -421,6 +421,7 @@ export class AgentService {
     }
 
     await this.ipc?.close();
+    await this.ordinaryProfiles?.settled();
     await this.logger.flush();
   }
 
@@ -704,9 +705,9 @@ export class AgentService {
         .filter((camera) => camera.monitoringAllowed === true || camera.entitlementReason === "trial_not_started")
         .map((camera) => camera.id), true);
 
-      await this.syncMonitoring();
       this.ordinaryProfiles?.refresh(config.apiBaseUrl, token, config.agentId, remote.cameras,
         () => this.config === config && this.token === token && !this.shuttingDown && !this.unauthorized);
+      await this.syncMonitoring();
       if (this.localRtmpSetup && this.ffmpegPath) {
         void this.localRtmpSetup.sync(config, token, remote, this.ffmpegPath,
           () => this.config === config && this.token === token && !this.shuttingDown && !this.unauthorized)
