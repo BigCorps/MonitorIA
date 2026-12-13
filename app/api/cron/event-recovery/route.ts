@@ -60,6 +60,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+  if (process.env.MONITORIA_ORDINARY_EVENTS_ENABLED === "1") {
+    const expired = await supabase.rpc("expire_ordinary_events");
+    if (expired.error) console.error("ordinary_event_expiration_unavailable");
+  }
   // Cada lote escolhe primeiro o evento mais antigo de cada organizacao:
   // o backlog de uma empresa nunca deve monopolizar o primeiro lote.
   const { data: rows, error } = await supabase.rpc("select_monitoria_recovery_candidates", {

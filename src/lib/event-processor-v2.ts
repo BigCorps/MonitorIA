@@ -172,6 +172,7 @@ function isTerminalEvidenceError(message: string) {
     "event_ingestion_context_invalid",
     "event_frame_hash_mismatch",
     "event_ingestion_prepared_analysis_invalid",
+    "ordinary_checkpoint_missing",
   ].some((code) => message.includes(code));
 }
 
@@ -442,6 +443,9 @@ export async function processMonitoriaEventCore(
     const preparedEvent = ingestion.prepared_analysis;
     const preparedMeta = ingestion.prepared_analysis_meta as Record<string, any> | null;
 
+    if (context.ordinaryMode === "live" && (!preparedEvent || !ingestion.ai_completed_at)) {
+      throw new Error("ordinary_checkpoint_missing");
+    }
     if (preparedEvent || ingestion.ai_completed_at) {
       if (
         !preparedEvent ||
