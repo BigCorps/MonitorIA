@@ -31,6 +31,7 @@ const requestSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("review-permit"),...reviewScope}).strict(),
  z.object({action:z.literal("review"),...reviewScope,permitId:uuid,frames:z.array(reviewFrame).min(2).max(12)}).strict(),
  z.object({action:z.literal("next"),engineRevision:revision.optional()}).strict(),
+ z.object({action:z.literal("profile")}).strict(),
  z.object({action:z.literal("complete"),clipId:uuid,leaseId:uuid,videoSha256:sha,zoneSha256:sha,report:reportSchema}).strict()
 ]);
 
@@ -84,6 +85,28 @@ export async function POST(request:NextRequest){
   const parsed=requestSchema.safeParse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
   if(!parsed.success)return reply({ok:false,error:"invalid_request"},400);
   const input=parsed.data;
+  // Read-only context for the authorized local ordinary-events pilot.
+  // Reuse the existing worker, camera and checkout scope checks. Never return
+  // a different camera, historical profile, credential, or signed media URL.
+  if(input.action==="profile"){
+   const entitlement=await admin.from("camera_entitlements").select("monitoring_allowed")
+    .eq("organization_id",org).eq("camera_id",camera).maybeSingle();
+   if(entitlement.error||entitlement.data?.monitoring_allowed!==true)return reply({ok:false,error:"profile_denied"},403);
+   const profile=await admin.from("camera_profiles").select("id,version,environment_description,monitoring_goals,ignore_instructions")
+    .eq("organization_id",org).eq("camera_id",camera).eq("is_active",true).maybeSingle();
+   if(profile.error||!profile.data)return reply({ok:false,error:"profile_unavailable"},409);
+   const [contextZones,contextCamera]=await Promise.all([
+    admin.from("camera_zones").select("id,name,zone_type,polygon,description").eq("organization_id",org).eq("camera_profile_id",profile.data.id).order("sort_order").limit(17),
+    admin.from("cameras").select("name,monitoring_schedule").eq("organization_id",org).eq("id",camera).maybeSingle()
+   ]);
+   if(contextZones.error||!contextZones.data||contextZones.data.length>16||contextCamera.error||!contextCamera.data)return reply({ok:false,error:"profile_unavailable"},409);
+   const active=await admin.from("camera_profiles").select("id,version").eq("organization_id",org).eq("camera_id",camera).eq("is_active",true).maybeSingle();
+   if(active.error||active.data?.id!==profile.data.id||active.data?.version!==profile.data.version)return reply({ok:false,error:"profile_changed"},409);
+   return reply({ok:true,profile:{cameraId:camera,organizationId:org,name:contextCamera.data.name,
+     profileId:profile.data.id,version:profile.data.version,environment:profile.data.environment_description,
+     goals:profile.data.monitoring_goals,ignoreInstructions:profile.data.ignore_instructions,
+     schedule:contextCamera.data.monitoring_schedule,zones:contextZones.data}});
+  }
   if(input.action==="review-permit"||input.action==="review"){
    if(!w.luna_enabled||!process.env.OPENAI_API_KEY?.trim())return reply({ok:true,permitId:null});
    const clip=await source().eq("id",input.clipId).maybeSingle();
