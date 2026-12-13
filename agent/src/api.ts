@@ -589,3 +589,15 @@ export async function completeDiscoveryRun(
     20_000,
   );
 }
+
+/** Uses the existing signed HTTP client; no fiscal credential is shared. */
+export async function fetchOrdinaryInferenceProfile(baseUrl: string, token: string, cameraId: string, knownRevision?: string) {
+  const query = new URLSearchParams({ cameraId });
+  if (knownRevision) query.set("knownRevision", knownRevision);
+  return requestJson<
+    { ok: true; unchanged: true; revision: string } |
+    { ok: true; unchanged: false; revision: string; profile: Record<string, unknown> }
+  >(baseUrl, "/api/agent/inference-profile?" + query.toString(), {
+    method: "GET", headers: { Authorization: `Bearer ${token}` },
+  });
+}
