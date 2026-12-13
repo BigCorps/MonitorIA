@@ -215,10 +215,13 @@ export async function POST(request:NextRequest){
   if(engine==="hybrid-v4"&&!v4Enabled)return reply({ok:false,error:"v4_not_enabled"},403);
   let candidates=source();
   if(engine==="hybrid-v4")candidates=candidates.gte("ready_at",w.v4_started_at).eq("part_count",1).is("prior_result",null);
-  // V4 has no automatic replay/upgrade of a prior result. Exclude processed
-  // clips before limiting, then serve oldest eligible evidence first.
-  // Retain the existing upgrade scan for older engine revisions.
-  const clips=await candidates.order("ready_at",{ascending:engine==="hybrid-v4"}).order("id",{ascending:true}).limit(30);
+  // V4 workers already run V4 first, then V3 as their multipart fallback.
+  // Scope that fallback to new multipart clips and exclude existing results
+  // BEFORE limiting. Do not replay single-part V4 or historical results.
+  const multipartFallback=engine==="hybrid-v3"&&v4Enabled;
+  if(multipartFallback)candidates=candidates.gte("ready_at",w.v4_started_at).gt("part_count",1).is("prior_result",null);
+  // Preserve the existing upgrade scan for installations using older engines.
+  const clips=await candidates.order("ready_at",{ascending:engine==="hybrid-v4"||multipartFallback}).order("id",{ascending:true}).limit(30);
   if(clips.error)return reply({ok:false,error:"unavailable"},503);
   for(const clip of clips.data??[]){
    if(!clipMatchesLocalCheckout(scopes,clip)||engine==="hybrid-v4"&&!v4Allowed(clip))continue;
