@@ -94,6 +94,7 @@ export function profileCalibration(frozen: unknown, camera: string, frames: z.in
   // Exclusions are first-class rules; their presence must not disable other zones.
   // Directional lines and dwell/queue thresholds still require explicit calibration.
   const rules = !flags.has("framing_review") && !flags.has("polygon_review") ? {
+    presenceZonesOnly: zones.length > 0,
     ...(usable.length ? { zones: usable.map(item => ({ id:item.id, polygon:item.polygon.map(point => [point.x,point.y]),
       ...(item.type === "restricted" ? { restricted:true } : {}) })) } : {}),
     ...(excluded.length ? { ignoreZones: excluded.map(item => ({ id:item.id, polygon:item.polygon.map(point => [point.x,point.y]) })) } : {}),

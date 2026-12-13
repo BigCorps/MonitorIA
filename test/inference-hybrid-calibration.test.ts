@@ -16,7 +16,7 @@ function frozen(zones: unknown[]) {
 test("reuses a valid polygon without asking for a line on a general zone", () => {
   const result=profileCalibration(frozen([region]),camera,manifest,{profileVersion:1,width:640,height:360,lines:[]});
   assert.deepEqual(result.flags,[]);
-  assert.deepEqual(result.rules,{zones:[{id:region.id,polygon:[[.1,.2],[.4,.2],[.4,.5],[.1,.5]]}]});
+  assert.deepEqual(result.rules,{presenceZonesOnly:true,zones:[{id:region.id,polygon:[[.1,.2],[.4,.2],[.4,.5],[.1,.5]]}]});
 });
 
 test("exit polygons require direction and unknown framing keeps spatial rules off", () => {
@@ -31,6 +31,7 @@ test("an exclusion is projected without disabling the other operational zones", 
   const result = profileCalibration(frozen([region,excluded]),camera,manifest);
   assert.deepEqual(result.flags,["ignore_zone"]);
   assert.deepEqual(result.rules,{
+    presenceZonesOnly:true,
     zones:[{id:region.id,polygon:[[.1,.2],[.4,.2],[.4,.5],[.1,.5]]}],
     ignoreZones:[{id:excluded.id,polygon:[[.1,.2],[.4,.2],[.4,.5],[.1,.5]]}],
   });
