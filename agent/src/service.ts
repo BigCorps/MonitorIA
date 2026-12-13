@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import os from "node:os";
+import { OrdinaryProfileSync } from "./ordinary-profile-sync.js";
 import path from "node:path";
 import {
   ApiError,
@@ -261,6 +262,8 @@ export class AgentService {
   private token: string | null = null;
   private ffmpegPath: string | null = null;
   private cameras: RemoteCamera[] = [];
+  private readonly ordinaryProfiles = process.platform === "linux" && process.env.MONITORIA_ORDINARY_PROFILE_SYNC === "1"
+    ? new OrdinaryProfileSync() : null;
   private autoConfiguringDiscovery = false;
   private readonly runtimes = new Map<string, CameraRuntime>();
 
@@ -385,6 +388,7 @@ export class AgentService {
   async stop() {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
+    this.ordinaryProfiles?.clear();
     this.rtmpBridge?.stop();
 
     for (const timer of this.timers) clearInterval(timer);
@@ -417,6 +421,7 @@ export class AgentService {
     }
 
     await this.ipc?.close();
+    await this.ordinaryProfiles?.settled();
     await this.logger.flush();
   }
 
@@ -639,6 +644,7 @@ export class AgentService {
     if (this.unauthorized) return;
 
     this.unauthorized = true;
+    this.ordinaryProfiles?.clear();
     this.unauthorizedSince = Date.now();
     this.rtmpBridge?.authorize([]);
 
@@ -699,6 +705,8 @@ export class AgentService {
         .filter((camera) => camera.monitoringAllowed === true || camera.entitlementReason === "trial_not_started")
         .map((camera) => camera.id), true);
 
+      this.ordinaryProfiles?.refresh(config.apiBaseUrl, token, config.agentId, remote.cameras,
+        () => this.config === config && this.token === token && !this.shuttingDown && !this.unauthorized);
       await this.syncMonitoring();
       if (this.localRtmpSetup && this.ffmpegPath) {
         void this.localRtmpSetup.sync(config, token, remote, this.ffmpegPath,
@@ -1321,6 +1329,7 @@ export class AgentService {
         }
 
         await removeConfig();
+        this.ordinaryProfiles?.clear();
         this.config = null;
         this.token = null;
         this.cameras = [];
@@ -1420,6 +1429,7 @@ export class AgentService {
     }
 
     this.vault.clear();
+    this.ordinaryProfiles?.clear();
     this.token = null;
     this.cameras = [];
     this.cameraBackoff.clear();
