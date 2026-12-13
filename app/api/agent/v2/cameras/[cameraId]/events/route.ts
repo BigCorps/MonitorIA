@@ -11,6 +11,7 @@ import {
 } from "@/src/lib/event-ingestion-context";
 import { sanitizePostgresText } from "@/src/lib/postgres-safe-json";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
+import { ordinaryEventAdmission } from "@/src/lib/ordinary-event-bridge";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,7 +83,19 @@ function decodeBase64(value: string) {
 }
 
 
-async function existingResponse(supabase: any, job: any) {
+type OrdinaryAdmission = NonNullable<ReturnType<typeof ordinaryEventAdmission>>;
+
+async function markOrdinaryReady(supabase: any, id: string, ordinary: OrdinaryAdmission) {
+  const { data, error } = await supabase.rpc("ready_ordinary_event", {
+    p_ingestion: id, p_mode: ordinary.mode, p_canary: ordinary.canaryId ?? null,
+  });
+  if (error || (data !== "live" && data !== "shadow")) {
+    throw error ?? new Error("ordinary_ready_transition_unconfirmed");
+  }
+  return data === "live";
+}
+
+async function existingResponse(supabase: any, job: any, ordinary?: OrdinaryAdmission) {
   if (job.status === "completed") {
     const { data: event } = await supabase
       .from("events")
@@ -114,7 +127,16 @@ async function existingResponse(supabase: any, job: any) {
     .eq("analysis_job_id", job.id)
     .maybeSingle();
 
-  if (!ingestion?.evidence_ready_at || ingestion.status === "receiving") {
+  let ready = Boolean(ingestion?.evidence_ready_at && ingestion.status !== "receiving");
+  if (!ready && ordinary && ingestion?.status === "receiving") {
+    try {
+      await markOrdinaryReady(supabase, String(ingestion.id), ordinary);
+      ready = true;
+    } catch {
+      // The SQL readiness check rejects incomplete manifests while a sender is still uploading.
+    }
+  }
+  if (!ready) {
     return NextResponse.json({
       ok: false,
       error: "event_ingestion_not_durable_yet",
@@ -273,11 +295,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (existingError) {
     return NextResponse.json({ ok: false, error: "event_idempotency_unavailable" }, { status: 500 });
   }
-  if (existing) return existingResponse(supabase, existing);
-
+  const ordinary = ordinaryEventAdmission(authenticated, cameraId);
+  if (existing) return existingResponse(supabase, existing, ordinary);
+  const ordinaryMode = ordinary?.mode;
+  let localOwner = ordinaryMode === "live";
   let preliminaryContext;
   try {
-    preliminaryContext = await buildFrozenEventAnalysisContext({ authenticated, cameraId });
+    preliminaryContext = await buildFrozenEventAnalysisContext({ authenticated, cameraId, ordinaryMode });
   } catch (contextError) {
     const code = contextError instanceof Error ? contextError.message : "analysis_context_unavailable";
     const knownProfileError = code === "active_camera_profile_required" || code === "invalid_active_camera_profile";
@@ -323,7 +347,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       .eq("camera_id", cameraId)
       .eq("agent_event_id", input.eventId)
       .maybeSingle();
-    if (raced) return existingResponse(supabase, raced);
+    if (raced) return existingResponse(supabase, raced, ordinary);
 
     // O trigger de entitlement é também a autoridade para o fim do trial.
     // Devolver 4xx evita tratar uma regra comercial definitiva como outage do
@@ -439,6 +463,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   const uploadedStoragePaths: string[] = [];
+  let ordinaryReadyRequested = false;
 
   try {
     for (const frame of effectiveDecoded) {
@@ -506,17 +531,28 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const evidenceReadyAt = new Date().toISOString();
-    const { data: readyRow, error: readyError } = await supabase.from("event_ingestions").update({
-      status: "queued",
-      evidence_ready_at: evidenceReadyAt,
-      last_error: null,
-      next_retry_at: null,
-      updated_at: evidenceReadyAt,
-    }).eq("id", ingestionId).eq("status", "receiving").select("id").maybeSingle();
-    if (readyError || !readyRow) throw readyError ?? new Error("event_ingestion_ready_transition_failed");
+    if (ordinary) {
+      ordinaryReadyRequested = true;
+      localOwner = await markOrdinaryReady(supabase, ingestionId, ordinary);
+    } else {
+      const { data: readyRow, error: readyError } = await supabase.from("event_ingestions").update({
+        status: "queued",
+        evidence_ready_at: evidenceReadyAt,
+        last_error: null,
+        next_retry_at: null,
+        updated_at: evidenceReadyAt,
+      }).eq("id", ingestionId).eq("status", "receiving").select("id").maybeSingle();
+      if (readyError || !readyRow) throw readyError ?? new Error("event_ingestion_ready_transition_failed");
+    }
   } catch (error) {
     const message = sanitizePostgresText(error instanceof Error ? error.message : String(error));
     console.error(`Falha ao persistir evidência ${ingestionId}:`, message.slice(0, 800));
+    if (ordinaryReadyRequested) {
+      // A ready response may be lost after commit. The next upload rechecks the
+      // full manifest and resumes the same receipt without deleting evidence.
+      return NextResponse.json({ ok: false, error: "ordinary_ready_unconfirmed" },
+        { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } });
+    }
     await rollbackIncompleteIngestion(supabase, {
       analysisJobId,
       ingestionId,
@@ -529,7 +565,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   // libera o Agent imediatamente e usa a Function atual apenas como disparo
   // do processamento. Se a execução for interrompida por deploy/timeout, a
   // lease expira e o cron de recovery assume o mesmo ingestionId.
-  after(async () => {
+  if (!localOwner) after(async () => {
     try {
       await processMonitoriaEventCore(ingestionId, "after");
     } catch (error) {

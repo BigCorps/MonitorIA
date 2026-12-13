@@ -1,5 +1,6 @@
 import { CameraProfileSchema } from "@/src/contracts/camera-profile";
 import { normalizePersistedCameraInstructions } from "@/src/lib/legacy-profile-instructions";
+import { buildOrdinaryProfile } from "@/src/lib/ordinary-profile";
 import { normalizeAnalysisPlan } from "@/src/lib/analysis-plans";
 import { getVisionPlan } from "@/src/vision/plans";
 import { buildVisionPromptHash, VISION_PROMPT_VERSION } from "@/src/vision/prompt";
@@ -9,6 +10,8 @@ export type FrozenEventAnalysisContext = {
   planCode: "basic" | "standard" | "intensive";
   profileId: string;
   profileVersion: number;
+  ordinaryProfileRevision?: string;
+  ordinaryMode?: "shadow" | "live";
   promptVersion: number;
   promptHash: string;
   cameraProfile: unknown;
@@ -101,6 +104,7 @@ export async function buildFrozenEventAnalysisContext(input: {
   cameraId: string;
   planCodeOverride?: "basic" | "standard" | "intensive";
   retentionSnapshotOverride?: Record<string, unknown> | null;
+  ordinaryMode?: "shadow" | "live";
 }): Promise<FrozenEventAnalysisContext> {
   const { authenticated, cameraId } = input;
   const supabase = authenticated.supabase;
@@ -111,7 +115,7 @@ export async function buildFrozenEventAnalysisContext(input: {
   const [profileResult, siteResult, retentionResult] = await Promise.all([
     supabase
       .from("camera_profiles")
-      .select("id,version,environment_description,monitoring_goals,ignore_instructions")
+      .select("id,version,environment_description,monitoring_goals,ignore_instructions,profile_metadata")
       .eq("organization_id", authenticated.camera.organizationId)
       .eq("camera_id", cameraId)
       .eq("is_active", true)
@@ -133,13 +137,14 @@ export async function buildFrozenEventAnalysisContext(input: {
   if (profileResult.error || !profile) throw new Error("active_camera_profile_required");
   if (siteResult.error || !siteResult.data) throw new Error("camera_site_unavailable");
 
-  const [zonesResult, visualResult, staffResult] = await Promise.all([
-    supabase
+  const zonesQuery = supabase
       .from("camera_zones")
       .select("id,name,zone_type,person_role_hint,polygon,description")
       .eq("organization_id", authenticated.camera.organizationId)
       .eq("camera_profile_id", profile.id)
-      .order("sort_order", { ascending: true }),
+      .order("sort_order", { ascending: true });
+  const [zonesResult, visualResult, staffResult] = await Promise.all([
+    input.ordinaryMode ? zonesQuery.order("id", { ascending: true }) : zonesQuery,
     authenticated.camera.visualStateEnabled
       ? supabase
           .from("camera_visual_entities")
@@ -220,12 +225,20 @@ export async function buildFrozenEventAnalysisContext(input: {
     throw new Error("invalid_active_camera_profile");
   }
   const cameraProfile = parsedProfile.data;
+  const ordinary = input.ordinaryMode ? buildOrdinaryProfile({
+    organizationId: authenticated.camera.organizationId,
+    cameraId, profile, zones: zonesResult.data ?? [],
+    timezone: cameraProfile.timezone,
+    intelligenceMode: authenticated.camera.intelligenceMode,
+    sceneDensity: authenticated.camera.sceneDensity,
+  }) : null;
 
   return {
     schemaVersion: "monitoria-event-context/1",
     planCode,
     profileId: String(profile.id),
     profileVersion: Number(profile.version),
+    ...(ordinary ? { ordinaryProfileRevision: ordinary.revision, ordinaryMode: input.ordinaryMode } : {}),
     promptVersion: VISION_PROMPT_VERSION,
     promptHash: buildVisionPromptHash(cameraProfile, visionPlan.mode),
     cameraProfile,
