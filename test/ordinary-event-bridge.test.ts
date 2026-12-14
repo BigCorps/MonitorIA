@@ -47,6 +47,27 @@ test("only configured station secrets resolve a camera scope", () => {
   }
 });
 
+test("configured camera scopes scale past the pilot without accepting duplicate identities", () => {
+  const enabled = process.env.MONITORIA_ORDINARY_EVENTS_ENABLED;
+  const previous = process.env.MONITORIA_ORDINARY_EVENT_STATIONS;
+  try {
+    process.env.MONITORIA_ORDINARY_EVENTS_ENABLED = "1";
+    const tokens = Array.from({length:192}, (_,i) => createHash("sha256").update("test-station-"+i).digest("base64url"));
+    const rows = tokens.map((token,i) => ({organizationId:org,cameraId:uid(1000+i),agentId:uid(2000+i),digest:createHash("sha256").update(token).digest("hex"),mode:"shadow"}));
+    process.env.MONITORIA_ORDINARY_EVENT_STATIONS = JSON.stringify(rows);
+    assert.deepEqual(stationScope("Bearer "+tokens[191]), {organizationId:org,cameraId:uid(1191),agentId:uid(2191)});
+    process.env.MONITORIA_ORDINARY_EVENT_STATIONS = JSON.stringify([...rows,{...rows[0],cameraId:uid(9000)}]);
+    assert.equal(stationScope("Bearer "+tokens[191]),null);
+    process.env.MONITORIA_ORDINARY_EVENT_STATIONS = JSON.stringify([...rows,{...rows[0],digest:"f".repeat(64)}]);
+    assert.equal(stationScope("Bearer "+tokens[191]),null);
+  } finally {
+    if (enabled===undefined) delete process.env.MONITORIA_ORDINARY_EVENTS_ENABLED;
+    else process.env.MONITORIA_ORDINARY_EVENTS_ENABLED=enabled;
+    if (previous===undefined) delete process.env.MONITORIA_ORDINARY_EVENT_STATIONS;
+    else process.env.MONITORIA_ORDINARY_EVENT_STATIONS=previous;
+  }
+});
+
 test("the canonical checkpoint is bound to the frozen revision and has zero external cost", () => {
   const context = {
     planCode: "intensive", ordinaryProfileRevision: revision,
