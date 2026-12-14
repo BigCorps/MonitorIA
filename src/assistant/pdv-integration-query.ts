@@ -1,6 +1,9 @@
 import {addDaysToDateOnly,dateOnlyToIso} from "../lib/event-search-data";
 import {summarizePdvOperations,overlappingFiscalSales} from "../pdv-legal/operational-intelligence";
 import {loadPdvMonitoringSales,type PdvMonitoringSnapshot,type PdvMonitoringSale} from "../pdv-legal/monitoring-sales";
+import {scanPresentationPage,type PresentationPage} from "../pdv-legal/presentation-review-page";
+import {saleCustomerPresentation} from "../pdv-legal/sale-customer-presentation";
+import type {PdvSaleVisualInfo} from "../pdv-legal/sale-visual-evidence";
 
 /** Read-only fiscal answers are separate from camera event planning. Never
  * interpret camera event counts as fiscal sales, cancellations or differences.
@@ -64,6 +67,7 @@ export async function answerPdvIntegrationQuery(input:{
  timeZone:string;fromDate:string|null;toDate:string|null;
  selectedCameraIds?:readonly string[];
  loader?:typeof loadPdvMonitoringSales;
+ evidenceLoader?:(sales:readonly PdvMonitoringSale[])=>Promise<Map<string,PdvSaleVisualInfo>>;
  reportScope?:{site?:string;camera?:string};
 }):Promise<PdvAnswer>{
  const resolved=resolvePdvPeriod(input);
@@ -96,9 +100,16 @@ export async function answerPdvIntegrationQuery(input:{
  const scope={organizationId:input.organizationId,
   ...(input.selectedCameraIds?{selectedCameraIds:input.selectedCameraIds}:{}),
   fromIso,toIso,countDayFromIso:fromIso};
- const initial=await loader({...scope,
+ const readReviewEvidence=input.evidenceLoader??(async (sales:readonly PdvMonitoringSale[])=> {
+  const {loadPdvSaleVisualEvidence}=await import("../pdv-legal/sale-visual-evidence");
+  return loadPdvSaleVisualEvidence({organizationId:input.organizationId,sales,summaryOnly:true});
+ });
+ const readReview=async(cursor:PdvMonitoringSnapshot["nextCursor"]):Promise<PresentationPage>=>scanPresentationPage({
+  filter:"difference",cursor,limit:40,maxBatches:6,
+  read:cursor=>loader({...scope,countDayFromIso:undefined,timelinePage:true,timelinePrefixLimit:40,cursor}),evidence:readReviewEvidence});
+ const reviewInitial=input.kind==="differences"?await readReview(null):null;
+ const initial=reviewInitial??await loader({...scope,
   ...((input.kind==="operations"||input.kind==="products"||input.kind==="revenue"||input.kind==="units")&&fromDate===toDate&&input.selectedCameraIds?.length&&input.selectedCameraIds.length<=32?{completeReportRange:true}:{}),
-  ...(input.kind==="differences"?{visualReview:"difference" as const}:{}),
   ...(input.kind==="cancelled"?{fiscalFilter:"cancelled" as const}:{})});
  const base={kind:input.kind,fromDate,toDate,periodLabel,sales:[] as PdvMonitoringSale[],
   suggestions:["Quantas vendas tivemos hoje?","Tivemos vendas canceladas?","Quantas possíveis inconsistências tivemos hoje?"]};
@@ -119,10 +130,12 @@ export async function answerPdvIntegrationQuery(input:{
  if(input.kind==="differences"){
   let all=[...initial.sales],cursor=initial.nextCursor,complete=initial.reviewScope==="server_range";
   const seen=new Set(all.map(s=>s.key));
+  const visuals=new Map(reviewInitial?.reviewVisuals);
   for(let i=0;i<3&&cursor&&complete;i++){
-   const next=await loader({...scope,visualReview:"difference",cursor});
+   const next=await readReview(cursor);
    if(!next.connected||next.reviewScope!=="server_range"){complete=false;break;}
    for(const sale of next.sales)if(!seen.has(sale.key)){seen.add(sale.key);all.push(sale);}
+   for(const [key,visual] of next.reviewVisuals)visuals.set(key,visual);
    if(next.nextCursor?.receivedAt===cursor.receivedAt&&next.nextCursor.key===cursor.key){complete=false;break;}
    cursor=next.nextCursor;
   }
@@ -130,7 +143,7 @@ export async function answerPdvIntegrationQuery(input:{
   const n=all.length;
   const detail=all.slice(0,3).map(s=>{
    const at=new Intl.DateTimeFormat("pt-BR",{hour:"2-digit",minute:"2-digit",timeZone:input.timeZone}).format(new Date(s.receivedAt));
-   const proposed=s.visualEstimate?.possibleItems;
+   const proposed=saleCustomerPresentation(s,visuals.get(s.key)).found;
    return `${at}, ${s.zoneName??"caixa "+s.terminalId.slice(-4)}: ${s.registeredUnits} unidade(s) fiscal(is)${proposed==null?"":", até "+proposed+" possível(is) item(ns) na estimativa visual"}`;
   });
   const prefix=complete?`Encontrei ${n} venda(s) sinalizada(s)`:`Encontrei pelo menos ${n} venda(s) sinalizada(s) nos registros consultados`;
