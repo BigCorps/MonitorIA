@@ -15,6 +15,7 @@ import {expandedCheckout} from "@/src/pdv-legal/expanded-checkout-policy";
 import {prepareExpandedCheckout,exclusiveCheckoutWindow} from "@/src/pdv-legal/expanded-checkout-review";
 import {reviewV4WithReceipt} from "@/src/pdv-legal/local-pdv-v4-contextual-review";
 import {estimateSimultaneouslyVisibleItems} from "@/src/pdv-legal/counter-visible-estimate";
+import {multipartNext,multipartComplete,multipartReview,multipartFail,runMultipartV4} from "@/src/pdv-legal/multipart-v4";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -28,6 +29,7 @@ const reportSchema=z.object({engineRevision:revision.optional(),method:z.literal
 const reviewScope={clipId:uuid,leaseId:uuid,videoSha256:sha,zoneSha256:sha};
 const reviewFrame=z.object({offsetMs:z.number().int().min(0).max(200000),jpeg:z.string().max(180000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict();
 const requestSchema=z.discriminatedUnion("action",[
+ multipartNext,multipartComplete,multipartReview,multipartFail,
  z.object({action:z.literal("review-permit"),...reviewScope}).strict(),
  z.object({action:z.literal("review"),...reviewScope,permitId:uuid,frames:z.array(reviewFrame).min(2).max(12)}).strict(),
  z.object({action:z.literal("next"),engineRevision:revision.optional()}).strict(),
@@ -84,6 +86,10 @@ export async function POST(request:NextRequest){
   const parsed=requestSchema.safeParse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
   if(!parsed.success)return reply({ok:false,error:"invalid_request"},400);
   const input=parsed.data;
+  if(input.action==="multipart-next"||input.action==="multipart-complete"||input.action==="multipart-review"||input.action==="multipart-fail"){
+   const output=await runMultipartV4(admin,{org,agent,camera,scopes,zones:frozenZones,enabled:v4Enabled},input);
+   return reply(output.body,output.status);
+  }
   if(input.action==="review-permit"||input.action==="review"){
    if(!w.luna_enabled||!process.env.OPENAI_API_KEY?.trim())return reply({ok:true,permitId:null});
    const clip=await source().eq("id",input.clipId).maybeSingle();

@@ -97,7 +97,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     type ReceiptClip=Readonly<{
       id:string;local_module_id:string|null;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
       zone_id:string;agent_id:string;content_sha256:string|null;visual_submitted:boolean;part_index:number;part_count:number;status:string;
-      requested_start_at:string;requested_end_at:string;ready_at:string|null;preview_sha256:string|null;display_gallery:unknown;expires_at:string;actual_duration_seconds:number|string|null;
+      requested_start_at:string;requested_end_at:string;ready_at:string|null;byte_size:number|null;preview_sha256:string|null;display_gallery:unknown;expires_at:string;actual_duration_seconds:number|string|null;
       analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
       analysis_probable_items:number|null;analysis_uncertain_tracks:number|null;
       analysis_count_limited:boolean|null;analysis_counter_visible_items:number|null;analysis_excluded_object_kinds:unknown;
@@ -108,7 +108,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // filter over 31 days) must not lose older clips to a time-window cap.
       const saleIds=[...new Set(sales.map(sale=>sale.localReceipt?.saleId??decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,content_sha256,visual_submitted,part_index,part_count,status,requested_start_at,requested_end_at,ready_at,preview_sha256,display_gallery,expires_at,actual_duration_seconds,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
+        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,content_sha256,visual_submitted,part_index,part_count,status,requested_start_at,requested_end_at,ready_at,byte_size,preview_sha256,display_gallery,expires_at,actual_duration_seconds,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -361,7 +361,8 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const publishedReview=parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count<=Number(p.analysis_counter_visible_items)?[review]:[];}).sort((a,b)=>b.count-a.count)[0];
       const counterDescription=bomPrecoPilot?publishedReview?.description:
         complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
-      const localPreview=complete==="ready"&&parts.length===1?localPreviews.get(parts[0]!.id):undefined;
+      const anchorPreview=parts.length?localPreviews.get(parts[0]!.id):undefined;
+      const localPreview=complete==="ready"&&(parts.length===1||anchorPreview?.multipart)?anchorPreview:undefined;
       result.set(sale.key,{
         ...(localPreview?{localPreview}:{}),
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,

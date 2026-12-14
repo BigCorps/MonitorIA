@@ -7,6 +7,7 @@ import {loadIntegrationAssignmentGroups} from "./integration-assignment";
 import {readV4Receipt} from "./local-pdv-v4-receipt";
 import {v4FinalSchema,finalizeV4Sale,matchesPaidFiscalCount,type V4Final} from "./local-pdv-v4-policy";
 import {describeLocalPdvCandidate} from "./sale-evidence-presentation";
+import {multipartEnabled,multipartManifest,type MultipartClip} from "./multipart-v4-policy";
 
 const count=z.number().int().min(1).max(100).nullable();
 const pass=z.object({candidateCount:count,status:z.enum(["candidate","inconclusive","not_run"]),excludedObjects:z.unknown().optional()});
@@ -14,11 +15,12 @@ const report=z.object({tracks:pass,snapshots:pass,reviewRouting:z.object({needsC
 const lunaReport=z.object({firstCount:count,secondCount:count,description:z.string().max(5000).nullable().optional()});
 export type LocalPdvPreview=Readonly<{
  status:"pending"|"candidate"|"inconclusive";
+ multipart?:true;
  first:number|null;second:number|null;description:string;needsReview:boolean;
  luna?:{first:number|null;second:number|null};
  final?:V4Final;
 }>;
-type Clip=Readonly<{id:string;camera_id:string;agent_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;content_sha256:string|null;status:string;visual_submitted:boolean;part_count:number;ready_at:string|null;expires_at:string}>;
+type Clip=MultipartClip&Readonly<{ready_at:string|null}>;
 /** Only sanitized preliminary values from the exact authorized clip.
  * Never substitute these for persisted official counts or trigger alerts. */
 export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:readonly Clip[]):Promise<Map<string,LocalPdvPreview>>{
@@ -48,6 +50,12 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
  for(const zone of zones.data){
   const polygon=z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(3).max(24).safeParse(zone.polygon);
   if(polygon.success)hashes.set(zone.id,createHash("sha256").update(JSON.stringify({profile:zone.camera_profile_id,polygon:polygon.data.map(p=>[p.x,p.y])})).digest("hex"));
+ }
+ const multipart=new Map<string,ReturnType<typeof multipartManifest>>();
+ for(const anchor of scoped.filter(c=>c.part_count>1&&c.part_index===0)){
+  const parts=scoped.filter(c=>c.camera_id===anchor.camera_id&&c.branch_code===anchor.branch_code&&c.terminal_id===anchor.terminal_id&&c.sale_id===anchor.sale_id);
+  const manifest=multipartManifest(parts);
+  if(manifest)multipart.set(anchor.id,manifest);
  }
  const ids=scoped.map(c=>c.id);
  for(let i=0;i<ids.length;i+=60){
@@ -103,6 +111,29 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
    result.set(clip.id,{status:first!==null&&second!==null?"candidate":"inconclusive",first,second,
     description:describeLocalPdvCandidate({engineRevision:row.engine_revision,tracks:{candidateCount:first,excludedObjects:parsed.data.tracks.excludedObjects},snapshots:{candidateCount:second,excludedObjects:parsed.data.snapshots.excludedObjects}})+(row.engine_revision==="hybrid-v3"&&lr.success&&lr.data.description?" Conferência de referência: "+lr.data.description:""),
     needsReview:first===null||second===null||first!==second||parsed.data.reviewRouting?.needsComplement===true||!!(luna&&(luna.first!==first||luna.second!==second)),...(luna?{luna}:{})});
+  }
+ }
+ // Publish one final only for the complete, still-identical, authorized manifest.
+ const anchors=[...multipart.keys()];
+ for(let offset=0;offset<anchors.length;offset+=60){
+  const chunk=anchors.slice(offset,offset+60);
+  const rows=await db.from("pdv_v4_multipart_results").select("anchor_id,agent_id,camera_id,zone_id,manifest_sha256,zone_sha256,status,lease_until,final").eq("organization_id",org).in("anchor_id",chunk);
+  if(rows.error||!rows.data)continue;
+  for(const anchor of scoped.filter(c=>chunk.includes(c.id))){
+   const manifest=multipart.get(anchor.id);if(!manifest)continue;
+   const worker=workers.data.find(w=>w.agent_id===anchor.agent_id&&w.camera_id===anchor.camera_id);
+   const row=rows.data.find(r=>r.anchor_id===anchor.id&&r.agent_id===anchor.agent_id&&r.camera_id===anchor.camera_id&&r.zone_id===anchor.zone_id&&r.manifest_sha256===manifest.manifestSha256&&r.zone_sha256===hashes.get(anchor.zone_id));
+   if(!row)continue;
+   const waiting=multipartEnabled(org)&&worker?.v4_enabled===true&&["claimed","review_pending","reviewing"].includes(row.status)&&Date.parse(row.lease_until)>Date.now();
+   const final=v4FinalSchema.safeParse(row.final);
+   if(row.status==="completed"&&final.success){
+    const fiscal=await readV4Receipt(db,{organizationId:org,branchCode:anchor.branch_code,terminalId:anchor.terminal_id,saleId:anchor.sale_id});
+    if(fiscal?.fiscal.revision===final.data.fiscal.revision){
+     result.set(anchor.id,{multipart:true,status:final.data.state==="unverified"?"inconclusive":"candidate",first:null,second:null,description:final.data.summary,needsReview:final.data.state!=="compatible",final:final.data});continue;
+    }
+   }
+   result.set(anchor.id,{multipart:true,status:waiting?"pending":"inconclusive",first:null,second:null,
+    description:waiting?"A análise conjunta de todos os trechos está em andamento.":"A conferência conjunta não foi concluída. Confira os vídeos.",needsReview:!waiting});
   }
  }
  }catch{/* Preview failure must never hide the fiscal record or video. */}
