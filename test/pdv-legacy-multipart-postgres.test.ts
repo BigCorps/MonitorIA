@@ -24,8 +24,9 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.exec(readFileSync("supabase/migrations/20261214211438_pdv_legacy_multipart_restrict_canary_source.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214234054_pdv_visual_review_recover_abandoned_permits.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214234222_pdv_multipart_idempotent_result.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261214234424_pdv_multipart_bounded_deferral.sql","utf8"));
  const config={version:1,enabled:true,moduleId:module,cameraId:camera,effectiveFrom:from};
- const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartCanarySales:["101","102"]};
+ const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartLiveFrom:from,pdvLegacyMultipartCanarySales:["101","102"]};
  await db.query("insert into agent_pdv_modules values($1,$2,$3,'1','syndata',true,false,now(),null)",[module,org,agent]);
  await db.query("insert into agent_pdv_terminals values($1,'1',$2,$3)",[module,camera,zone]);
  await db.query("insert into billing_accounts values($1,$2)",[org,JSON.stringify(metadata)]);
@@ -45,6 +46,8 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  assert.equal((await resolve("104")).thirdPending,false);
  const job=await claim();assert.ok(job);assert.equal(job.clips.length,job.saleId==="101"?2:3);
  assert.equal(await claim(),null);
+ const live=async(clip:string)=>(await db.query<{ok:boolean}>("select public.pdv_legacy_multipart_live_v1($1,$2) ok",[org,clip])).rows[0]!.ok;
+ assert.equal(await live(job.clips[0].id),true);
  const outcome={stage:1,reports:[{count:5}],final:{state:"compatible",found:5}};
  const resultMetadata={permit:job.permit,revision:job.revision,clips:job.clips,outcome};
  const finish=async(data:unknown)=>(await db.query<{ok:boolean}>("select public.finish_legacy_pdv_multipart_v1($1,$2,$3) ok",[org,job.permit,JSON.stringify(data)])).rows[0]!.ok;
@@ -53,11 +56,14 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  assert.equal(await finish(resultMetadata),true);
  assert.equal((await db.query<{n:number}>("select count(*)::int n from audit_logs where action='pdv_legacy_multipart_result_v1' and metadata->>'permit'=$1",[job.permit])).rows[0]!.n,1);
  assert.equal((await resolve(job.saleId)).matched,true);
+ assert.equal(await live(job.clips[0].id),true);
  const other=await claim();assert.ok(other);assert.notEqual(other.saleId,job.saleId);
  await db.query("update audit_logs set created_at=now()-interval '7 minutes' where id=$1",[other.permit]);
+ assert.equal(await live(other.clips[0].id),false,"an expired joint reservation releases the prior worker");
  const retried=await claim();assert.ok(retried);assert.equal(retried.saleId,other.saleId);assert.notEqual(retried.permit,other.permit);
  await db.query("update audit_logs set created_at=now()-interval '7 minutes' where id=$1",[retried.permit]);
  assert.equal(await claim(),null,"at most one orphan retry per exact revision and manifest");
+ assert.equal(await live(other.clips[0].id),false);
  const seed="20000000-0000-4000-8000-"+String(10300).padStart(12,"0");
  const clip="20000000-0000-4000-8000-"+String(10500).padStart(12,"0");
  const dg="b".repeat(64),video=clip.replaceAll("-","").padEnd(64,"a");
