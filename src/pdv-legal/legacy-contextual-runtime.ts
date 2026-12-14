@@ -35,7 +35,7 @@ async function stillEnabled(db:SupabaseClient,org:string,config:LegacyContextCon
  * All original source hashes, scope and citations are checked before sending
  * masked evidence to the already approved contextual provider. */
 async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
- const claim=await db.rpc("claim_legacy_pdv_contextual_review_v1",{p_org:org,p_module:config.moduleId,p_camera:config.cameraId,p_from:config.effectiveFrom}).abortSignal(AbortSignal.timeout(5000));
+ const claim=await db.rpc("claim_legacy_pdv_contextual_review_v1",{p_org:org,p_module:config.moduleId,p_camera:config.cameraId,p_from:config.effectiveFrom}).abortSignal(AbortSignal.timeout(15000));
  if(claim.error)return "unavailable";
  if(!claim.data)return "idle";
  const parsed=legacyContextJobSchema.safeParse(claim.data);if(!parsed.success)return "unavailable";
@@ -98,7 +98,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
  // Model group descriptions are deliberately not persisted here, only counts,
  // uncertainty and frame citations needed to audit the proposed quantity.
  const checked=z.object({visibility:z.string(),uncertainty:z.string(),zeroObserved:z.boolean(),zeroEvidenceFrames:z.array(z.number()),distinctGroups:z.array(z.object({quantity:z.number(),frameNumbers:z.array(z.number())}))}).safeParse(observation);
- const saved=await db.from("audit_logs").insert({organization_id:org,actor_user_id:null,action:"pdv_legacy_contextual_result_v1",entity_type:"pdv_sale",entity_id:job.key,metadata:{permit:job.permit,revision:job.revision,clips:job.clips,evidence,count,observed,observation:checked.success?checked.data:null,reason,usage,mode:"diagnostic"}}).abortSignal(AbortSignal.timeout(5000));
+ const saved=await db.from("audit_logs").insert({organization_id:org,actor_user_id:null,action:"pdv_legacy_contextual_result_v1",entity_type:"pdv_sale",entity_id:job.key,metadata:{permit:job.permit,revision:job.revision,clips:job.clips,evidence,count,observed,observation:checked.success?checked.data:null,reason,usage,mode:"diagnostic"}}).abortSignal(AbortSignal.timeout(12000));
  return saved.error?"unavailable":count===null?"inconclusive":"done";
 }
 export async function runLegacyContextualCycle(){
