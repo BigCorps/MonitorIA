@@ -8,6 +8,7 @@ import {legacyMultipartManifest,selectJointFrames,runJointReview,type LegacyPart
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
 import {temporalVisualDigest} from "./temporal-session-executor";
 import {parseStoredTemporalVisual} from "./temporal-storage";
+import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
 import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
@@ -45,6 +46,7 @@ async function readRows(db:SupabaseClient,org:string,c:LegacyContextConfig,j:Job
  return {rows,manifest};
 }
 async function source(db:SupabaseClient,row:LegacyPart){
+ if(!row.organization_id||!row.local_module_id||!await authorizeLocalPdvClip(db,row.organization_id,{...row,local_module_id:row.local_module_id}))throw Error("joint_denied");
  const t=await db.from("pdv_temporal_sessions").select("sequence,frames,digest,visual,state,expires_at").eq("organization_id",row.organization_id!).eq("camera_id",row.camera_id).eq("session_id",row.id).gt("expires_at",now()).maybeSingle();
  if(t.error)throw Error("joint_session_unavailable");
  const scores=new Map<string,number>();
@@ -54,6 +56,7 @@ async function source(db:SupabaseClient,row:LegacyPart){
   if(temporalVisualDigest(seq)!==t.data.digest)throw Error("joint_session_digest");
   if(t.data.visual){const v=parseStoredTemporalVisual(t.data.visual);if(v.digest!==t.data.digest||temporalVisualDigest(v.sequence)!==t.data.digest)throw Error("joint_visual_digest");expected=v.zoneContext;const obs=v.analysis.result;for(const f of obs?.possibleProductSnapshots??[])scores.set(f.evidenceId,10+f.possibleItems);for(const f of obs?.counterSnapshots??[])scores.set(f.evidenceId,Math.max(scores.get(f.evidenceId)??0,10+f.visibleItems));for(const tr of obs?.tracks??[])for(const movement of tr.movements)for(const id of movement.evidenceIds)scores.set(id,(scores.get(id)??0)+1); }
   if(!await authorizeTemporalIngestion(db,seq))throw Error("joint_denied");
+  if(seq.organizationId!==row.organization_id||seq.cameraId!==row.camera_id||seq.sessionId!==row.id||seq.zoneId!==row.zone_id||seq.localReceipt?.moduleId!==row.local_module_id||seq.localReceipt?.saleId!==row.sale_id)throw Error("joint_session_scope");
   const frames=frameSchema.parse(t.data.frames);
   if(frames.length!==seq.frames.length||frames.reduce((n,f)=>n+f.byteSize,0)>2500*1024||frames.some((f,i)=>f.evidenceId!==seq.frames[i]!.evidenceId||f.storagePath!==row.organization_id+"/"+row.id+"/"+f.evidenceId+"/"+f.sha256+".jpg"))throw Error("joint_frame_manifest");
   const candidates=frames.map((f,i)=>({...f,offsetMs:seq.frames[i]!.offsetMs,score:scores.get(f.evidenceId)??0}));
@@ -100,7 +103,9 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
    return {partIndex:f.partIndex,offsetMs:f.offsetMs,evidenceId:f.evidenceId,sha256:hash(masked),sourceSha256:f.sha256,score:f.score,dataUrl:"data:image/png;base64,"+masked.toString("base64")};
   });
   const images=await prepare(selected,true);
-  evidence=images.map(({dataUrl,...f})=>f);
+  const provenance=(set:typeof images)=>set.map(({dataUrl,...f})=>f);
+  const stageEvidence:{first:ReturnType<typeof provenance>;second?:ReturnType<typeof provenance>;third?:ReturnType<typeof provenance>}={first:provenance(images)};
+  evidence=stageEvidence;
   const authorize=async()=>{
    const a=await db.from("billing_accounts").select("metadata").eq("organization_id",org).maybeSingle();
    const gate=legacyContextConfigSchema.safeParse(a.data?.metadata?.pdvLegacyMultipartReview);
@@ -124,11 +129,12 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
     const simultaneous=v.result?estimateSimultaneouslyVisibleItems(v.result,frames.map(f=>f.evidenceId)):null;
     return {count:count&&count.possibleItems>0?count.possibleItems:null,observed:simultaneous,observation:v.result,usage:v.usage};
    },
-   second:async()=>reviewContinuousSaleCounter(await prepare(selectJointFrames(selected,manifest.manifest,32),false)),
+   second:async()=>{const second=await prepare(selectJointFrames(selected,manifest.manifest,32),false);stageEvidence.second=provenance(second);return reviewContinuousSaleCounter(second);},
    third:async()=>{
     const contextual=selectJointFrames(images,manifest.manifest,12);
+    stageEvidence.third=provenance(contextual);
     const r=await reviewV4WithReceipt(contextual,receipt,"attended_legacy",false,true);
-    return {count:r.count,observed:contextualObservedCount(r.observation,contextual.length),observation:r.observation,usage:r.usage};
+    return {count:r.count,observed:contextualObservedCount(r.observation,contextual.length),observation:z.object({visibility:z.string(),uncertainty:z.string(),zeroObserved:z.boolean(),zeroEvidenceFrames:z.array(z.number()),distinctGroups:z.array(z.object({quantity:z.number(),frameNumbers:z.array(z.number())}))}).safeParse(r.observation).data??null,usage:r.usage};
    }
   });
   reason="completed";
