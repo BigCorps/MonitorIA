@@ -41,19 +41,30 @@ export async function runPdvCounterReviewCycle(){
 async function runCounterReviewForOrganization(org:string|undefined){
  if(!org||!uuid.safeParse(org).success||process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true"||!process.env.OPENAI_API_KEY?.trim())return {status:"off"};
  const admin=createAdminClient();
- const claim=await admin.rpc("claim_pdv_counter_review",{p_org:org}).abortSignal(AbortSignal.timeout(5000));
- if(claim.error)return {status:"unavailable"};
+ const claim=await admin.rpc("claim_pdv_counter_review",{p_org:org}).abortSignal(AbortSignal.timeout(15000));
+ if(claim.error){console.warn("pdv_counter_claim_unavailable");return {status:"unavailable"};}
  if(!Array.isArray(claim.data)||!claim.data.length)return {status:"idle"};
  const parsedJob=jobSchema.safeParse(claim.data[0]);if(!parsedJob.success)return {status:"unavailable"};
  const job=parsedJob.data;let zoneHash:string|null=null,usage:Record<string,unknown>|null=null;
  const finish=async(count:number|null,snapshots:unknown[],reason:string|null)=>{
-  const r=await admin.rpc("finish_pdv_counter_review",{p_org:org,p_clip:job.clip_id,p_digest:job.source_digest,p_zone_hash:zoneHash,p_count:count,p_snapshots:snapshots,p_usage:usage,p_reason:reason}).abortSignal(AbortSignal.timeout(5000));
-  return !r.error&&r.data===true;
+  const args={p_org:org,p_clip:job.clip_id,p_digest:job.source_digest,p_zone_hash:zoneHash,p_count:count,p_snapshots:snapshots,p_usage:usage,p_reason:reason};
+  // A lost HTTP response must not trigger another model call. Re-send only
+  // the already computed result, then verify the immutable source identity.
+  for(let attempt=0;attempt<2;attempt++){
+   const r=await admin.rpc("finish_pdv_counter_review",args).abortSignal(AbortSignal.timeout(12000));
+   if(!r.error&&r.data===true)return true;
+   if(!r.error)break;
+  }
+  const saved=await admin.from("pdv_counter_review_runs").select("state,finished_at,visible_items,reason,source_digest,source_video_sha256").eq("organization_id",org).eq("clip_id",job.clip_id).abortSignal(AbortSignal.timeout(8000)).maybeSingle();
+  const row=saved.data;
+  const confirmed=!saved.error&&!!row&&row.state!=="running"&&!!row.finished_at&&row.visible_items===count&&row.reason===reason&&row.source_digest===job.source_digest&&row.source_video_sha256===job.source_video_sha256;
+  if(!confirmed)console.warn("pdv_counter_result_unavailable");
+  return confirmed;
  };
  try{
   const [t,c]=await Promise.all([
-   admin.from("pdv_temporal_sessions").select("sequence,frames,digest,visual,expires_at,state").eq("organization_id",org).eq("session_id",job.clip_id).eq("state","done").gt("expires_at",now()).maybeSingle(),
-   admin.from("pdv_sale_clips").select("id,camera_id,zone_id,branch_code,terminal_id,content_sha256,local_module_id,agent_id,sale_id").eq("organization_id",org).eq("id",job.clip_id).eq("status","ready").gt("expires_at",now()).maybeSingle(),
+   admin.from("pdv_temporal_sessions").select("sequence,frames,digest,visual,expires_at,state").eq("organization_id",org).eq("session_id",job.clip_id).eq("state","done").gt("expires_at",now()).abortSignal(AbortSignal.timeout(12000)).maybeSingle(),
+   admin.from("pdv_sale_clips").select("id,camera_id,zone_id,branch_code,terminal_id,content_sha256,local_module_id,agent_id,sale_id").eq("organization_id",org).eq("id",job.clip_id).eq("status","ready").gt("expires_at",now()).abortSignal(AbortSignal.timeout(12000)).maybeSingle(),
   ]);
   if(t.error||c.error||!t.data||!c.data||t.data.digest!==job.source_digest||c.data.content_sha256!==job.source_video_sha256)throw new Error("counter_source_unavailable");
   const seq=pdvTemporalSequenceSchema.parse(t.data.sequence),visual=parseStoredTemporalVisual(t.data.visual);
