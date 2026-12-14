@@ -110,3 +110,9 @@ test("positive matching estimate is compatible even when limited; missing video 
  assert.equal(comparePdvSaleItems({...args,cancelledUnits:1}).status,"inconclusive");
  assert.equal(comparePdvSaleItems({...args,possibleItems:0}).status,"inconclusive");
 });
+
+ test("an explicit scoped local queue stays processing beyond the generic 24-hour fallback",()=>{
+ const preview={status:"pending" as const,first:null,second:null,description:"Queued",needsReview:false};
+ assert.equal(saleCustomerPresentation(sale,{...visual,localPreview:preview},now+2*86400000).title,"Processando");
+ assert.equal(saleCustomerPresentation(sale,{...visual,localPreview:{...preview,status:"inconclusive"}},now+2*86400000).title,"Não verificado");
+});
