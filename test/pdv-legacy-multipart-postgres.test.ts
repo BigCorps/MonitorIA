@@ -20,7 +20,8 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  create table public.pdv_counter_review_controls(organization_id uuid,test_clip_id uuid,auto_enabled_at timestamptz,verified_review_at timestamptz,allow_inconclusive_canary boolean,test_previous_zone_hash text);
  create table public.audit_logs(id bigint generated always as identity primary key,organization_id uuid,actor_user_id uuid,action text,entity_type text,entity_id text,metadata jsonb,created_at timestamptz default now());
  `);
- await db.exec(readFileSync("scripts/pdv-legacy-multipart-migration.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261214211134_pdv_legacy_multipart_consolidated_review.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261214211438_pdv_legacy_multipart_restrict_canary_source.sql","utf8"));
  const config={version:1,enabled:true,moduleId:module,cameraId:camera,effectiveFrom:from};
  const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartCanarySales:["101","102"]};
  await db.query("insert into agent_pdv_modules values($1,$2,$3,'1','syndata',true,false,now(),null)",[module,org,agent]);
@@ -28,7 +29,7 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.query("insert into billing_accounts values($1,$2)",[org,JSON.stringify(metadata)]);
  await db.query("insert into pdv_temporal_gates values($1,true)",[org]);
  const receipt=JSON.stringify({registeredUnits:"5.000",cancelledUnits:"0.000",hasPaymentRecord:true,isReversed:false,fiscalDetails:{items:[{unit:"UN",cancelledQuantity:"0.000"}]}});
- for(const [sale,n] of [["101",2],["102",3],["103",1]] as const){
+ for(const [sale,n] of [["101",2],["102",3],["103",1],["104",2]] as const){
  await db.query("insert into agent_pdv_receipts values($1,'1',$2,1,$3,now())",[module,sale,receipt]);
  for(let i=0;i<n;i++){
  const id="20000000-0000-4000-8000-"+(Number(sale)*100+i).toString().padStart(12,"0");
@@ -38,6 +39,8 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  const claim=async()=>(await db.query<{d:any}>("select public.claim_legacy_pdv_multipart_v1($1,$2,$3,$4) d",[org,module,camera,from])).rows[0]!.d;
  assert.equal((await resolve("103")).matched,true);
  assert.equal((await resolve("101")).thirdPending,true);
+ assert.equal((await db.query<{d:any}>("select public.pdv_legacy_multipart_source_v1($1,$2,\'1\',\'104\') d",[org,module])).rows[0]!.d,null);
+ assert.equal((await resolve("104")).thirdPending,false);
  const job=await claim();assert.ok(job);assert.equal(job.clips.length,job.saleId==="101"?2:3);
  assert.equal(await claim(),null);
  const outcome={stage:1,reports:[{count:5}],final:{state:"compatible",found:5}};
