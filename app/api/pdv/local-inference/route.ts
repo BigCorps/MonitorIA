@@ -136,7 +136,9 @@ export async function POST(request:NextRequest){
     const coverage={sessionComplete:false,maximumGapMs:gap};
     // Prepare only local CPU work in parallel with the blind review. It never
     // sends wider frames or calls a model unless the existing third pass is needed.
-    const expanded=v4?expandedCheckout(scopes,frozenZones,clip.data):null;
+    // Fiscal exclusivity cannot exclude a second customer handling products before opening a receipt.
+    // Keep the third review inside its authorized terminal mask. Do not widen to adjacent POS.
+    const expanded=v4&&process.env.PDV_V4_SHARED_CHECKOUT_EXPANSION_ENABLED==="true"?expandedCheckout(scopes,frozenZones,clip.data):null;
     const expandedSamples=expanded?prepareExpandedCheckout(admin,org,camera,clip.data,expanded):Promise.resolve(null);
     const firstRequest=analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:clip.data.zone_id,branchId:clip.data.branch_code,terminalId:clip.data.terminal_id,
       startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:v4?40000:75000,maxOutputTokens:4096});
