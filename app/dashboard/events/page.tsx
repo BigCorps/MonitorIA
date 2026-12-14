@@ -40,9 +40,8 @@ import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
 import {loadModuleSalesPage,loadLocalPdvHourlySales,loadLocalPdvBindings} from "@/src/lib/pdv-module-sales-data";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
-import {filterRecentPdvSales,pdvServerReviewSales,type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
-import {fiscalUnitsComparable} from "@/src/pdv-legal/fiscal-quantity";
-import {comparePdvSaleItems} from "@/src/pdv-legal/sale-visual-comparison";
+import {type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
+import {scanPresentationPage,type PresentationPage,type PresentationFilter} from "@/src/pdv-legal/presentation-review-page";
 import type {PdvSaleVisualInfo} from "@/src/pdv-legal/sale-visual-evidence";
 import {mergePdvTimelinePage} from "@/src/pdv-legal/monitoring-timeline";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
@@ -199,11 +198,11 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvTerminal=scalar(rawParams.pdv_terminal);
   // "Possível inconsistência" is searched on the server across the whole
   // authorized range, one bounded keyset page at a time.
-  const requestedPdvServerReview=pdvReview==="difference"&&process.env.PDV_SALE_CLIPS_ENABLED==="true";
+  const requestedPdvServerReview=pdvReview!=="all";
   const pdvCursor=decodePdvSalesCursor(scalar(rawParams.pdv_cursor));
   const limit=20;
   const maxNumberedPage=250;
-  const directJump=page>1&&page<=maxNumberedPage&&!pdvCursor&&!scalar(rawParams.event_offset)&&scalar(rawParams.pdv_done)!=="1";
+  const directJump=!requestedPdvServerReview&&page>1&&page<=maxNumberedPage&&!pdvCursor&&!scalar(rawParams.event_offset)&&scalar(rawParams.pdv_done)!=="1";
   const rankLimit=directJump?page*limit:limit;
   const eligibleCameras=cameras.filter(c=>(!siteId||c.siteId===siteId)&&(!cameraIds.length||cameraIds.includes(c.id)));
   const restricted=Boolean(siteId||cameraIds.length);
@@ -211,14 +210,20 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const fiscalDone=scalar(rawParams.pdv_done)==="1";
   const scopeOnly=eventScopeOnly||fiscalDone;
   const countExhaustedSales=fiscalDone&&!eventScopeOnly&&pdvReview==="all";
-  const legacyPdv:PdvMonitoringSnapshot=(!restricted||eligibleCameras.length)?await loadPdvMonitoringSales({
-    organizationId:organization.id,
-    selectedCameraIds:restricted?eligibleCameras.map(c=>c.id):undefined,
+  const readLegacy=(cursor:typeof pdvCursor,filtered=false)=>loadPdvMonitoringSales({
+    organizationId:organization.id,selectedCameraIds:restricted?eligibleCameras.map(c=>c.id):undefined,
     fiscalFilter:pdvFiscal,terminalFilter:pdvTerminal,fromIso,toIso,
-    timelinePage:true,timelinePrefixLimit:rankLimit,scopeOnly:scopeOnly&&!countExhaustedSales,countOnly:countExhaustedSales,cursor:pdvCursor,
-    ...(requestedPdvServerReview?{visualReview:"difference" as const,countReviewTotal:!pdvCursor&&(page===1||directJump)}:{
-      countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}),
-  }):{connected:false,sales:[]};
+    timelinePage:true,timelinePrefixLimit:filtered?40:rankLimit,scopeOnly:scopeOnly&&!countExhaustedSales,countOnly:countExhaustedSales,cursor,
+    ...(!filtered?{countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}:{}),
+  });
+  const readEvidence=(sales:readonly import("@/src/pdv-legal/monitoring-sales").PdvMonitoringSale[])=>
+    loadPdvSaleVisualEvidence({organizationId:organization.id,sales,summaryOnly:true});
+  let reviewPage:PresentationPage|null=null;
+  const legacyPdv:PdvMonitoringSnapshot=(!restricted||eligibleCameras.length)?
+    requestedPdvServerReview&&!scopeOnly
+      ?(reviewPage=await scanPresentationPage({cursor:pdvCursor,filter:pdvReview as PresentationFilter,limit,read:cursor=>readLegacy(cursor,true),evidence:readEvidence}))
+      :await readLegacy(pdvCursor)
+    :{connected:false,sales:[]};
   const localBindings=await loadLocalPdvBindings({organizationId:organization.id,cameraIds:eligibleCameras.map(c=>c.id)});
   const localPdvCameraIds=[...new Set(localBindings.map(b=>b.cameraId))];
   const localTerminals=[...new Set(localBindings.map(b=>b.terminalId))].sort((a,b)=>a.localeCompare(b,"pt-BR",{numeric:true}));
@@ -226,25 +231,23 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvServerReview=requestedPdvServerReview&&(legacyPdv.connected||localConnected);
   // Both receipt sources implement the same monitoring snapshot. Load only
   // the bounded fiscal prefix/cursor needed by the existing merged timeline.
-  const localReceiptPage=localConnected&&(!scopeOnly||countExhaustedSales)
-    ?await loadModuleSalesPage({organizationId:organization.id,cameraIds:localPdvCameraIds,from:fromIso,to:toIso,
-        terminal:pdvTerminal,fiscal:pdvFiscal,limit:scopeOnly?1:rankLimit,cursor:scopeOnly?null:pdvCursor,
-        ...(pdvServerReview?{review:"difference" as const}:{})})
-    :null;
-  const localSharedSales=scopeOnly?[]:(localReceiptPage?.sales??[]).flatMap(s=>{
-    const sale=localMonitoringSale(s,eligibleCameras.find(c=>c.id===s.cameraId)?.name??"Câmera",localBindings.filter(b=>b.cameraId===s.cameraId).length);
-    return sale?[sale]:[];
-  });
-  const localPageUnavailable=localConnected&&(!scopeOnly||countExhaustedSales)&&(!localReceiptPage||
-    (!scopeOnly&&localSharedSales.length!==localReceiptPage.sales.length));
-  const pdv:PdvMonitoringSnapshot=localConnected?{
-    connected:true,cameraIds:localPdvCameraIds,terminals:localTerminals.map(id=>({id,label:"Caixa "+id})),
-    sales:localPageUnavailable?[]:localSharedSales,
-    totalSalesCount:localPageUnavailable?null:localReceiptPage?.total??(scopeOnly?0:null),
-    nextCursor:scopeOnly||localPageUnavailable?null:localReceiptPage?.nextCursor??null,
-    ...(pdvServerReview?{reviewTotal:localPageUnavailable?null:localReceiptPage?.total??null,
-      reviewScope:localPageUnavailable?"recent_only" as const:"server_range" as const}:{}),
-  }:legacyPdv;
+  const readLocal=async(cursor:typeof pdvCursor,filtered=false):Promise<PdvMonitoringSnapshot>=>{
+    const localReceiptPage=await loadModuleSalesPage({organizationId:organization.id,cameraIds:localPdvCameraIds,from:fromIso,to:toIso,
+      terminal:pdvTerminal,fiscal:pdvFiscal,limit:scopeOnly?1:filtered?40:rankLimit,cursor:scopeOnly?null:cursor});
+    const sales=scopeOnly?[]:(localReceiptPage?.sales??[]).flatMap(s=>{
+      const sale=localMonitoringSale(s,eligibleCameras.find(c=>c.id===s.cameraId)?.name??"Câmera",localBindings.filter(b=>b.cameraId===s.cameraId).length);
+      return sale?[sale]:[];
+    });
+    const failed=!localReceiptPage||(!scopeOnly&&sales.length!==localReceiptPage.sales.length);
+    return {connected:true,cameraIds:localPdvCameraIds,terminals:localTerminals.map(id=>({id,label:"Caixa "+id})),
+      sales:failed?[]:sales,totalSalesCount:failed?null:localReceiptPage?.total??(scopeOnly?0:null),
+      nextCursor:scopeOnly||failed?null:localReceiptPage?.nextCursor??null,reviewScope:failed?"recent_only":"server_range"};
+  };
+  const pdv:PdvMonitoringSnapshot=localConnected?(!scopeOnly||countExhaustedSales?
+      pdvServerReview&&!scopeOnly?(reviewPage=await scanPresentationPage({cursor:pdvCursor,filter:pdvReview as PresentationFilter,limit,read:cursor=>readLocal(cursor,true),evidence:readEvidence})):await readLocal(pdvCursor)
+      :{connected:true,cameraIds:localPdvCameraIds,terminals:localTerminals.map(id=>({id,label:"Caixa "+id})),sales:[],totalSalesCount:0,nextCursor:null})
+    :legacyPdv;
+  const localPageUnavailable=localConnected&&!pdvServerReview&&pdv.reviewScope==="recent_only";
   // Organization-level visual layout must not jump when a filter selects
   // a conventional/unconnected camera. Preserve the selected stream contract.
   const integratedLayout=pdv.connected||restricted&&(
@@ -288,30 +291,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const visibleCameraRows=rankJump&&selectedRows.length?await normalizeCompletedThumbnails(await createClient(),selectedRows):selectedRows;
   const selectedSales=merged.flatMap(item=>item.kind==="sale"&&item.sale?[item.sale]:[]);
   const checkoutActivityPromise=pdv.connected?loadCheckoutActivityLabels(organization.id,visibleCameraRows.filter(r=>r.rowKind==="event"&&r.confidence>=0.7&&!r.requiresReview&&r.operationalSessionId&&["completed","closed_by_inactivity"].includes(r.sessionStatus??""))):Promise.resolve(new Set<string>());
-  const pdvVisual:Map<string,PdvSaleVisualInfo>=selectedSales.length
-    ?await loadPdvSaleVisualEvidence({organizationId:organization.id,sales:selectedSales,summaryOnly:true})
-    :new Map();
-  if(pdvServerReview){
-    // Display the same persisted estimate that qualified each candidate,
-    // even if temporary media/analysis lookups are unavailable.
-    for(const sale of selectedSales){
-      if(!sale.visualEstimate)continue;
-      const comparison=comparePdvSaleItems({registeredUnits:sale.registeredUnits,comparableUnits:fiscalUnitsComparable(sale.fiscalDetails),
-        cancelledUnits:sale.cancelledUnits,possibleItems:sale.visualEstimate.possibleItems,
-        limited:sale.visualEstimate.limited,videoReady:true,isReversed:sale.isReversed,
-        hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
-      const current=pdvVisual.get(sale.key);
-      pdvVisual.set(sale.key,current?{...current,comparison,videoStatus:current.videoStatus??"ready"}:{
-        image:null,images:[],videos:[],description:comparison.summary,movements:[],
-        shared:false,status:"analyzed",videoStatus:"ready",comparison,
-      });
-    }
-  }
-
-  // The fiscal list is capped for responsiveness; never use its length as a total.
-  const pdvVisibleSales=pdvServerReview
-    ?pdvServerReviewSales(selectedSales)
-    :filterRecentPdvSales(selectedSales,pdvVisual,pdvReview);
+  const pdvVisual:Map<string,PdvSaleVisualInfo>=reviewPage?.reviewVisuals??(selectedSales.length
+    ?await readEvidence(selectedSales):new Map());
+  // Every filtered sale was matched by the same presentation used by the card.
+  const pdvVisibleSales=selectedSales;
   const pdvTotal=pdvReview==="all"?pdv.totalSalesCount:null;
   const pdvDayTotal=pdv.selectedDaySalesCount;
   const pdvCountKnown=typeof pdvTotal==="number";
@@ -323,7 +306,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           " · "+pdvDayTotal+" em "+compactDate(toDate):""))
     :pdvServerReview
       ?(pdvReviewTotal??pdvVisibleSales.length)+" venda"+((pdvReviewTotal??pdvVisibleSales.length)===1?"":"s")+
-        " com possível inconsistência"+(pdvReviewTotal!==null||(!pdvCursor&&!pdv.nextCursor&&pdv.reviewScope==="server_range")?" no período":" nesta página")
+        (pdvReview==="difference"?" com possível inconsistência":pdvReview==="review"?" para revisão":pdvReview==="apparently_ok"?" compatíveis":" sem vídeo")+(pdvReviewTotal!==null?" no período":" nesta página")
     :pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+" recente"+
       (pdvVisibleSales.length===1?"":"s")+(pdvReview!=="all"?" com esse filtro":" do PDV");
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
@@ -603,7 +586,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
               {pdv.connected&&pdvServerReview
                 ?(pdv.reviewScope==="recent_only"
                   ?" Não foi possível consultar todo o período agora; a lista pode estar incompleta. Tente novamente em instantes."
-                  :" A busca considera todo o período e os caixas selecionados. São exibidas vendas com quantidade estimada pela IA diferente das unidades efetivamente vendidas, inclusive quando há itens cancelados. A câmera pode não ter visto todos os produtos. É uma estimativa visual para revisão do vídeo, não uma comprovação de perda.")
+                  :" A busca usa o mesmo resultado exibido no cartão, antes da paginação, respeitando o período e os caixas selecionados. Quando houver mais registros, avance para a próxima página. Uma divergência é indicativa, não comprovação de perda.")
                 :""}
               {pdvReviewTotal!==null&&pdvReviewTotal>pdvVisibleSales.length?" Exibindo "+pdvVisibleSales.length+" nesta página; consulte as vendas mais antigas para ver as demais.":""}
               {pdv.connected&&pdvReview!=="all"&&!pdvServerReview
