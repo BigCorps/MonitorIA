@@ -61,11 +61,56 @@ def page(cursor, store, start, end, after_day, after_id, *, cancellations=False)
     return rows(cursor, REVERSED if cancellations else ORDERS,
                 (store, start, end, after_day, after_day, after_id), maximum=100)
 
+def _decode_item_description(value):
+    if isinstance(value, bytes):
+        try:
+            return value.decode("utf-8")
+        except UnicodeDecodeError:
+            return value.decode("cp1252")
+    return value
+
+
+def _item_rows(cursor, order_id):
+    try:
+        return rows(cursor, ITEMS, (order_id,))
+    except UnicodeDecodeError:
+        query = ITEMS.replace("DESCRICAO, UNIDADE",
+            "CAST(DESCRICAO AS VARCHAR(4096) CHARACTER SET OCTETS) AS DESCRICAO, UNIDADE")
+        result = rows(cursor, query, (order_id,))
+        for item in result:
+            item["DESCRICAO"] = _decode_item_description(item["DESCRICAO"])
+        return result
+
+
+def _payment_rows(cursor, order_id):
+    try:
+        return rows(cursor, PAYMENTS, (order_id,))
+    except UnicodeDecodeError:
+        query = PAYMENTS.replace("C.DESCRICAO AS PAYMENT_DESCRIPTION",
+            "CAST(C.DESCRICAO AS VARCHAR(4096) CHARACTER SET OCTETS) AS PAYMENT_DESCRIPTION")
+        result = rows(cursor, query, (order_id,))
+        for payment in result:
+            payment["PAYMENT_DESCRIPTION"] = _decode_item_description(
+                payment["PAYMENT_DESCRIPTION"])
+        return result
+
+
+def order_by_id(cursor, store, order_id):
+    if type(store) is not int or store <= 0:
+        raise ValueError("invalid_store")
+    if type(order_id) is not int or order_id <= 0:
+        raise ValueError("invalid_order")
+    query = ORDERS.split("FROM PEDIDOS p", 1)[0]
+    query += "FROM PEDIDOS p WHERE p.LOJA = ? AND p.CODIGO = ?"
+    result = rows(cursor, query, (store, order_id), maximum=1)
+    return result[0] if result else None
+
+
 def details(cursor, store, order_id):
     # IDs originate from a store-scoped order page, never from remote SQL.
     if type(store) is not int or store <= 0 or type(order_id) is not int or order_id <= 0:
         raise ValueError("invalid source key")
-    return (rows(cursor, ITEMS, (order_id,)), rows(cursor, PAYMENTS, (order_id,)),
+    return (_item_rows(cursor, order_id), _payment_rows(cursor, order_id),
             rows(cursor, MOVEMENTS, (store, order_id)))
 
 def terminal_inventory(cursor):
