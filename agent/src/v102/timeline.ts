@@ -25,7 +25,10 @@ const KEEP_BUFFER_MS = 15 * 60_000;
  * Only the dedicated integration Agent keeps the longer source ring; disk
  * pressure still applies GlobalVideoDiskBudget's existing hard limits. */
 function timelineRetentionMs(){
-  return process.env.MONITORIA_PDV_SALE_CLIPS_ENABLED==="true"?35*60_000:KEEP_BUFFER_MS;
+  // Ordinary Inference also needs closed source segments throughout its retry window.
+  return process.env.MONITORIA_PDV_SALE_CLIPS_ENABLED==="true" ||
+    (process.platform==="linux" && process.env.MONITORIA_ORDINARY_PROFILE_SYNC==="1")
+    ?35*60_000:KEEP_BUFFER_MS;
 }
 const MIN_SEGMENT_BYTES = 188 * 4;
 
