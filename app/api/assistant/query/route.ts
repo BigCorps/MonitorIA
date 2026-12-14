@@ -26,6 +26,7 @@ import { consumeRateLimit, rateLimitHeaders } from "@/src/lib/rate-limit";
 import { estimateVisionCostBreakdown } from "@/src/vision/cost";
 import {answerPdvIntegrationQuery,classifyPdvQuestion,type PdvQuestionKind} from "@/src/assistant/pdv-integration-query";
 import {loadPdvSaleVisualEvidence,pdvSaleFrameHref} from "@/src/pdv-legal/sale-visual-evidence";
+import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
 import {pdvSaleDetailHref} from "@/src/pdv-legal/sale-adjacent-navigation";
 import {fiscalSaleEventDisplay} from "@/src/pdv-legal/fiscal-event-display";
 
@@ -341,7 +342,7 @@ export async function POST(request: Request) {
     if (historyError) return NextResponse.json({ ok: false, error: "assistant_context_unavailable", message: assistantErrorMessage("assistant_context_unavailable") }, { status: 503 });
     const lastFiscal=(rows??[]).find((row:any)=>row.role==="assistant");
     const previous=objectValue(objectValue(lastFiscal?.query_plan).pdvIntegration).kind;
-    previousPdvKind=previous==="cancelled"||previous==="differences"||previous==="sales"||
+    previousPdvKind=previous==="cancelled"||previous==="differences"||previous==="reviews"||previous==="sales"||
       previous==="units"||previous==="revenue"||previous==="products"||previous==="operations"||previous==="comparison"||previous==="quality"?previous:null;
     history = (rows ?? []).reverse().map((row: any) => ({
       role: row.role === "assistant" ? "assistant" : "user",
@@ -444,10 +445,11 @@ export async function POST(request: Request) {
       const pdvSales=fiscalSales.map(sale=>{
         const visual=visualBySale.get(sale.key);
         const display=fiscalSaleEventDisplay(sale);
-        const title=fiscal.kind==="differences"?"Possível diferença para revisão":
+        const presentation=saleCustomerPresentation(sale,visual);
+        const title=fiscal.kind==="differences"||fiscal.kind==="reviews"?presentation.title:
           fiscal.kind==="cancelled"&&sale.hasItemCancellation?"Venda com item cancelado":display.headline;
-        const description=fiscal.kind==="differences"
-          ?`Caixa: ${sale.registeredUnits} unidade(s); estimativa visual: ${sale.visualEstimate?.possibleItems??"indisponível"} (não comprovada).`
+        const description=fiscal.kind==="differences"||fiscal.kind==="reviews"
+          ?presentation.summary
           :visual?.supplementary?.summary??display.summary;
         return {
           key:sale.key,href:pdvSaleDetailHref(sale),receivedAt:sale.receivedAt,
