@@ -110,7 +110,17 @@ class Worker:
                 cursor=next_cursor
         reader=provider.reader_factory(lambda:readonly_transaction(cfg,self.vault,self.scope),self.branch,start,end,allowed,activated_at=self.pilot_start)
         read=sync_once(self.store,reader,allowed,authorized=authorized())
-        return {"state":"cycle_complete","sent":sent,"read":read}
+        retry = False
+        retry_error = None
+
+        if read and authorized() and self.store.pending() is None:
+            try:
+                retry = reader.retry_encoding(self.store, allowed, authorized)
+            except Exception as exc:
+                retry_error = type(exc).__name__
+
+        return {"state":"cycle_complete","sent":sent,"read":read,
+                "encodingRetry":retry,"retryError":retry_error}
 
     def run(self,stop:Event,report):
         try:
