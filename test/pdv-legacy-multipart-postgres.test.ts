@@ -23,6 +23,7 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.exec(readFileSync("supabase/migrations/20261214211134_pdv_legacy_multipart_consolidated_review.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214211438_pdv_legacy_multipart_restrict_canary_source.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214234054_pdv_visual_review_recover_abandoned_permits.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261214234222_pdv_multipart_idempotent_result.sql","utf8"));
  const config={version:1,enabled:true,moduleId:module,cameraId:camera,effectiveFrom:from};
  const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartCanarySales:["101","102"]};
  await db.query("insert into agent_pdv_modules values($1,$2,$3,'1','syndata',true,false,now(),null)",[module,org,agent]);
@@ -45,7 +46,12 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  const job=await claim();assert.ok(job);assert.equal(job.clips.length,job.saleId==="101"?2:3);
  assert.equal(await claim(),null);
  const outcome={stage:1,reports:[{count:5}],final:{state:"compatible",found:5}};
- await db.query("insert into audit_logs(organization_id,action,entity_type,entity_id,metadata) values($1,'pdv_legacy_multipart_result_v1','pdv_sale',$2,$3)",[org,job.key,JSON.stringify({permit:job.permit,revision:job.revision,clips:job.clips,outcome})]);
+ const resultMetadata={permit:job.permit,revision:job.revision,clips:job.clips,outcome};
+ const finish=async(data:unknown)=>(await db.query<{ok:boolean}>("select public.finish_legacy_pdv_multipart_v1($1,$2,$3) ok",[org,job.permit,JSON.stringify(data)])).rows[0]!.ok;
+ assert.equal(await finish({...resultMetadata,revision:999}),false);
+ assert.equal(await finish(resultMetadata),true);
+ assert.equal(await finish(resultMetadata),true);
+ assert.equal((await db.query<{n:number}>("select count(*)::int n from audit_logs where action='pdv_legacy_multipart_result_v1' and metadata->>'permit'=$1",[job.permit])).rows[0]!.n,1);
  assert.equal((await resolve(job.saleId)).matched,true);
  const other=await claim();assert.ok(other);assert.notEqual(other.saleId,job.saleId);
  await db.query("update audit_logs set created_at=now()-interval '7 minutes' where id=$1",[other.permit]);
