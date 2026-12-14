@@ -118,6 +118,7 @@ test("PostgreSQL fences live jobs, leaves shadow with legacy, and handles retry,
   assert.ok(originalClaim);
   await db.exec(originalClaim[0]);
   await db.exec(await readFile(new URL("../supabase/migrations/20261213185000_ordinary_local_event_bridge.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261214164219_ordinary_event_retry_fair_queue.sql", import.meta.url), "utf8"));
   await db.query("INSERT INTO agents VALUES ($1,$2,$3,'linux','online')", [agent, org, site]);
   await db.query("INSERT INTO cameras VALUES ($1,$2,$3,'online')", [camera, org, site]);
   await db.query("INSERT INTO agent_cameras VALUES ($1,$2,true)", [agent, camera]);
@@ -172,6 +173,20 @@ test("PostgreSQL fences live jobs, leaves shadow with legacy, and handles retry,
   assert.equal(await value("SELECT expire_ordinary_events() AS value", []), 1);
   assert.equal(await value("SELECT status AS value FROM event_ingestions WHERE id=$1", [uid(22)]), "failed_terminal");
   assert.equal((await legacy(22)).rows.length, 0);
+
+  // A deferred receipt must not monopolize the queue once a newer receipt
+  // became eligible before the deferred retry time.
+  await seed(25, "shadow", "completed");
+  await seed(26, "shadow", "completed");
+  await db.query("UPDATE event_ingestions SET evidence_ready_at=now()-interval '2 minutes', ordinary_not_before=now()-interval '1 second' WHERE id=$1", [uid(25)]);
+  await db.query("UPDATE event_ingestions SET evidence_ready_at=now()-interval '20 seconds' WHERE id=$1", [uid(26)]);
+  const fair = await claim();
+  assert.equal(fair.ingestionId, uid(26));
+  assert.equal((await claim()).lease, fair.lease);
+  assert.equal((await save(26, fair.lease, body)).accepted, true);
+  const retried = await claim();
+  assert.equal(retried.ingestionId, uid(25));
+  assert.equal((await save(25, retried.lease, body)).accepted, true);
 
   await seed(23, null, "receiving");
   await seed(24, null, "receiving");
