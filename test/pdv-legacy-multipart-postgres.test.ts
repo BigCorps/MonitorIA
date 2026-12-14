@@ -32,7 +32,7 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.query("insert into agent_pdv_receipts values($1,'1',$2,1,$3,now())",[module,sale,receipt]);
  for(let i=0;i<n;i++){
  const id="20000000-0000-4000-8000-"+(Number(sale)*100+i).toString().padStart(12,"0");
- await db.query("insert into pdv_sale_clips values($1,$2,$3,$4,$5,$6,$6,'1','1',$7,$8,$9,'ready',now()+interval '1 day',$10,100000,60,now()+$8*interval '1 minute',now()+($8+1)*interval '1 minute','analyzed',true,$11,null,false)",[id,org,module,agent,camera,zone,sale,i,n,id.replaceAll("-","").padEnd(64,"a"),n===1?5:null]);
+ await db.query("insert into pdv_sale_clips values($1,$2,$3,$4,$5,$6,$6,'1','1',$7,$8,$9,'ready',now()+interval '1 day',$10,100000,60,now()+$8::int*interval '1 minute',now()+($8::int+1)*interval '1 minute','analyzed',true,$11,null,false)",[id,org,module,agent,camera,zone,sale,i,n,id.replaceAll("-","").padEnd(64,"a"),n===1?5:null]);
  }}
  const resolve=async(sale:string)=>(await db.query<{d:any}>("select public.pdv_local_visual_resolution_v1($1,$2,'1',$3) d",[org,module,sale])).rows[0]!.d;
  const claim=async()=>(await db.query<{d:any}>("select public.claim_legacy_pdv_multipart_v1($1,$2,$3,$4) d",[org,module,camera,from])).rows[0]!.d;
