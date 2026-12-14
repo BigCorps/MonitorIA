@@ -15,7 +15,7 @@ import {normalizedAttention} from "./attended-context";
 import {readObject} from "./uploaded-clip-recovery";
 import {inspectPdvUploadedVideo} from "./uploaded-video-integrity";
 import {extractRecoveredVideoFrames} from "./recovered-video-frames";
-import {recoveredSequence,type ReadyRecoveryRow} from "./recovered-sale-evidence";
+import {recoveredSequence} from "./recovered-sale-evidence";
 import {loadAdaptiveVideoBounds} from "./adaptive-video-profile";
 import {selectContinuousCounterReviewIndices} from "./counter-review-selection";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
@@ -72,7 +72,7 @@ async function source(db:SupabaseClient,row:LegacyPart){
   const localReceipt={provider:"syndata" as const,moduleId:row.local_module_id!,saleId:row.sale_id};
   const bounds=await loadAdaptiveVideoBounds(db,{organizationId:row.organization_id!,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,terminalId:row.terminal_id,startedAt:row.requested_start_at,endedAt:row.requested_end_at,localReceipt});
   const frames=(await extractRecoveredVideoFrames(video,verified.actualDurationSeconds,duration,32,bounds??undefined,[],false,true)).filter(f=>f.offsetMs>0&&f.offsetMs<duration);
-  seq=recoveredSequence(row as ReadyRecoveryRow,frames);
+  seq=recoveredSequence({...row,organization_id:row.organization_id!},frames);
   raw=frames.map((f,i)=>({...f,evidenceId:seq.frames[i]!.evidenceId,sha256:hash(f.bytes),score:0}));
  }
  if(seq.organizationId!==row.organization_id||seq.cameraId!==row.camera_id||seq.sessionId!==row.id||seq.zoneId!==row.zone_id||seq.localReceipt?.moduleId!==row.local_module_id||seq.localReceipt?.saleId!==row.sale_id||seq.branchId!==row.branch_code||seq.terminalId!==row.terminal_id||Date.parse(seq.startedAt)!==Date.parse(row.requested_start_at)||Date.parse(seq.endedAt)!==Date.parse(row.requested_end_at)||!await authorizeTemporalIngestion(db,seq)||!await loadContinuousCountingProfile(db,seq))throw Error("joint_scope");
