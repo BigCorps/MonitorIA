@@ -12,7 +12,7 @@ export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registered
  // A V2/V3 qualification report is diagnostic, not an official final comparison.
  // Do not surface its intermediate counts or promote a preliminary result.
  if(visual?.localPreview){
-  if(visual.localPreview.status==="pending"&&now-Date.parse(sale.receivedAt)<86400000)return pending;
+  if(visual.localPreview.status==="pending")return pending;
   const final=visual.localPreview.final;
   if(final&&visual.videoStatus==="ready"&&final.fiscal.registeredUnits===sale.registeredUnits&&final.fiscal.cancelledUnits===sale.cancelledUnits&&final.fiscal.hasPaymentRecord===sale.hasPaymentRecord&&final.fiscal.isReversed===(sale.isReversed===true)){
    const title=final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":final.found!==null?"Revisar estimativa":"Não verificado";
