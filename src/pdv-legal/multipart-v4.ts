@@ -38,9 +38,12 @@ async function loadManifest(db:SupabaseClient,s:Scope,anchorId:string){
 export async function runMultipartV4(db:SupabaseClient,s:Scope,input:Input){
  if(!s.enabled||!multipartEnabled(s.org))return input.action==="multipart-next"?ok({enabled:false,job:null}):fail("multipart_disabled",403);
  const now=new Date().toISOString();
- const busy=await scoped(db,s).in("status",["claimed","review_pending","reviewing"]).gt("lease_until",now).limit(1);
- if(busy.error)return fail("unavailable",503);
  if(input.action==="multipart-next"){
+  const expired=await db.from("pdv_v4_multipart_results").update({status:"failed",updated_at:now})
+   .eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera).in("status",["claimed","review_pending","reviewing"]).lte("lease_until",now);
+  if(expired.error)return fail("unavailable",503);
+  const busy=await scoped(db,s).in("status",["claimed","review_pending","reviewing"]).gt("lease_until",now).limit(1);
+  if(busy.error)return fail("unavailable",503);
   if(busy.data?.length)return ok({enabled:true,job:null});
   const candidates=await db.rpc("pdv_v4_multipart_candidates",{p_org:s.org,p_agent:s.agent,p_camera:s.camera,p_limit:24});
   if(candidates.error)return fail("unavailable",503);

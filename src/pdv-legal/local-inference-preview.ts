@@ -28,7 +28,7 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
  try {
  const eligible=clips.filter(c=>c.status==="ready"&&!c.visual_submitted&&/^[a-f0-9]{64}$/.test(c.content_sha256??""));
  if(!eligible.length)return result;
- const workers=await db.from("pdv_local_inference_workers").select("agent_id,camera_id,luna_enabled,v4_enabled,v4_started_at")
+ const workers=await db.from("pdv_local_inference_workers").select("agent_id,camera_id,luna_enabled,luna_review_percent,v4_enabled,v4_started_at")
   .eq("organization_id",org).eq("enabled",true).eq("dashboard_preview_enabled",true).in("camera_id",[...new Set(eligible.map(c=>c.camera_id))]);
  if(workers.error||!workers.data?.length)return result;
  const allowed=eligible.filter(c=>workers.data.some(w=>w.agent_id===c.agent_id&&w.camera_id===c.camera_id));
@@ -123,8 +123,14 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
    const manifest=multipart.get(anchor.id);if(!manifest)continue;
    const worker=workers.data.find(w=>w.agent_id===anchor.agent_id&&w.camera_id===anchor.camera_id);
    const row=rows.data.find(r=>r.anchor_id===anchor.id&&r.agent_id===anchor.agent_id&&r.camera_id===anchor.camera_id&&r.zone_id===anchor.zone_id&&r.manifest_sha256===manifest.manifestSha256&&r.zone_sha256===hashes.get(anchor.zone_id));
-   if(!row)continue;
-   const waiting=multipartEnabled(org)&&worker?.v4_enabled===true&&["claimed","review_pending","reviewing"].includes(row.status)&&Date.parse(row.lease_until)>Date.now();
+   const enabled=multipartEnabled(org)&&worker?.v4_enabled===true&&worker.luna_enabled===true&&worker.luna_review_percent===100;
+   if(!row){
+    const stale=rows.data.some(r=>r.anchor_id===anchor.id);
+    if(enabled||stale)result.set(anchor.id,{multipart:true,status:enabled&&!stale?"pending":"inconclusive",first:null,second:null,
+     description:enabled&&!stale?"Todos os vídeos estão disponíveis. Aguardando a análise conjunta da venda.":"A evidência da venda mudou; confira os vídeos.",needsReview:stale});
+    continue;
+   }
+   const waiting=enabled&&["claimed","review_pending","reviewing"].includes(row.status)&&Date.parse(row.lease_until)>Date.now();
    const final=v4FinalSchema.safeParse(row.final);
    if(row.status==="completed"&&final.success){
     const fiscal=await readV4Receipt(db,{organizationId:org,branchCode:anchor.branch_code,terminalId:anchor.terminal_id,saleId:anchor.sale_id});
