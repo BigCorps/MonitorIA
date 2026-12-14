@@ -2,7 +2,7 @@
 
 ## Incidente e homologação local
 
-Na Bom Preço, a coleta parou em 13/12/2026 após a venda 16670 (último recebimento às 12:07). O controle remoto continuava ativo e a fila local não tinha pendências. A investigação mostrou um UnicodeDecodeError no driver moderno Firebird, ao ler PEDITEM.DESCRICAO (charset NONE) da venda 16672, com conexão UTF8. O cursor estava preservado em 16622.
+Na Bom Preço, a coleta parou em 13/12/2026 (último recebimento às 12:07). O controle remoto continuava ativo e a fila local não tinha pendências. A investigação mostrou um UnicodeDecodeError no driver moderno Firebird, ao ler PEDITEM.DESCRICAO (charset NONE) da venda 16672, com conexão UTF8. O cursor estava preservado em 16622.
 
 A correção local por consulta alternativa OCTETS, decodificando UTF-8 e depois Windows-1252, retomou a coleta: 19 vendas de domingo e 12 de segunda-feira chegaram ao backend, e a descrição "KIT PANO MICROFIBRA 3 ÚN" foi preservada. A atualização local dos quatro arquivos foi instalada às 10:52, com testes sintéticos de codificação, isolamento e reprocessamento aprovados; o primeiro ciclo real registrou read=True, pending=0 e encoding_reviews=0. Essa evidência não comprova nova falha real de codificação nem o envio de uma nova venda após 3.02.
 
