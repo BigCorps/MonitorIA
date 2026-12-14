@@ -25,6 +25,7 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.exec(readFileSync("supabase/migrations/20261214234054_pdv_visual_review_recover_abandoned_permits.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214234222_pdv_multipart_idempotent_result.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214234424_pdv_multipart_bounded_deferral.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261214234805_pdv_multipart_live_only_admission.sql","utf8"));
  const config={version:1,enabled:true,moduleId:module,cameraId:camera,effectiveFrom:from};
  const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartLiveFrom:from,pdvLegacyMultipartCanarySales:["101","102"]};
  await db.query("insert into agent_pdv_modules values($1,$2,$3,'1','syndata',true,false,now(),null)",[module,org,agent]);
@@ -82,5 +83,17 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.query("update pdv_sale_clips set status='pending' where sale_id=$1 and part_index=1",[other.saleId]);
  assert.equal((await db.query<{d:any}>("select public.pdv_legacy_multipart_source_v1($1,$2,'1',$3) d",[org,module,other.saleId])).rows[0]!.d,null);
  assert.equal((await db.query<{allowed:boolean}>("select has_function_privilege('anon','public.claim_legacy_pdv_multipart_v1(uuid,uuid,uuid,text)','execute') allowed")).rows[0]!.allowed,false);
+ // Only an explicitly preserved historical result and receipts after the cutover are admitted.
+ const liveOnly:Record<string,unknown>={...metadata,pdvLegacyMultipartHistoricalSales:[job.saleId],pdvLegacyMultipartLiveFrom:"2099-01-01T00:00:00Z"};
+ delete liveOnly.pdvLegacyMultipartCanarySales;
+ await db.query("update billing_accounts set metadata=$2 where organization_id=$1",[org,JSON.stringify(liveOnly)]);
+ const source=async(sale:string)=>(await db.query<{d:any}>("select public.pdv_legacy_multipart_source_v1($1,$2,'1',$3) d",[org,module,sale])).rows[0]!.d;
+ assert.ok(await source(job.saleId));
+ assert.equal(await source("104"),null);
+ assert.equal((await resolve(job.saleId)).matched,true);
+ liveOnly.pdvLegacyMultipartLiveFrom=from;
+ await db.query("update billing_accounts set metadata=$2 where organization_id=$1",[org,JSON.stringify(liveOnly)]);
+ assert.ok(await source("104"));
+ assert.equal(await live((await source("104")).clips[0].id),true);
  }finally{await db.close();}
 });
