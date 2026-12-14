@@ -111,8 +111,11 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
    const a=await db.from("billing_accounts").select("metadata").eq("organization_id",org).maybeSingle();
    const gate=legacyContextConfigSchema.safeParse(a.data?.metadata?.pdvLegacyMultipartReview);
    if(a.error||!gate.success||JSON.stringify(gate.data)!==JSON.stringify(config))return false;
-   const canary=a.data?.metadata?.pdvLegacyMultipartCanarySales;
-   if(canary!==undefined&&(!Array.isArray(canary)||!canary.includes(job.saleId)))return false;
+   // Re-read the same database admission used by the claim (live cutover,
+   // selected historical results, exact receipt revision and source manifest).
+   const scope=await db.rpc("pdv_legacy_multipart_source_v1",{p_org:org,p_module:config.moduleId,p_terminal:job.terminalId,p_sale:job.saleId}).abortSignal(AbortSignal.timeout(10000));
+   const current=jobSchema.omit({permit:true}).safeParse(scope.data);
+   if(scope.error||!current.success||current.data.key!==job.key||current.data.revision!==job.revision||current.data.branchCode!==job.branchCode||JSON.stringify(current.data.clips)!==JSON.stringify(job.clips))return false;
    if((await readReceipt(db,config,job))?.fiscal.revision!==receipt.fiscal.revision)return false;
    const fresh=await readRows(db,org,config,job);
    if(fresh.manifest.manifestSha256!==manifest.manifestSha256)return false;
