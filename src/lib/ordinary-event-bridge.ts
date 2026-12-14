@@ -17,9 +17,10 @@ const stationSchema = z.object({
 function stations() {
   if (process.env.MONITORIA_ORDINARY_EVENTS_ENABLED !== "1") return [];
   try {
-    const parsed = z.array(stationSchema).max(16).parse(
-      JSON.parse(process.env.MONITORIA_ORDINARY_EVENT_STATIONS ?? "[]"),
-    );
+    const configured = process.env.MONITORIA_ORDINARY_EVENT_STATIONS ?? "[]";
+    // Bound the private configuration bytes, not the number of registered cameras.
+    if (Buffer.byteLength(configured, "utf8") > 1024 * 1024) return [];
+    const parsed = z.array(stationSchema).parse(JSON.parse(configured));
     if (new Set(parsed.map(s => s.cameraId)).size !== parsed.length ||
         new Set(parsed.map(s => s.digest)).size !== parsed.length) return [];
     return parsed;
