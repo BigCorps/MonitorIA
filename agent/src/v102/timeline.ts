@@ -206,7 +206,7 @@ export class CameraTimeline {
     const release=await Promise.race([acquisition,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error("pdv_capture_deadline"));},30000);})]).finally(()=>clearTimeout(timer));
     try{const startMs=Date.parse(request.clipStartsAt),endMs=Date.parse(request.clipEndsAt);
       const all=await this.waitForSegments(endMs-500),selected=all.filter(segment=>segment.modifiedAt>=startMs-5000&&segment.startedAt<=endMs+5000);
-      return await this.buildClipFromSegments(request,selected,deadline);
+      return await this.buildClipFromSegments(request,selected,deadline,budget===120000);
     }catch{
       await rm(path.join(os.tmpdir(),"MonitorIA","clips",request.requestId),{recursive:true,force:true}).catch(()=>undefined);
       throw new Error("pdv_capture_failed");
@@ -500,6 +500,7 @@ const fps = den ? num / den : null;
     request: TimelineClipRequest,
     selected: Segment[],
     deadline?:number,
+    accurateReceipt=false,
   ): Promise<TimelineBuiltClip> {
     const started = Date.now();
     const cpuStarted = process.cpuUsage();
@@ -531,7 +532,7 @@ const fps = den ? num / den : null;
       const sourceKbpsFromBytes = (totalSourceBytes * 8) / selectedSpanSeconds / 1000;
       const probe = await this.probe(selected[0]!);
       if (probe.bitrateKbps === null) probe.bitrateKbps = sourceKbpsFromBytes;
-      const passthrough = shouldPassthroughVideo(probe);
+      const passthrough = shouldPassthroughVideo(probe) && !(accurateReceipt && request.durationSeconds <= 25);
 
       // `selected` inclui uma pequena margem para tolerar timestamps de TS.
       // Sem este seek, o `-t` começava no primeiro segmento marginal e podia
@@ -565,7 +566,21 @@ const fps = den ? num / den : null;
         ], timeout(5 * 60_000));
       }
 
-      if (result.code !== 0 && passthrough) {
+      // A successful stream-copy can still start at the next GOP/keyframe.
+      // For receipt-led work only, probe the actual duration and recode the
+      // same immutable interval if coverage was shortened. Never stretch,
+      // pad or lower the fiscal completion threshold.
+      let copyIncomplete = false;
+      if (accurateReceipt && passthrough && result.code === 0) {
+        try {
+          const ffprobe = await resolveFfprobe();
+          const checked = await run(ffprobe, ["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",output], timeout(15_000));
+          const duration = Number(checked.stdout.trim());
+          const tolerance = Math.max(2,Math.min(5,request.durationSeconds*.06));
+          copyIncomplete = checked.code !== 0 || !Number.isFinite(duration) || duration+tolerance<request.durationSeconds || duration/request.durationSeconds<.94;
+        } catch { copyIncomplete = true; }
+      }
+      if ((result.code !== 0 || copyIncomplete) && passthrough) {
         transcoded = true;
         result = await run(this.options.ffmpegPath, [
           "-hide_banner", "-loglevel", "error", "-fflags", "+genpts",
