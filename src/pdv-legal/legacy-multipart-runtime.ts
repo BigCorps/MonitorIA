@@ -84,10 +84,11 @@ async function source(db:SupabaseClient,row:LegacyPart){
  return {row,seq,zone,raw,geometry:await loadPdvMediaGeometry(db,seq)};
 }
 async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
- const claim=await db.rpc("claim_legacy_pdv_multipart_v1",{p_org:org,p_module:config.moduleId,p_camera:config.cameraId,p_from:config.effectiveFrom}).abortSignal(AbortSignal.timeout(5000));
- if(claim.error)return "unavailable";
+ const claim=await db.rpc("claim_legacy_pdv_multipart_v1",{p_org:org,p_module:config.moduleId,p_camera:config.cameraId,p_from:config.effectiveFrom}).abortSignal(AbortSignal.timeout(15000));
+ if(claim.error){console.warn("legacy_multipart_claim_unavailable");return "unavailable";}
  if(!claim.data)return "idle";
- const job=jobSchema.parse(claim.data);
+ const parsedJob=jobSchema.safeParse(claim.data);if(!parsedJob.success){console.warn("legacy_multipart_claim_invalid");return "unavailable";}
+ const job=parsedJob.data;
  let outcome:unknown=null,reason="joint_source_unavailable",evidence:unknown=[];
  const started=performance.now();
  try{
@@ -110,6 +111,8 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
    const a=await db.from("billing_accounts").select("metadata").eq("organization_id",org).maybeSingle();
    const gate=legacyContextConfigSchema.safeParse(a.data?.metadata?.pdvLegacyMultipartReview);
    if(a.error||!gate.success||JSON.stringify(gate.data)!==JSON.stringify(config))return false;
+   const canary=a.data?.metadata?.pdvLegacyMultipartCanarySales;
+   if(canary!==undefined&&(!Array.isArray(canary)||!canary.includes(job.saleId)))return false;
    if((await readReceipt(db,config,job))?.fiscal.revision!==receipt.fiscal.revision)return false;
    const fresh=await readRows(db,org,config,job);
    if(fresh.manifest.manifestSha256!==manifest.manifestSha256)return false;
@@ -138,9 +141,16 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
    }
   });
   reason="completed";
- }catch{console.warn("legacy_multipart_unavailable");}
- const saved=await db.from("audit_logs").insert({organization_id:org,actor_user_id:null,action:"pdv_legacy_multipart_result_v1",entity_type:"pdv_sale",entity_id:job.key,metadata:{permit:job.permit,revision:job.revision,clips:job.clips,outcome,reason,evidence,elapsedMs:Math.round(performance.now()-started)}});
- return saved.error?"unavailable":reason;
+ }catch(error){const code=error instanceof Error&&/^joint_[a-z_]{1,60}$/.test(error.message)?error.message:"joint_source_unavailable";reason=code;console.warn("legacy_multipart_unavailable",code);}
+ const metadata={permit:job.permit,revision:job.revision,clips:job.clips,outcome,reason,evidence,elapsedMs:Math.round(performance.now()-started)};
+ // Idempotent result persistence: retry only the database write, never the AI.
+ for(let attempt=0;attempt<2;attempt++){
+  const saved=await db.rpc("finish_legacy_pdv_multipart_v1",{p_org:org,p_permit:job.permit,p_metadata:metadata}).abortSignal(AbortSignal.timeout(12000));
+  if(!saved.error&&saved.data===true)return reason;
+  if(!saved.error)break;
+ }
+ console.warn("legacy_multipart_result_unavailable");
+ return "unavailable";
 }
 export async function runLegacyMultipartCycle(){
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true"||process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!process.env.OPENAI_API_KEY?.trim())return {status:"off"};
