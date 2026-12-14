@@ -50,7 +50,7 @@ Fonte: [HOTFIX-3.02.md](../../pdv-connector/HOTFIX-3.02.md), PR #327 e commit ac
 
 ### Aceitação obrigatória antes de distribuir
 
-- [ ] Executar em pdv-connector: `python -B -m unittest test_syndata_hotfix_302` e testes pertinentes do contrato fiscal. Registrar SHA e resultado; testes sintéticos locais no cliente já passaram, mas não equivalem a execução desta suíte GitHub.
+- [x] Regressão direcionada no Downloads: [run 49305222741](https://github.com/BigCorps/MonitorIA-Downloads/actions/runs/49305222741), source `0e63bcbe6b897153c359a09d8d2940b9369d2c0e`, Python 3.12, `python -B -m unittest test_syndata_hotfix_302 test_syndata test_module`: 22 testes, OK. Ancestralidade do hotfix e presença dos seis arquivos verificadas. Não equivale a teste de upgrade nativo, starvation sob carga, instalação ou homologação do Inference.
 - [ ] Comprovar upgrade de instalação existente e rollback apenas de código; identidade/DPAPI/SQLite/estado persistente e serviços independentes, inclusive sobre 3.02.
 - [ ] Comprovar leitura contínua diante de erro de codificação, recuperação, idempotência/deduplicação, fila de revisão sob carga e ausência de perda de vendas.
 - [ ] Qualificar telemetria sanitizada e alertas contextualizados, sem alterações de clientes ativos.
@@ -58,3 +58,7 @@ Fonte: [HOTFIX-3.02.md](../../pdv-connector/HOTFIX-3.02.md), PR #327 e commit ac
 - [ ] Preservar as demais etapas de Windows, Linux, Store, Inference, scanner, descoberta, nuvem e integração fiscal; sem benchmarks repetidos e sem mudar a lógica visual.
 
 As mudanças de runtime, monitoramento central e empacotamento continuam a ser implementadas e homologadas nas respectivas etapas. A inclusão desta seção é um requisito de engenharia, não comprovação desses gates.
+
+### Entrada da etapa 2 — captura compartilhada
+
+Inspeção inicial em 14/12: [PR #274](https://github.com/BigCorps/MonitorIA/pull/274), head `7047a49fd3729c757255d6e2df8916fd7240ed60`, possui quatro commits exclusivos e diverge em 340 commits da main fiscal/documental usada na qualificação. Reaproveitar somente alterações necessárias, adaptadas à main atual; não mesclar o piloto inteiro ou reinstalar seu executável. O piloto usa a timeline RTSP existente, quadros coloridos adaptativos, IPC autenticado e escopo máximo de duas câmeras. A entrada desktop 1.0.9 delega ao runtime v106, e o entrypoint fiscal v109 é independente. Integrar sem duplicar captura, preservar ambos os entrypoints e as identidades. Antes de alterar runtime, confrontar ainda PRs #324/#323, API de perfil e contrato de publicação da main; proteger o PDV 3.02. Nenhuma alteração de runtime da etapa 2 foi aplicada nesta rodada.
