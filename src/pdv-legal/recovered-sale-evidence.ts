@@ -23,7 +23,7 @@ const stableId=(id:string,hash:string,offset:number)=>{
  return s.slice(0,8)+"-"+s.slice(8,12)+"-5"+s.slice(13,16)+"-8"+s.slice(17,20)+"-"+s.slice(20,32);
 };
 const exact=(s:PdvTemporalSequence,row:ReadyRecoveryRow)=>s.organizationId===row.organization_id&&s.cameraId===row.camera_id&&s.sessionId===row.id&&s.zoneId===row.zone_id&&s.branchId===row.branch_code&&s.terminalId.toUpperCase()===row.terminal_id.toUpperCase()&&(row.local_module_id?s.localReceipt?.moduleId===row.local_module_id&&s.localReceipt?.saleId===row.sale_id:!s.localReceipt)&&Date.parse(s.startedAt)===Date.parse(row.requested_start_at)&&Date.parse(s.endedAt)===Date.parse(row.requested_end_at);
-export function recoveredSequence(row:ReadyRecoveryRow,frames:readonly {offsetMs:number;bytes:Buffer}[]){
+export function recoveredSequence(row:Pick<ReadyRecoveryRow,"id"|"organization_id"|"camera_id"|"zone_id"|"branch_code"|"terminal_id"|"local_module_id"|"sale_id"|"requested_start_at"|"requested_end_at">,frames:readonly {offsetMs:number;bytes:Buffer}[]){
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
  let previous=0,gap=1;
  const list=frames.map((f,i)=>{

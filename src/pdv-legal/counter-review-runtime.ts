@@ -135,3 +135,20 @@ async function runCounterReviewForOrganization(org:string|undefined){
   return {status:"unavailable"};
  }
 }
+
+/** Existing independent attended-counter pass, now also callable for an
+ * already authorized chronological sale-wide set. No fiscal data is supplied. */
+export async function reviewContinuousSaleCounter(selected:readonly (CounterReviewSample&{dataUrl:string})[]){
+ if(selected.length<2||selected.length>32)throw Error("counter_review_frame_limit");
+ const client=new OpenAI({apiKey:process.env.OPENAI_API_KEY,maxRetries:0,timeout:45000});
+ const parts:OpenAI.Chat.Completions.ChatCompletionContentPart[]=selected.flatMap((f,i)=>[{type:"text" as const,text:"Quadro "+(i+1)+", segundo "+(f.offsetMs/1000).toFixed(2)},{type:"image_url" as const,image_url:{url:f.dataUrl,detail:"high" as const}}]);
+ const started=performance.now();
+ try{
+ const result=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:"low",max_completion_tokens:4096,stream:false,response_format:zodResponseFormat(continuousOutput,"pdv_independent_counter_review"),messages:[{role:"system",content:COUNTER_REVIEW_PROMPT+" Em atendimento de passagem contínua, procure primeiro volumes separados pela posição, base, contorno e tampa, inclusive recipientes transparentes no balcão branco. Não confunda reflexos com mercadoria adicional. Conte um volume fechado ou conjunto embalado como um, e produtos parados já apresentados mesmo que não haja movimento entre quadros. Não inclua objetos preexistentes sem vínculo com atendimento. Não exija marca legível nem trajetória para contar o volume simultaneamente visível. Examine também os breves momentos em que cada mercadoria aparece antes de sair do balcão. Procure utensílios, copos, canecas, bacias, brinquedos, roupas e demais volumes comerciais sem embalagem, classificados como other_merchandise somente quando claramente vinculados à compra e sobre o balcão. Diferencie mercadorias de equipamentos fixos e objetos pessoais. Procure pares próximos de quadros distintos em que a mesma quantidade esteja claramente visível. Priorize até 12 quadros mais claros, incluindo pares; não force concordância. Não some produtos em momentos diferentes; esta conferência continua sendo apenas simultânea."},{role:"user",content:parts}]},{timeout:45000,maxRetries:0});
+ const u=result.usage,usage={provider:"openai",model:PDV_OPENAI_VISION_MODEL,providerCalls:1,status:u?"known":"unknown",inputTokens:u?.prompt_tokens??null,outputTokens:u?.completion_tokens??null,cachedInputTokens:u?.prompt_tokens_details?.cached_tokens??null,estimatedCostUsd:u?estimatePdvOpenAiCostUsd(u.prompt_tokens,u.prompt_tokens_details?.cached_tokens??0,u.completion_tokens):null,latencyMs:Math.round(performance.now()-started),sampledFrames:selected.length};
+ const answer=result.choices[0];let wire:unknown=null;try{if(answer?.finish_reason==="stop"&&answer.message.content)wire=JSON.parse(answer.message.content);}catch{}
+ const checked=continuousOutput.safeParse(wire);
+ const verified=checked.success?corroborateCounterReview(checked.data.snapshots,selected,true):{count:null,snapshots:[]};
+ return {count:verified.count,observation:verified.snapshots,usage};
+ }catch{return {count:null,observation:null,usage:{providerCalls:1,status:"unknown",estimatedCostUsd:null,latencyMs:Math.round(performance.now()-started)}};}
+}

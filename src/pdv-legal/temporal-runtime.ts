@@ -22,6 +22,13 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
  // Existing completed sessions keep their original mask context.
  const prior=await admin.from("pdv_temporal_sessions").select("visual,state").eq("organization_id",sequence.organizationId).eq("camera_id",sequence.cameraId).eq("session_id",sequence.sessionId).abortSignal(AbortSignal.timeout(5000)).maybeSingle();
  if(prior.error)return {status:"unavailable" as const};
+ if(sequence.localReceipt&&prior.data?.state==="pending"){
+  const joint=await admin.rpc("pdv_legacy_multipart_live_v1",{p_org:sequence.organizationId,p_clip:sequence.sessionId}).abortSignal(AbortSignal.timeout(3000));
+  if(!joint.error&&joint.data===true){
+   await admin.from("pdv_temporal_sessions").update({retry_after:new Date(Date.now()+300000).toISOString()}).eq("organization_id",sequence.organizationId).eq("session_id",sequence.sessionId).eq("camera_id",sequence.cameraId).eq("digest",temporalVisualDigest(sequence)).eq("state","pending").abortSignal(AbortSignal.timeout(5000));
+   return {status:"deferred" as const};
+  }
+ }
  const expected=prior.data?.visual?.zoneContext;
  const zone=await resolveTemporalZone(admin,sequence,sequence.version===2?{expectedContext:expected}:expected?{expectedContext:expected}:{analysis:true});if(!zone)return {status:"denied" as const};
  if(zone.deferUntil){
