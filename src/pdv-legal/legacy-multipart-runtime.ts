@@ -39,10 +39,10 @@ async function readReceipt(db:SupabaseClient,config:LegacyContextConfig,job:Job)
  return !r.error&&r.data?.revision===job.revision?legacyContextReceipt(r.data.receipt,job,hash(JSON.stringify(r.data.receipt))):null;
 }
 async function readRows(db:SupabaseClient,org:string,c:LegacyContextConfig,j:Job){
- const r=await db.from("pdv_sale_clips").select(select).eq("organization_id",org).eq("local_module_id",c.moduleId).eq("camera_id",c.cameraId).eq("sale_id",j.saleId).eq("branch_code",j.branchCode).eq("terminal_id",j.terminalId).order("part_index").limit(9);
+ const r=await db.from("pdv_sale_clips").select(select).eq("organization_id",org).eq("local_module_id",c.moduleId).eq("sale_id",j.saleId).eq("terminal_id",j.terminalId).order("part_index").limit(9);
  if(r.error||!r.data)throw Error("joint_manifest_unavailable");
  const rows=r.data as LegacyPart[],manifest=legacyMultipartManifest(rows,c.moduleId);
- if(!manifest||rows.length!==j.clips.length||rows.some((row,i)=>row.id!==j.clips[i]!.id||row.content_sha256!==j.clips[i]!.hash||row.zone_id!==j.clips[i]!.zoneId||row.analysis_zone_id!==j.clips[i]!.analysisZoneId||row.part_index!==j.clips[i]!.part))throw Error("joint_manifest_changed");
+ if(!manifest||rows.length!==j.clips.length||rows.some((row,i)=>row.camera_id!==c.cameraId||row.branch_code!==j.branchCode||row.id!==j.clips[i]!.id||row.content_sha256!==j.clips[i]!.hash||row.zone_id!==j.clips[i]!.zoneId||row.analysis_zone_id!==j.clips[i]!.analysisZoneId||row.part_index!==j.clips[i]!.part))throw Error("joint_manifest_changed");
  return {rows,manifest};
 }
 async function source(db:SupabaseClient,row:LegacyPart){
@@ -95,7 +95,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   const {rows,manifest}=await readRows(db,org,config,job);
   const sources=await mapTemporalFramesBounded(rows,2,AbortSignal.timeout(100000),async row=>source(db,row));
   if(sources.some(s=>!sameTemporalZone(s.zone.context,sources[0]!.zone.context)))throw Error("joint_zone_changed");
-  const all=sources.flatMap((s,i)=>s.raw.filter(f=>f.offsetMs<manifest.manifest[i]!.endMs-manifest.manifest[i]!.startMs).map(f=>({...f,source:s,partIndex:i,offsetMs:manifest.manifest[i]!.startMs+f.offsetMs})));
+  const all=sources.flatMap((s,i)=>s.raw.filter(f=>f.offsetMs<manifest.manifest[i]!.endMs-manifest.manifest[i]!.startMs&&f.offsetMs<=manifest.manifest[i]!.durationMs).map(f=>({...f,source:s,partIndex:i,offsetMs:manifest.manifest[i]!.startMs+f.offsetMs})));
   // A single budget, not a separate model call per file.
   const selected=selectJointFrames(all,manifest.manifest,48);
   const prepare=async<T extends typeof all[number]>(frames:readonly T[],attended:boolean)=>mapTemporalFramesBounded(frames,4,AbortSignal.timeout(25000),async(f,_i,signal)=>{
@@ -124,7 +124,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   outcome=await runJointReview(receipt.fiscal,{
    authorize,
    first:async()=>{
-    const v=await analyzePdvTemporalSequence(sequence,images,{timeoutMs:40000,maxOutputTokens:4096,continuousPassage:true,attendedAttention:sources[0]!.zone.attendedPolygon?normalizedAttention(sources[0]!.zone.polygon,sources[0]!.zone.attendedPolygon):undefined});
+    const v=await analyzePdvTemporalSequence(sequence,images,{timeoutMs:40000,maxOutputTokens:4096,continuousPassage:true,multipartPartStarts:manifest.manifest.map(p=>p.startMs),attendedAttention:sources[0]!.zone.attendedPolygon?normalizedAttention(sources[0]!.zone.polygon,sources[0]!.zone.attendedPolygon):undefined});
     const count=v.result?countProbablePdvItems(v.result,coverage):null;
     const simultaneous=v.result?estimateSimultaneouslyVisibleItems(v.result,frames.map(f=>f.evidenceId)):null;
     return {count:count&&count.possibleItems>0?count.possibleItems:null,observed:simultaneous,observation:v.result,usage:v.usage};
