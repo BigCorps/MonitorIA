@@ -167,7 +167,7 @@ export async function POST(request:NextRequest){
      const prepared=receipt&&contextualRequired?await expandedSamples:null;
      const wide=prepared&&expanded&&await exclusiveCheckoutWindow(admin,org,clip.data,expanded)?prepared:null;
      const contextualImages=wide?.images??images;
-     const contextual=receipt&&contextualRequired?await reviewV4WithReceipt(contextualImages,receipt,wide?"expanded_checkout":"primary",scopes.some(s=>s.terminalId!==clip.data.terminal_id)):null;
+     const contextual=receipt&&contextualRequired?await reviewV4WithReceipt(contextualImages,receipt,wide?"expanded_checkout":"primary",scopes.some(s=>s.terminalId!==scope.terminalId)):null;
      const fresh=receipt?await readV4Receipt(admin,scope):null;
      // A newly synchronized competing receipt invalidates expanded attribution.
      const wideStillExclusive=!wide||!!expanded&&await exclusiveCheckoutWindow(admin,org,clip.data,expanded);
