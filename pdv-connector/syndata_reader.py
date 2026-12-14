@@ -5,7 +5,7 @@ No production scheduler, credentials or driver lifecycle are embedded here.
 from datetime import date
 import json
 from provider import Page, Record
-from syndata_queries import page, details, terminal_inventory
+from syndata_queries import page, details, terminal_inventory, order_by_id
 from syndata_adapter import map_order
 from pilot_policy import eligible_order, activation
 
@@ -42,7 +42,14 @@ class SyndataReader:
             for order in orders:
                 if order["LOJA"]!=self.store:
                     raise ValueError("store mismatch")
-                items,payments,movements=details(cur,self.store,order["CODIGO"])
+                try:
+                    items,payments,movements=details(cur,self.store,order["CODIGO"])
+                except UnicodeDecodeError:
+                    records.append(Record(
+                        str(self.store), str(order["CODIGO"]),
+                        dict(order=order, encoding_read_error=True)
+                    ))
+                    continue
                 records.append(Record(str(self.store),str(order["CODIGO"]),dict(
                     order=order,items=items,payments=payments,movements=movements,inventory=inventory)))
             if len(orders)==100:
@@ -55,6 +62,59 @@ class SyndataReader:
             end=self.end.isoformat(),phase=phase,day=after_day.isoformat(),id=after_id),sort_keys=True)
         return Page(tuple(records),next_cursor)
 
+    def _retry_record(self, sale_id):
+        order_id = int(sale_id)
+        try:
+            with self.transaction() as cur:
+                order = order_by_id(cur, self.store, order_id)
+                if order is None:
+                    return None
+                if order["LOJA"] != self.store or order["CODIGO"] != order_id:
+                    raise ValueError("retry_scope_mismatch")
+                inventory = terminal_inventory(cur)
+                items, payments, movements = details(cur, self.store, order_id)
+        except UnicodeDecodeError:
+            return None
+
+        return Record(
+            str(self.store), sale_id,
+            dict(order=order, items=items, payments=payments,
+                 movements=movements, inventory=inventory)
+        )
+
+    def retry_encoding(self, store, allowed, authorized):
+        if not authorized():
+            return False
+        row = store.db.execute(
+            "SELECT sale_id FROM module_review "
+            "WHERE reason=? ORDER BY rowid LIMIT 1",
+            ("encoding_read_error",)
+        ).fetchone()
+        if row is None:
+            return False
+        sale_id = row[0]
+        record = self._retry_record(sale_id)
+        if not authorized():
+            return False
+        if record is not None:
+            cursor = store.cursor()
+            if cursor is None:
+                return False
+            store.apply_page(
+                cursor, Page((record,), cursor), self, allowed
+            )
+        else:
+            with store.db:
+                store.db.execute(
+                    "DELETE FROM module_review WHERE sale_id=? AND reason=?",
+                    (sale_id, "encoding_read_error")
+                )
+                store.db.execute(
+                    "INSERT OR IGNORE INTO module_review VALUES(?,?)",
+                    (sale_id, "encoding_read_error")
+                )
+        return True
+
     def classify(self,record,previous):
         d=record.data
         if self.activated_at is not None:
@@ -63,5 +123,7 @@ class SyndataReader:
                 return {"state":"ignored","reason":"before_pilot"}
             if decision=="review":
                 return {"state":"review","reason":"sale_time_uncertain"}
+        if d.get("encoding_read_error"):
+            return {"state":"review","reason":"encoding_read_error"}
         return map_order(d["order"],d["items"],d["payments"],d["movements"],
                          d["inventory"],self.allowed,previous)
