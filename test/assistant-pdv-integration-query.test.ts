@@ -35,9 +35,12 @@ test("fiscal cancellations are counted separately from reversed sales, never cam
 });
 test("two verified differences are not described as confirmed irregularities",async()=>{
  const loader=(async(input:any)=>({connected:true,reviewScope:"server_range",nextCursor:null,
-  sales:[{key:"one",receivedAt:"2026-11-25T19:08:00Z",zoneName:"PDV direito",registeredUnits:2,
-    visualEstimate:{possibleItems:3,limited:true}}]})) as any;
- const result=await answerPdvIntegrationQuery({...base,kind:"differences",loader});
+  sales:[{key:"one",receivedAt:"2026-11-25T19:08:00Z",zoneName:"PDV direito",registeredUnits:2,cancelledUnits:0,hasPaymentRecord:true,isReversed:false}]})) as any;
+ const evidenceLoader=async()=>new Map([["one",{
+  image:null,images:[],videos:[],description:"fixture",movements:[],shared:false,status:"inconclusive" as const,videoStatus:"ready" as const,
+  localPreview:{status:"candidate" as const,first:null,second:null,description:"fixture",needsReview:true,final:{state:"difference" as const,found:3,summary:"fixture",method:"contextual_review" as const,fiscal:{registeredUnits:2,cancelledUnits:0,hasPaymentRecord:true,isReversed:false,revision:"a".repeat(64)}}}
+ }]]);
+ const result=await answerPdvIntegrationQuery({...base,kind:"differences",loader,evidenceLoader});
  assert.match(result.answer,/1 venda\(s\) sinalizada\(s\)/);
  assert.match(result.caution??"",/não irregularidades confirmadas/);
 });
