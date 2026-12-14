@@ -218,8 +218,8 @@ begin
  and b.metadata->'pdvCountingProfile'->>'moduleId'=p_module::text
  and b.metadata->'pdvCountingProfile'->>'cameraId'=p_camera::text) then return null; end if;
  -- Do not accumulate concurrent expensive reviews for the same organization.
- if exists(select 1 from public.audit_logs a where a.organization_id=p_org and a.action='pdv_legacy_contextual_claim_v1' and a.created_at>now()-interval '3 minutes'
- and not exists(select 1 from public.audit_logs f where f.organization_id=p_org and f.action='pdv_legacy_contextual_result_v1' and f.entity_id=a.entity_id)) then return null; end if;
+ if exists(select 1 from public.audit_logs a where a.organization_id=p_org and a.action in ('pdv_legacy_contextual_claim_v1','pdv_legacy_multipart_claim_v1') and a.created_at>now()-interval '6 minutes'
+ and not exists(select 1 from public.audit_logs f where f.organization_id=p_org and f.action in ('pdv_legacy_contextual_result_v1','pdv_legacy_multipart_result_v1') and f.entity_id=a.entity_id and f.metadata->>'permit'=a.id::text)) then return null; end if;
  select r.sale_id,r.terminal_id,r.revision,m.branch_code,r.receipt,
  jsonb_build_array(r.module_id,r.terminal_id,r.sale_id)::text as sale_key,
  x.clips into chosen
