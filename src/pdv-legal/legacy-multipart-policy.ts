@@ -13,9 +13,9 @@ export function selectJointFrames<T extends JointFrame>(frames:readonly T[],part
  const groups=parts.map(p=>frames.filter(f=>f.partIndex===p.partIndex));
  const budgets=groups.map(()=>1);
  for(let remaining=limit-parts.length;remaining>0;remaining--){
-  const i=groups.map((g,i)=>({i,weight:g.length>budgets[i]!?parts[i]!.durationMs/(budgets[i]!+1):-1})).sort((a,b)=>b.weight-a.weight)[0];
+  const i=groups.map((g,i)=>({i,weight:Math.min(32,g.length)>budgets[i]!?parts[i]!.durationMs/(budgets[i]!+1):-1})).sort((a,b)=>b.weight-a.weight)[0];
   if(!i||i.weight<0)break;
-  budgets[i.i]!++;
+  budgets[i.i]=budgets[i.i]!+1;
  }
  const selected=groups.flatMap((g,i)=>budgets[i]===1?[g.reduce((best,f)=>f.score>best.score?f:best)]:selectContinuousCounterReviewIndices(g,budgets[i]!).map(j=>g[j]!));
  if(!multipartSamplesCover(parts,selected,limit))throw Error("joint_frame_coverage");
