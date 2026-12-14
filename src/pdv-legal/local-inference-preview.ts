@@ -18,15 +18,15 @@ export type LocalPdvPreview=Readonly<{
  luna?:{first:number|null;second:number|null};
  final?:V4Final;
 }>;
-type Clip=Readonly<{id:string;camera_id:string;agent_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;content_sha256:string|null;status:string;visual_submitted:boolean;part_count:number}>;
+type Clip=Readonly<{id:string;camera_id:string;agent_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;content_sha256:string|null;status:string;visual_submitted:boolean;part_count:number;ready_at:string|null;expires_at:string}>;
 /** Only sanitized preliminary values from the exact authorized clip.
  * Never substitute these for persisted official counts or trigger alerts. */
 export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:readonly Clip[]):Promise<Map<string,LocalPdvPreview>>{
  const result=new Map<string,LocalPdvPreview>();
  try {
- const eligible=clips.filter(c=>c.status==="ready"&&c.part_count===1&&!c.visual_submitted&&/^[a-f0-9]{64}$/.test(c.content_sha256??""));
+ const eligible=clips.filter(c=>c.status==="ready"&&!c.visual_submitted&&/^[a-f0-9]{64}$/.test(c.content_sha256??""));
  if(!eligible.length)return result;
- const workers=await db.from("pdv_local_inference_workers").select("agent_id,camera_id,luna_enabled,v4_enabled")
+ const workers=await db.from("pdv_local_inference_workers").select("agent_id,camera_id,luna_enabled,v4_enabled,v4_started_at")
   .eq("organization_id",org).eq("enabled",true).eq("dashboard_preview_enabled",true).in("camera_id",[...new Set(eligible.map(c=>c.camera_id))]);
  if(workers.error||!workers.data?.length)return result;
  const allowed=eligible.filter(c=>workers.data.some(w=>w.agent_id===c.agent_id&&w.camera_id===c.camera_id));
@@ -64,8 +64,13 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
   for(const clip of scoped.filter(c=>chunk.includes(c.id))){
    const zoneHash=hashes.get(clip.zone_id);if(!zoneHash)continue;
    const row=local.data.find(r=>r.clip_id===clip.id&&r.agent_id===clip.agent_id&&r.video_sha256===clip.content_sha256&&r.zone_sha256===zoneHash);
+   const worker=workers.data.find(w=>w.agent_id===clip.agent_id&&w.camera_id===clip.camera_id);
+   const eligibleNow=Date.parse(clip.expires_at)>Date.now()&&(!worker?.v4_enabled||
+    (typeof clip.ready_at==="string"&&typeof worker.v4_started_at==="string"&&Date.parse(clip.ready_at)>=Date.parse(worker.v4_started_at)));
    if(!row||row.status==="claimed"){
-    result.set(clip.id,{status:"pending",first:null,second:null,description:"A análise das imagens está sendo preparada.",needsReview:false});continue;
+    const waiting=eligibleNow&&(!row||Date.parse(row.lease_until??"")>Date.now());
+    result.set(clip.id,{status:waiting?"pending":"inconclusive",first:null,second:null,
+      description:waiting?"A análise das imagens está sendo preparada.":"A conferência não foi concluída. Confira o vídeo.",needsReview:!waiting});continue;
    }
    // Do not publish obsolete experimental revisions, even as current estimates.
    if(!["hybrid-v2","hybrid-v3","hybrid-v4"].includes(row.engine_revision)){
@@ -76,7 +81,6 @@ export async function loadLocalPdvPreviews(db:SupabaseClient,org:string,clips:re
    const first=parsed.data.tracks.status==="candidate"?parsed.data.tracks.candidateCount:null;
    const second=parsed.data.snapshots.status==="candidate"?parsed.data.snapshots.candidateCount:null;
    const review=(!reviews.error?reviews.data??[]:[]).find(r=>r.clip_id===clip.id&&r.agent_id===clip.agent_id&&r.video_sha256===clip.content_sha256&&r.zone_sha256===zoneHash&&r.engine_revision===row.engine_revision);
-   const worker=workers.data.find(w=>w.agent_id===clip.agent_id&&w.camera_id===clip.camera_id);
    const currentFiscal=fiscal.get(clip.id)?.fiscal;
    if(row.engine_revision==="hybrid-v4"&&worker?.v4_enabled===true&&currentFiscal&&matchesPaidFiscalCount(currentFiscal,first)){
     const final=finalizeV4Sale({fiscal:currentFiscal,independentCount:first,contextualRequired:false,contextualCount:null,receiptUnchanged:true,completeVideo:true});
