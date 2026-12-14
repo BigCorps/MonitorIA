@@ -327,7 +327,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // local inference preview owns its own final/review state; unsubmitted
       // legacy footage remains processing only while recovery can still run.
       const decision=sequential.get(sale.key);
-      const reviewPending=(!decision?.matched&&(parts.some(p=>localPreviews.get(p.id)?.status==="pending"||receiptPartProcessing(p,recoveryScope,now,recent)||
+      const reviewPending=(!decision?.joint&&!decision?.jointFailed&&!decision?.matched&&(parts.some(p=>localPreviews.get(p.id)?.status==="pending"||receiptPartProcessing(p,recoveryScope,now,recent)||
         receiptReviewPending(p,localReviewStates.get(p.id),reviewSessions.get(p.id),{
           expected:!!control?.data?.auto_enabled_at&&Date.parse(p.requested_start_at)>=Date.parse(control.data.auto_enabled_at)&&
             (!p.local_module_id||sale.hasPaymentRecord===true&&!sale.isReversed),
@@ -353,7 +353,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         cancelledUnits:sale.cancelledUnits,possibleItems:decision?decision.possibleItems:estimate?.possibleItems??null,
         simultaneousItems:estimate?.simultaneousItems,limited:decision?.limited??estimate?.limited??true,videoReady:complete==="ready",isReversed:sale.isReversed,
         hasPaymentRecord:sale.hasPaymentRecord,hasItemCancellation:sale.hasItemCancellation});
-      if(sale.localReceipt&&sale.hasPaymentRecord===true&&!sale.isReversed&&complete==="ready"&&parts.some(p=>p.analysis_state!=="analyzed")){
+      if(!decision?.joint&&sale.localReceipt&&sale.hasPaymentRecord===true&&!sale.isReversed&&complete==="ready"&&parts.some(p=>p.analysis_state!=="analyzed")){
         comparison={...comparison,status:"inconclusive",title:"Análise visual parcial",summary:"Há gravação da venda, mas nem todos os trechos foram interpretados. As observações disponíveis não representam a quantidade total da venda. Confira o vídeo; não há conclusão sobre perda.",possibleItems:null,recommendVideo:false,partialEvidence:true};
       }
       const modes=exact.map(c=>c.analysisMode);
@@ -362,7 +362,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const counterDescription=bomPrecoPilot?publishedReview?.description:
         complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
       const anchorPreview=parts.length?localPreviews.get(parts[0]!.id):undefined;
-      const localPreview=complete==="ready"&&(parts.length===1||anchorPreview?.multipart)?anchorPreview:undefined;
+      const localPreview:LocalPdvPreview|undefined=complete==="ready"&&decision?.joint?{status:"candidate",multipart:true,first:decision.joint.reports[0]?.count??null,second:decision.joint.reports[1]?.count??null,description:decision.joint.final.summary,needsReview:decision.joint.final.state!=="compatible",final:decision.joint.final}:complete==="ready"&&decision?.jointFailed?{status:"inconclusive",multipart:true,first:null,second:null,description:"Não foi possível concluir a revisão conjunta dos trechos disponíveis.",needsReview:true}:complete==="ready"&&(parts.length===1||anchorPreview?.multipart)?anchorPreview:undefined;
       result.set(sale.key,{
         ...(localPreview?{localPreview}:{}),
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
@@ -370,13 +370,13 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         // Interpret the existing OpenAI tracks as a concrete narrative, not
         // just a generic summary with movement category labels. A saved
         // summary remains available after the 24h temporary frames expire.
-        description:(localDescriptions.length?localDescriptions.join(" "):null)??(preferred?.status==="analyzed"?preferred.description:null)??
+        description:decision?.joint?.final.summary??(localDescriptions.length?localDescriptions.join(" "):null)??(preferred?.status==="analyzed"?preferred.description:null)??
           persisted?.analysis_summary??preferred?.description??(
           parts.length?"A análise está sendo preparada. Confira o vídeo do atendimento quando disponível.":
           "Há vídeo próximo ao horário, mas a análise visual não foi associada."),
         movements:localMovements.length?localMovements:savedMovements??preferred?.movements??[],
         shared:displays.some(c=>c.shared),
-        status:localStatus??(persisted?.analysis_state==="analyzed"?"analyzed":
+        status:decision?.joint?"analyzed":localStatus??(persisted?.analysis_state==="analyzed"?"analyzed":
           persisted?.analysis_state==="inconclusive"?"inconclusive":
           preferred?.status??"pending"),
         videoStatus:receiptMode?complete:
@@ -386,7 +386,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         reviewDirection:comparison.status==="possible_difference"&&comparison.possibleItems!==null?(comparison.possibleItems>sale.registeredUnits?"more":"less"):undefined,
         analysisMode:mode,
         counterReviewDescription:counterDescription,
-        supplementary:receiptMode&&fiscalUnitsComparable(sale.fiscalDetails)&&!sale.isReversed&&sale.hasPaymentRecord===true?interpretStoredSale({parts,videoReady:complete==="ready",registeredUnits:sale.registeredUnits,hasItemCancellation:sale.hasItemCancellation,cancelledUnits:sale.cancelledUnits,possibleItems:estimate?.possibleItems??null,includePositive:true}):null,
+        supplementary:receiptMode&&fiscalUnitsComparable(sale.fiscalDetails)&&!sale.isReversed&&sale.hasPaymentRecord===true?interpretStoredSale({parts,videoReady:complete==="ready",registeredUnits:sale.registeredUnits,hasItemCancellation:sale.hasItemCancellation,cancelledUnits:sale.cancelledUnits,possibleItems:decision?.joint?.final.found??estimate?.possibleItems??null,includePositive:true}):null,
         excludedObjects:pdvExcludedObjectLabels(parts.filter(p=>p.status==="ready").flatMap(p=>[...(Array.isArray(p.analysis_excluded_object_kinds)?p.analysis_excluded_object_kinds:[]),...(bySession.get(p.id)?.excludedObjectKinds??[])])),
         simultaneousVisibleItems:bomPrecoPilot&&pilotCounts?.partial?null:maximumVisibleEstimate(parts.filter(p=>p.status==="ready").flatMap(p=>[p.analysis_counter_visible_items,bySession.get(p.id)?.simultaneousVisibleItems])),
       });
