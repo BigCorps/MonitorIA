@@ -8,9 +8,12 @@ returns boolean language sql stable set search_path='' as $$
  join public.billing_accounts b on b.organization_id=c.organization_id
  join public.pdv_temporal_gates g on g.organization_id=c.organization_id and g.enabled
  where c.organization_id=p_org and c.id=p_clip and c.part_count between 2 and 8
+ and m.activated_at is not null and (m.sales_visible_from is null or r.sale_received_at>=m.sales_visible_from)
+ and b.metadata->'pdvLegacyMultipartReview'->>'version'='1'
  and b.metadata->'pdvLegacyMultipartReview'->>'enabled'='true' and b.metadata->'pdvLegacyMultipartReview'->>'moduleId'=m.id::text and b.metadata->'pdvLegacyMultipartReview'->>'cameraId'=c.camera_id::text
  and b.metadata->'pdvCountingProfile'->>'enabled'='true' and b.metadata->'pdvCountingProfile'->>'mode'='continuous_passage_v1' and b.metadata->'pdvCountingProfile'->>'moduleId'=m.id::text and b.metadata->'pdvCountingProfile'->>'cameraId'=c.camera_id::text
  and r.sale_received_at>=case when b.metadata->>'pdvLegacyMultipartLiveFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then (b.metadata->>'pdvLegacyMultipartLiveFrom')::timestamptz end
+ and (not (b.metadata ? 'pdvLegacyMultipartCanarySales') or b.metadata->'pdvLegacyMultipartCanarySales' ? r.sale_id)
  and r.sale_received_at>=case when b.metadata->'pdvLegacyMultipartReview'->>'effectiveFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then (b.metadata->'pdvLegacyMultipartReview'->>'effectiveFrom')::timestamptz end
  and r.receipt->>'hasPaymentRecord'='true' and r.receipt->>'isReversed'='false' and r.receipt->>'cancelledUnits'='0.000'
  and case when r.receipt->>'registeredUnits' ~ '^[0-9]{1,11}[.]000$' then (r.receipt->>'registeredUnits')::numeric between 1 and 100 else false end
@@ -83,6 +86,7 @@ begin
  cross join lateral(select public.pdv_local_visual_resolution_v1(p_org,p_module,r.terminal_id,r.sale_id) d)v
  where r.module_id=p_module and r.sale_received_at>=p_from::timestamptz and s.j is not null
  and not coalesce((v.d->>'matched')::boolean,false) and not(v.d->>'stage' is not distinct from '3' and v.d->>'possibleItems' is not null)
+ and (v.d->>'possibleItems' is null or exists(select 1 from public.pdv_sale_clips c where c.organization_id=p_org and c.local_module_id=p_module and c.terminal_id=r.terminal_id and c.sale_id=r.sale_id and public.pdv_legacy_multipart_live_v1(p_org,c.id)))
  and not exists(select 1 from public.audit_logs a where a.organization_id=p_org and a.action='pdv_legacy_multipart_claim_v1' and a.entity_id=s.j->>'key' and a.metadata->'revision'=s.j->'revision' and a.metadata->'clips'=s.j->'clips')
  order by r.sale_received_at desc,r.sale_id desc limit 1;
  if chosen is null then return null;end if;
@@ -146,6 +150,7 @@ AS $function$
  from resolved)
  select case when joint->'joint' is not null then joint
  when coalesce((old->>'matched')::boolean,false) or (old->>'stage'='3' and old->>'possibleItems' is not null) then old
+ when joint is not null and old->>'possibleItems' is not null and not exists(select 1 from public.pdv_sale_clips c where c.organization_id=p_org and c.local_module_id=p_module and c.terminal_id=p_terminal and c.sale_id=p_sale and public.pdv_legacy_multipart_live_v1(p_org,c.id)) then old
  else coalesce(joint,old) end
  from (select (select * from legacy) old,public.pdv_legacy_multipart_resolution_v1(p_org,p_module,p_terminal,p_sale) joint) q;
 $function$;
@@ -182,7 +187,7 @@ begin
    and m.provider='syndata' and m.enabled and not m.paused
    and receipt.receipt->>'hasPaymentRecord'='true' and receipt.receipt->>'isReversed'='false'
  ))
- and (c.id=ctl.test_clip_id or c.local_module_id is null or c.part_count=1 or (not public.pdv_legacy_multipart_live_v1(p_org,c.id) and public.pdv_legacy_multipart_source_v1(p_org,c.local_module_id,c.terminal_id,c.sale_id) is null))
+ and (c.id=ctl.test_clip_id or c.local_module_id is null or c.part_count=1 or (not public.pdv_legacy_multipart_live_v1(p_org,c.id) and (public.pdv_legacy_multipart_source_v1(p_org,c.local_module_id,c.terminal_id,c.sale_id) is null or public.pdv_local_visual_resolution_v1(p_org,c.local_module_id,c.terminal_id,c.sale_id)->>'possibleItems' is not null)))
  and (c.id=ctl.test_clip_id or c.local_module_id is null or not coalesce((public.pdv_local_visual_resolution_v1(p_org,c.local_module_id,c.terminal_id,c.sale_id)->>'matched')::boolean,false))
  order by coalesce(c.id=ctl.test_clip_id,false) desc,c.requested_start_at asc limit 1;
  if not found then return;end if;
@@ -241,7 +246,7 @@ begin
  and jsonb_typeof(r.receipt->'fiscalDetails'->'items')='array'
  and jsonb_array_length(case when jsonb_typeof(r.receipt->'fiscalDetails'->'items')='array' then r.receipt->'fiscalDetails'->'items' else '[]'::jsonb end) between 1 and 100
  and not exists(select 1 from jsonb_array_elements(case when jsonb_typeof(r.receipt->'fiscalDetails'->'items')='array' then r.receipt->'fiscalDetails'->'items' else '[]'::jsonb end) i where upper(btrim(coalesce(i->>'unit','')))<>'UN' or i->>'cancelledQuantity' is distinct from '0.000')
- and public.pdv_legacy_multipart_source_v1(p_org,p_module,r.terminal_id,r.sale_id) is null
+ and (public.pdv_legacy_multipart_source_v1(p_org,p_module,r.terminal_id,r.sale_id) is null or (public.pdv_local_visual_resolution_v1(p_org,p_module,r.terminal_id,r.sale_id)->>'possibleItems' is not null and not exists(select 1 from public.pdv_sale_clips c where c.organization_id=p_org and c.local_module_id=p_module and c.terminal_id=r.terminal_id and c.sale_id=r.sale_id and public.pdv_legacy_multipart_live_v1(p_org,c.id))))
  and not exists(select 1 from public.audit_logs a where a.organization_id=p_org and a.action='pdv_legacy_contextual_claim_v1' and a.entity_id=jsonb_build_array(r.module_id,r.terminal_id,r.sale_id)::text)
  and not coalesce((public.pdv_local_visual_resolution_v1(p_org,r.module_id,r.terminal_id,r.sale_id)->>'matched')::boolean,false)
  order by r.sale_received_at,r.sale_id limit 1;
