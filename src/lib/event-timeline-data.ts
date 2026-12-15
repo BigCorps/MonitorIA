@@ -189,3 +189,29 @@ export async function searchEventTimeline(
     total: Number((data?.[0] as any)?.total_count ?? 0),
   };
 }
+
+/** Match the same RPC, filters and ordering used in the customer list. A scan
+ * cap or read failure never produces a neighbor from outside the selection. */
+export async function getFilteredEventNavigation(
+ organizationId:string,input:TimelineSearchInput,anchor:{id:string;startedAt:string}
+):Promise<import("./event-search-data").EventNavigation>{
+ const none={previous:null,next:null};
+ if(!input.cameraIds?.length)return none;
+ let previous:import("./event-search-data").EventNavigationItem|null=null;
+ let next:import("./event-search-data").EventNavigationItem|null=null;
+ const at=Date.parse(anchor.startedAt);if(!Number.isFinite(at))return none;
+ const seen=new Set<string>();
+ for(let offset=0;offset<1200;offset+=200){
+  const page=await searchEventTimeline(organizationId,{...input,limit:200,offset,skipThumbnails:true});
+  if(!page.rows.length)return offset===0||offset>=page.total?{previous,next}:none;
+  for(const row of page.rows){
+   if(seen.has(row.id))return none;seen.add(row.id);
+   if(row.rowKind!=="event"||row.id===anchor.id)continue;
+   const t=Date.parse(row.startedAt);
+   if(t>at||(t===at&&row.id>anchor.id)){previous={id:row.id,headline:row.headline,startedAt:row.startedAt};continue;}
+   next={id:row.id,headline:row.headline,startedAt:row.startedAt};return {previous,next};
+  }
+  if(offset+page.rows.length>=page.total)return {previous,next};
+ }
+ return none;
+}

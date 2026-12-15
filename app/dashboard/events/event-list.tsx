@@ -138,10 +138,11 @@ function CardContents({ event, timezone, sale, mediaGeometry, checkoutActivity=f
 }
 
 
-function SaleCard({sale,timezone,visual}:{sale:PdvMonitoringSale;timezone:string;visual?:PdvSaleVisualInfo}) {
+function SaleCard({sale,timezone,visual,detailParams}:{sale:PdvMonitoringSale;timezone:string;visual?:PdvSaleVisualInfo;detailParams?:Record<string,string>}) {
   const event=fiscalSaleEventDisplay(sale);
   const presentation=saleCustomerPresentation(sale,visual);
-  const href=`/dashboard/events/pdv-sale?key=${encodeURIComponent(sale.key)}&at=${encodeURIComponent(sale.receivedAt)}`;
+  const params=new URLSearchParams(detailParams);params.set("key",sale.key);params.set("at",sale.receivedAt);
+  const href="/dashboard/events/pdv-sale?"+params.toString();
   return (
     <Link href={href} prefetch={false} className={styles.card}
       aria-label={`Ver detalhes da venda no PDV de ${formatMonitoringDateTime(sale.receivedAt,timezone)}`}
@@ -219,7 +220,7 @@ export function EventList({
   });
   const eventCardClass=integratedLayout?`${styles.card} ${styles.integratedCard}`:styles.card;
   const renderItem=(item:PdvTimelineItem)=>{
-    if(item.kind==="sale"&&item.sale)return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone} visual={pdvVisual.get(item.sale.key)}/>;
+    if(item.kind==="sale"&&item.sale)return <SaleCard key={`pdv-${item.key}`} sale={item.sale} timezone={timezone} visual={pdvVisual.get(item.sale.key)} detailParams={detailParams}/>;
     const event=rows[item.eventIndex!];
     return isProcessing(event)?(
       <article key={`analysis-${event.analysisJobId}`} className={eventCardClass}>

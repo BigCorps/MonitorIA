@@ -8,6 +8,7 @@ import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
 import {
   getCurrentOrganization,
   getOrganizationSites,
+  getOrganizationCameras,
 } from "@/src/lib/dashboard-data";
 import {
   addDaysToDateOnly,
@@ -272,6 +273,7 @@ export default async function EventDetailPage({
 
   const checkoutActivity=!linkedSale&&event.sourceKind==="live_camera"&&event.confidence>=0.7&&!event.requiresReview&&(await loadCheckoutActivityLabels(organization.id,[{id:event.id,cameraId:event.cameraId}])).has(event.id);
   const contextParams = detailContext(rawSearchParams);
+  for(const [k,v] of evidenceContext(rawSearchParams))contextParams.set(k,v);
   const detailQuery = contextParams.toString();
   const recordingSource = contextParams.get("recordingSource");
   const recordingSession = contextParams.get("recordingSession");
@@ -284,7 +286,7 @@ export default async function EventDetailPage({
       ? `/dashboard/recordings?source=${encodeURIComponent(
           recordingSource,
         )}&session=${encodeURIComponent(recordingSession)}`
-      : `/dashboard/events${detailQuery ? `?${detailQuery}` : ""}`;
+      : evidenceListHref(contextParams);
   const contextPage = Math.max(
     1,
     Number.parseInt(contextParams.get("page") ?? "1", 10) || 1,
@@ -294,7 +296,12 @@ export default async function EventDetailPage({
     contextParams.get("site"),
   );
   const toDate = contextParams.get("to");
-  const navigation = await getEventNavigation(organization.id, {
+  const window=evidenceWindow(contextParams);
+  const cameras=window?await getOrganizationCameras(organization.id):[];
+  const selected=parseCameraSelection(contextParams.get("cameras")??contextParams.get("camera")??undefined,cameras);
+  const eligible=cameras.filter(c=>(!contextParams.get("site")||c.siteId===contextParams.get("site"))&&(!selected.length||selected.includes(c.id)));
+  const age=contextParams.get("age");
+  const navigation = window?await getFilteredEventNavigation(organization.id,{...window,cameraIds:eligible.map(c=>c.id),siteId:contextParams.get("site"),eventType:contextParams.get("type"),reviewFilter:contextParams.get("review"),apparentAgeGroup:age==="child"||age==="adult"?age:null},event):await getEventNavigation(organization.id, {
     startedAt: event.startedAt,
     from: dateOnlyToIso(
       contextParams.get("from"),

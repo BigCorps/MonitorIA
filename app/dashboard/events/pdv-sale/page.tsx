@@ -6,7 +6,9 @@ import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 import {getOrganizationCameras,getCurrentOrganization} from "@/src/lib/dashboard-data";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
-import {loadAdjacentPdvSales,pdvSaleDetailHref} from "@/src/pdv-legal/sale-adjacent-navigation";
+import {evidenceContext,evidenceListHref,evidenceWindow} from "@/src/lib/evidence-navigation-context";
+import {parseCameraSelection} from "@/src/lib/camera-selection";
+import {loadAdjacentPdvSales,pdvSaleDetailHref,loadFilteredAdjacentPdvSales} from "@/src/pdv-legal/sale-adjacent-navigation";
 import {fiscalQuantityLabel} from "@/src/pdv-legal/fiscal-quantity";
 import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
 import {fiscalSaleEventDisplay} from "@/src/pdv-legal/fiscal-event-display";
@@ -27,20 +29,21 @@ const money=(v:string|number)=>new Intl.NumberFormat("pt-BR",{style:"currency",c
 const paymentLabel={cash:"Dinheiro",pix:"Pix",debit:"Cartão de débito",credit:"Cartão de crédito",other:"Outro",unknown:"Forma não identificada"} as const;
 const units=(v:number)=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3}).format(v);
 
-function SaleNavigationBar({navigation}:{
+function SaleNavigationBar({navigation,context}:{
+ context:URLSearchParams;
  navigation:{previous?:Awaited<ReturnType<typeof loadAdjacentPdvSales>>["previous"]|null;next?:Awaited<ReturnType<typeof loadAdjacentPdvSales>>["next"]|null};
 }){
  const label=(sale:NonNullable<typeof navigation.previous>)=>
   `${fmt(sale.receivedAt)} · ${sale.zoneName??"Caixa "+sale.terminalId}`;
- return <nav className={styles.saleNavigation} aria-label="Navegar entre vendas desta câmera">
+ return <nav className={styles.saleNavigation} aria-label="Navegar entre vendas da seleção">
   {navigation.previous?
-   <Link href={pdvSaleDetailHref(navigation.previous)} prefetch={false} className={styles.saleNavLink}>
+   <Link href={pdvSaleDetailHref(navigation.previous,context)} prefetch={false} className={styles.saleNavLink}>
     <span>← Acontecimento anterior</span><strong>{label(navigation.previous)}</strong>
    </Link>:
    <span className={styles.saleNavDisabled} aria-disabled="true">← Acontecimento anterior</span>}
-  <Link className={styles.saleNavBack} href="/dashboard/events">Ver todos os acontecimentos</Link>
+  <Link className={styles.saleNavBack} href={evidenceListHref(context)}>Ver todos os acontecimentos</Link>
   {navigation.next?
-   <Link href={pdvSaleDetailHref(navigation.next)} prefetch={false}
+   <Link href={pdvSaleDetailHref(navigation.next,context)} prefetch={false}
     className={`${styles.saleNavLink} ${styles.saleNavNext}`}>
     <span>Próximo acontecimento →</span><strong>{label(navigation.next)}</strong>
    </Link>:
@@ -74,6 +77,10 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
  if(!sale.localReceipt&&(fields.length!==4||fields[0]!==org.id||fields[1]!==sale.branchCode||
     fields[2]!==sale.terminalId||!fields[3]||fields[3].length>200))notFound();
 
+ const context=evidenceContext(params),window=evidenceWindow(context);
+ const cameras=window?await getOrganizationCameras(org.id):[];
+ const selected=parseCameraSelection(context.get("cameras")??context.get("camera")??undefined,cameras);
+ const scope=cameras.filter(c=>(!context.get("site")||c.siteId===context.get("site"))&&(!selected.length||selected.includes(c.id)));
  const [itemsResult,visualMap,navigation]=await Promise.all([
   sale.localReceipt?Promise.resolve({data:[],error:null}):createAdminClient().from("pdv_legal_sale_items")
    .select("product_code,product_name,sale_reference,quantity,is_cancelled,moved_at,cancelled_at")
@@ -81,7 +88,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
    .eq("terminal_id",sale.terminalId).eq("sale_id",fields[3])
    .order("line_position",{ascending:true}).limit(251),
   loadPdvSaleVisualEvidence({organizationId:org.id,sales:sale.localReceipt?[sale]:snapshot.sales}),
-  loadAdjacentPdvSales({organizationId:org.id,current:sale}),
+  window?loadFilteredAdjacentPdvSales({organizationId:org.id,current:sale,window,cameras:scope,context}):loadAdjacentPdvSales({organizationId:org.id,current:sale}),
  ]);
  const items=itemsResult.error||!itemsResult.data?null:itemsResult.data.slice(0,250);
  const truncated=Boolean(itemsResult.data&&itemsResult.data.length>250);
@@ -120,11 +127,11 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <h1>{fiscal.headline}</h1>
      <p>{fmt(sale.receivedAt)}{duration!==null?" · "+formatMonitoringDuration(duration):""}</p>
     </div>
-    <Link href="/dashboard/events" className="back-link">← Voltar aos acontecimentos</Link>
+    <Link href={evidenceListHref(context)} className="back-link">← Voltar aos acontecimentos</Link>
    </header>
 
    <DashboardSectionTabs group="monitoring"/>
-   <SaleNavigationBar navigation={navigation}/>
+   <SaleNavigationBar navigation={navigation} context={context}/>
 
    <section className={styles.hero} aria-label="Resumo da venda">
     <div className={styles.heroTitle}>
@@ -257,7 +264,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     </div>)}</div>:<p>Detalhes do pagamento ainda não disponíveis.</p>}
     {sale.isReversed?<p>Venda cancelada. Os pagamentos acima representam o registro original, não comprovam estorno.</p>:null}
    </section>:null}
-   <SaleNavigationBar navigation={navigation}/>
+   <SaleNavigationBar navigation={navigation} context={context}/>
   </section>
  </main>;
 }
