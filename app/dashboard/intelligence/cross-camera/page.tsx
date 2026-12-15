@@ -1,4 +1,6 @@
 import Link from "next/link";
+import {loadDreamsMarketReview} from "@/src/lib/dreams-market-journey-data";
+import {pdvSaleDetailHref} from "@/src/pdv-legal/sale-adjacent-navigation";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
@@ -83,9 +85,10 @@ export default async function CrossCameraPage() {
   const organization = await getCurrentOrganization(user.id);
   if (!organization) redirect("/onboarding");
 
-  const [journeys, sourceContext] = await Promise.all([
+  const [journeys, sourceContext, marketReview] = await Promise.all([
     getCrossCameraJourneys(organization.id),
     getOrganizationSourceContext(organization.id),
+    loadDreamsMarketReview(organization.id).catch(()=>null),
   ]);
   const enoughLiveCameras = sourceContext.liveCameraCount >= 2;
 
@@ -120,6 +123,26 @@ export default async function CrossCameraPage() {
         </div>
       </section>
 
+      {marketReview?<section className={styles.cards} aria-label="Prevenção de perdas — Ideal Life">
+        <article className={styles.card}>
+          <header className={styles.cardHeader}><div><span className={styles.eyebrow}>Piloto · Ideal Life · últimas 24 horas</span><h2>Prevenção de perdas e jornada observada</h2></div><span className={styles.timeBadge}>Em validação</span></header>
+          <p className={styles.route}>Compare movimentações, registros das câmeras e cupons dos dois caixas. A soleira não está confirmada no enquadramento: os períodos não comprovam entrada, saída, identidade ou pagamento individual.</p>
+          {marketReview.status==="unavailable"?<p>Consulta temporariamente indisponível.</p>:<>
+            <div className={styles.explanation}><strong>Movimentação de mercadoria para revisão</strong>
+              {marketReview.gestures.length?marketReview.gestures.map(g=><p key={g.id}><Link href={"/dashboard/events/"+g.id}>{formatMonitoringDateTime(g.started_at,"America/Sao_Paulo")} · {g.headline}</Link></p>):<p>Nenhum sinal validado disponível nesta seleção. Isso não comprova ausência de perdas.</p>}
+            </div>
+            <div className={styles.explanation}><strong>Períodos observados e contexto dos dois PDVs</strong><p>O intervalo fiscal inclui dois minutos antes e depois de cada período. Cupom próximo não identifica comprador. Encerramento por inatividade não significa saída da loja.</p></div>
+            {marketReview.periods.length?marketReview.periods.map(p=><div key={p.id} className={styles.explanation}>
+              <strong>{formatMonitoringDateTime(p.startedAt,"America/Sao_Paulo")} – {formatMonitoringDateTime(p.endedAt,"America/Sao_Paulo")}</strong>
+              <p>{p.evidence.length} registro(s) visível(is) · {p.closureReason==="inactivity"?"Fim da observação por inatividade":"Fim do período registrado"} · saída não confirmada</p>
+              <p>{p.fiscal.paid} cupom(ns) com pagamento · {p.fiscal.cancelledWithoutPayment} cancelamento(s) sem pagamento registrado no intervalo consultado.</p>
+              <p>{p.sourceComplete?"Lista fiscal conferida; cobertura da sincronização e vínculo individual não confirmados.":"Consulta fiscal parcial ou indisponível; não concluir ausência de compra."}</p>
+              <div className={styles.cardFooter}>{p.evidence.map(e=><Link key={e.id} href={"/dashboard/events/"+e.id}>{formatMonitoringDateTime(e.started_at,"America/Sao_Paulo")} · {e.headline}</Link>)}</div>
+              <div className={styles.cardFooter}>{p.fiscal.receipts.slice(0,8).map(s=><Link key={s.key} href={pdvSaleDetailHref(s)}>{s.hasItemCancellation||s.isReversed?"Cupom com cancelamento":"Cupom fiscal"} · {formatMonitoringDateTime(s.receivedAt,"America/Sao_Paulo")} · {s.zoneName??"Caixa "+s.terminalId}</Link>)}</div>
+            </div>):<p>Não há períodos encerrados com evidências disponíveis nesta seleção.</p>}
+          </>}
+        </article>
+      </section>:null}
       {enoughLiveCameras && journeys.length ? (
         <section className={styles.cards} aria-label="Passagens recentes entre câmeras">
           {journeys.map((journey) => (

@@ -236,7 +236,7 @@ export function buildVisionStableContext(
           description: zone.description,
           // Only the scoped Via Norte and Posto Emerson pilots transmit geometry.
           // Coordinates are normalized (0..1) to the original camera frame.
-          ...(["9237b444-7901-47ba-bbce-05b519cec44f", "c927eeda-ba4f-4ab7-9a60-d5a96f73227a"].includes(input.profile.cameraId)
+          ...((isDreamsMarketVisualPilot(input.organizationId,input.profile.cameraId)||["9237b444-7901-47ba-bbce-05b519cec44f", "c927eeda-ba4f-4ab7-9a60-d5a96f73227a"].includes(input.profile.cameraId))
             ? { polygon: zone.polygon }
             : {}),
         })),
@@ -244,6 +244,7 @@ export function buildVisionStableContext(
           autonomousMarketEvidenceInstructions:[
             "Além das tarefas normais, observe transferência visível de mercadoria da loja para bolso, bolsa ou mochila. Nunca sinalize apenas presença de bolsa, gesto perto da roupa, celular, cartão, carteira, chave ou objeto pessoal.",
             "Somente se produto, mesma pessoa e ação estiverem visíveis em pelo menos dois momentos reais, inclua a tag market_concealment_candidate, relações removes ou carries e depois places com os MESMOS localTrackId de pessoa e produto e offsets coerentes com os horários dos quadros; descreva explicitamente o produto e o destino nas observações.",
+            "Os polígonos do perfil representam zonas de observação, não uma linha de cruzamento confirmada. A aproximação ao acesso lateral e o desaparecimento do campo não comprovam entrada ou saída.",
             "Para entrada e saída, diferencie cruzamento efetivo do acesso de mera aparição ou desaparecimento no campo de visão. Se o acesso não estiver visível, não conclua entrada ou saída.",
             "Não afirme furto, intenção, ausência de compra ou de pagamento com base nas imagens. A ausência de cupom precisa de confirmação fiscal independente. Preserve todos os acontecimentos normais e não crie alerta sem evidência."
           ]

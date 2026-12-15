@@ -20,7 +20,8 @@
     "test:trial-activity": "node --import tsx --test test/trial-activity-preview.test.ts",
     "test:trial-camera-reset": "node --import tsx --test test/trial-camera-reset-results.test.ts",
     "test:discovery-channels": "node --import tsx --test test/robustness-gate2-discovery.test.ts",
-    "test:agent-onvif-dvr": "node --import tsx --test test/agent-onvif-incomplete-dvr-channels.test.ts"
+    "test:agent-onvif-dvr": "node --import tsx --test test/agent-onvif-incomplete-dvr-channels.test.ts",
+    "test:market-pilot": "node --import tsx --test test/dreams-market-visual-pilot.test.ts test/dreams-market-journey-policy.test.ts"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
