@@ -1,7 +1,7 @@
 import type {AnalyzedEvent} from "../contracts/analyzed-event";
 
-// Pilot intentionally limited to the second, externally analyzed camera at Ideal Life.
-// Fiscal processing and all existing local ordinary paths remain untouched.
+// Legacy pilot identity; additional cameras require explicit profile configuration.
+// Fiscal processing and existing local ordinary paths remain untouched.
 export function isDreamsMarketVisualPilot(organizationId:string,cameraId:string){
  return organizationId==="551ce365-83ed-40b4-9b28-574e0adb228f"&&cameraId==="95e7288a-575b-4921-872e-8300837b93bf";
 }
@@ -11,9 +11,22 @@ const personal=/\b(celular|telefone|cartao|chave|carteira|dinheiro|documento|ocu
 const container=/\b(bolso|bolsa|mochila|sacola pessoal|roupa)\b/;
 const uncertainty=/\b(nao|sem|possivel|possivelmente|parece|talvez|provavel|incert\w*|oclu\w*|poderia|supost\w*)\b/;
 const placement=/\b(coloca\w*|guarda\w*|insere\w*|introduz\w*|enfia\w*|transfere\w*)\b/;
-export type MarketGestureScope={organizationId:string;cameraId:string;startedAt:string;frames:readonly {capturedAt:string}[]};
+export const MARKET_JOURNEY_GOAL="Prevenção de perdas — trajetória de clientes";
+export type MarketVisualProfile={cameraId:string;monitoringGoals:readonly string[];zones:readonly {id:string;type:string;personRoleHint?:string}[]};
+export type MarketAccessZones={accessZoneIds:readonly string[];interiorZoneIds:readonly string[]};
+// Availability is generic, activation is explicit. Never infer an entrance from
+// a checkout, an ignore zone or the camera name. The existing Ideal Life access
+// remains an explicit exception because its confirmed access is an ignore zone.
+export function resolveMarketVisualScope(organizationId:string,cameraId:string,profile?:MarketVisualProfile):MarketAccessZones|null{
+ if(isDreamsMarketVisualPilot(organizationId,cameraId))return {accessZoneIds:[IDEAL_ACCESS_ZONE],interiorZoneIds:IDEAL_INTERIOR_ZONES};
+ if(!profile||profile.cameraId!==cameraId||!profile.monitoringGoals.some(g=>norm(g.trim())===norm(MARKET_JOURNEY_GOAL)))return null;
+ const accessZoneIds=[...new Set(profile.zones.filter(z=>z.type==="entry"||z.type==="exit").map(z=>z.id))];
+ const interiorZoneIds=[...new Set(profile.zones.filter(z=>z.type==="general"&&(z.personRoleHint==="customer"||z.personRoleHint==="shared")&&!accessZoneIds.includes(z.id)).map(z=>z.id))];
+ return accessZoneIds.length&&interiorZoneIds.length?{accessZoneIds,interiorZoneIds}:null;
+}
+export type MarketGestureScope={organizationId:string;cameraId:string;startedAt:string;frames:readonly {capturedAt:string}[];profile?:MarketVisualProfile};
 export function guardDreamsMarketConcealment(event:AnalyzedEvent,scope:MarketGestureScope):AnalyzedEvent{
- if(!isDreamsMarketVisualPilot(scope.organizationId,scope.cameraId))return event;
+ if(!resolveMarketVisualScope(scope.organizationId,scope.cameraId,scope.profile))return event;
  const candidate=event.tags.includes("market_concealment_candidate");
  if(!candidate)return event;
  const start=Date.parse(scope.startedAt);
@@ -39,16 +52,17 @@ export function guardDreamsMarketConcealment(event:AnalyzedEvent,scope:MarketGes
 export const IDEAL_ACCESS_ZONE="db430466-c87b-4e12-9fde-651ad0506d5e";
 export const IDEAL_INTERIOR_ZONES=["56ec5efa-9347-4630-b4b6-28bbdcc9dc7c","85508045-7bf1-42f1-9502-f93efe265593","77209478-4f47-4d28-b953-3836f710ca8f"] as const;
 export function guardDreamsMarketAccess(event:AnalyzedEvent,scope:MarketGestureScope):AnalyzedEvent{
- if(!isDreamsMarketVisualPilot(scope.organizationId,scope.cameraId))return event;
+ const configuration=resolveMarketVisualScope(scope.organizationId,scope.cameraId,scope.profile);
+ if(!configuration)return event;
  const tags=event.tags.filter(t=>!["market_access_entry_observed","market_access_exit_observed","market_access_roundtrip_observed"].includes(t));
  const start=Date.parse(scope.startedAt);
  const frames=[...new Set(scope.frames.map(f=>(Date.parse(f.capturedAt)-start)/1000).filter(Number.isFinite))];
  const near=(t:number)=>Number.isFinite(t)&&frames.some(x=>Math.abs(x-t)<=1.5);
  const trackIds=new Set(event.people.filter(p=>p.localTrackId&&p.confidence>=.75).map(p=>p.localTrackId));
  const relations=event.entityRelations.filter(r=>r.subjectType==="person"&&r.objectType==="zone"&&r.confidence>=.8&&trackIds.has(r.subjectTrackId)&&near(r.offsetSeconds)&&!uncertainty.test(norm(r.description))&&r.objectTrackId&&r.zoneIds.includes(r.objectTrackId));
- const inside=relations.filter(r=>r.relationType==="occupies"&&IDEAL_INTERIOR_ZONES.some(z=>z===r.objectTrackId));
- const entry=relations.filter(r=>r.relationType==="enters"&&r.objectTrackId===IDEAL_ACCESS_ZONE&&inside.some(i=>i.subjectTrackId===r.subjectTrackId&&i.offsetSeconds-r.offsetSeconds>=2&&frames.some(a=>Math.abs(a-r.offsetSeconds)<=1.5&&frames.some(b=>b>a&&Math.abs(b-i.offsetSeconds)<=1.5))));
- const exit=relations.filter(r=>r.relationType==="exits"&&r.objectTrackId===IDEAL_ACCESS_ZONE&&inside.some(i=>i.subjectTrackId===r.subjectTrackId&&r.offsetSeconds-i.offsetSeconds>=2&&frames.some(a=>Math.abs(a-i.offsetSeconds)<=1.5&&frames.some(b=>b>a&&Math.abs(b-r.offsetSeconds)<=1.5))));
+ const inside=relations.filter(r=>r.relationType==="occupies"&&configuration.interiorZoneIds.some(z=>z===r.objectTrackId));
+ const entry=relations.filter(r=>r.relationType==="enters"&&configuration.accessZoneIds.some(z=>z===r.objectTrackId)&&inside.some(i=>i.subjectTrackId===r.subjectTrackId&&i.offsetSeconds-r.offsetSeconds>=2&&frames.some(a=>Math.abs(a-r.offsetSeconds)<=1.5&&frames.some(b=>b>a&&Math.abs(b-i.offsetSeconds)<=1.5))));
+ const exit=relations.filter(r=>r.relationType==="exits"&&configuration.accessZoneIds.some(z=>z===r.objectTrackId)&&inside.some(i=>i.subjectTrackId===r.subjectTrackId&&r.offsetSeconds-i.offsetSeconds>=2&&frames.some(a=>Math.abs(a-i.offsetSeconds)<=1.5&&frames.some(b=>b>a&&Math.abs(b-r.offsetSeconds)<=1.5))));
  const roundtrip=entry.some(e=>exit.some(x=>e.subjectTrackId===x.subjectTrackId&&x.offsetSeconds-e.offsetSeconds>=4&&inside.some(i=>i.subjectTrackId===e.subjectTrackId&&i.offsetSeconds>=e.offsetSeconds+2&&i.offsetSeconds<=x.offsetSeconds-2)&&frames.length>=3));
  if(entry.length)tags.push("market_access_entry_observed");
  if(exit.length)tags.push("market_access_exit_observed");

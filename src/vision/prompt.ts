@@ -1,4 +1,4 @@
-import {isDreamsMarketVisualPilot} from "@/src/lib/dreams-market-visual-pilot";
+import {resolveMarketVisualScope} from "@/src/lib/dreams-market-visual-pilot";
 import { createHash } from "node:crypto";
 import type {
   AnalyzeEventInput,
@@ -215,6 +215,7 @@ export function buildVisionPromptHash(
 export function buildVisionStableContext(
   input: AnalyzeEventInput,
 ): string {
+  const marketScope=resolveMarketVisualScope(input.organizationId,input.profile.cameraId,input.profile);
   return JSON.stringify(
     {
       cameraProfile: {
@@ -236,16 +237,16 @@ export function buildVisionStableContext(
           description: zone.description,
           // Only the scoped Via Norte and Posto Emerson pilots transmit geometry.
           // Coordinates are normalized (0..1) to the original camera frame.
-          ...((isDreamsMarketVisualPilot(input.organizationId,input.profile.cameraId)||["9237b444-7901-47ba-bbce-05b519cec44f", "c927eeda-ba4f-4ab7-9a60-d5a96f73227a"].includes(input.profile.cameraId))
+          ...((marketScope||["9237b444-7901-47ba-bbce-05b519cec44f", "c927eeda-ba4f-4ab7-9a60-d5a96f73227a"].includes(input.profile.cameraId))
             ? { polygon: zone.polygon }
             : {}),
         })),
-        ...(isDreamsMarketVisualPilot(input.organizationId,input.profile.cameraId)?{
+        ...(marketScope?{
           autonomousMarketEvidenceInstructions:[
             "Além das tarefas normais, observe transferência visível de mercadoria da loja para bolso, bolsa ou mochila. Nunca sinalize apenas presença de bolsa, gesto perto da roupa, celular, cartão, carteira, chave ou objeto pessoal.",
             "Somente se produto, mesma pessoa e ação estiverem visíveis em pelo menos dois momentos reais, inclua a tag market_concealment_candidate, relações removes ou carries e depois places com os MESMOS localTrackId de pessoa e produto e offsets coerentes com os horários dos quadros; descreva explicitamente o produto e o destino nas observações.",
-            "O operador confirmou que o acesso de entrada e saída está na região 6 (db430466-c87b-4e12-9fde-651ad0506d5e). A zona continua excluindo movimento exclusivamente externo e reflexos. Não conte uma pessoa vista apenas no vidro ou exterior.",
-            "Para indicar passagem para dentro, somente se observar travessia real pelo acesso e depois a MESMA pessoa no piso interno (zonas 1, 2 ou 3), em quadros distintos, descreva relações person -> zone: enters no acesso 6 e depois occupies na zona interna. Para saída use occupies interno e depois exits no acesso 6. Use o UUID exato da zona como objectTrackId, objectType=zone, inclua esse UUID em zoneIds, e o mesmo subjectTrackId temporário. Use offsets dos quadros reais. Se houver ida e volta, registre ambas as sequências.",
+            `Acessos de entrada e saída configurados: ${marketScope.accessZoneIds.join(", ")}. Ignore movimento exclusivamente externo e reflexos. Não conte uma pessoa vista apenas no vidro ou exterior.`,
+            `Para indicar passagem para dentro, somente se observar travessia real pelo acesso e depois a MESMA pessoa no piso interno (${marketScope.interiorZoneIds.join(", ")}), em quadros distintos, descreva relações person -> zone: enters no acesso configurado e depois occupies na zona interna. Para saída use occupies interno e depois exits no acesso configurado. Use o UUID exato da zona como objectTrackId, objectType=zone, inclua esse UUID em zoneIds, e o mesmo subjectTrackId temporário. Use offsets dos quadros reais. Se houver ida e volta, registre ambas as sequências.`,
             "O limite físico exato pode estar parcialmente fora de vista. Não invente travessia: se houver apenas aproximação, oclusão, aparecimento ou desaparecimento, não emita enters/exits. Não associe pessoas entre clipes pelo rosto nem use a ausência de um cupom como prova de furto.",
             "Não afirme furto, intenção, ausência de compra ou de pagamento com base nas imagens. A ausência de cupom precisa de confirmação fiscal independente. Preserve todos os acontecimentos normais e não crie alerta sem evidência."
           ]
