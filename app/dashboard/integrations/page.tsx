@@ -4,6 +4,7 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { DashboardSidebar } from "../dashboard-sidebar";
 import { IntegrationRequestForm } from "./integration-request-form";
+import { SalesFileDiagnostic } from "./sales-file-diagnostic";
 import styles from "./integration-request.module.css";
 import { PdvLegalPilotCard } from "./pdv-legal-pilot-card";
 import { PdvOfficialBranchCard } from "./pdv-official-branch-card";
@@ -92,6 +93,7 @@ export default async function IntegrationsPage() {
           </div>
         </section>
 
+        {["owner", "admin"].includes(organization.role) && <SalesFileDiagnostic />}
         <IntegrationRequestForm />
       </section>
     </main>
