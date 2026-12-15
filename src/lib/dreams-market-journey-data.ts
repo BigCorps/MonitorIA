@@ -1,7 +1,8 @@
 import "server-only";
 import {createClient} from "@/src/lib/supabase/server";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
-import {marketFiscalContext} from "./dreams-market-journey-policy";
+import {createAdminClient} from "@/src/lib/supabase/admin";
+import {marketFiscalContext,hasMarketFiscalCoverage,marketAccessPeriod} from "./dreams-market-journey-policy";
 const ORG="551ce365-83ed-40b4-9b28-574e0adb228f",SITE="46846a70-9043-4a6f-917e-b75513e71c5c";
 const ENTRANCE="95e7288a-575b-4921-872e-8300837b93bf",CHECKOUT="0d161b00-3643-4908-a40b-e22f90f16c2e";
 export async function loadDreamsMarketReview(organizationId:string){
@@ -9,7 +10,7 @@ export async function loadDreamsMarketReview(organizationId:string){
  const db=await createClient();
  const to=new Date().toISOString(),from=new Date(Date.now()-24*3600000).toISOString();
  const [sessions,gestures,sales]=await Promise.all([
-  db.from("operational_sessions").select("id,started_at,last_event_at,ended_at,status,closure_reason,chapter_count,confidence")
+  db.from("operational_sessions").select("id,started_at,last_event_at,ended_at,status,closure_reason,chapter_count,confidence,probable_people_count")
    .eq("organization_id",ORG).eq("site_id",SITE).eq("camera_id",ENTRANCE).eq("session_type","visitor_stay")
    .gte("started_at",from).neq("status","open").order("started_at",{ascending:false}).limit(24),
   db.from("events").select("id,started_at,headline,tags").eq("organization_id",ORG).eq("site_id",SITE).eq("camera_id",ENTRANCE).is("deleted_at",null)
@@ -22,9 +23,19 @@ export async function loadDreamsMarketReview(organizationId:string){
  const chapters=ids.length?await db.from("operational_session_events").select("session_id,event_id,chapter_order").eq("organization_id",ORG).in("session_id",ids).order("chapter_order").limit(600):{data:[],error:null};
  if(chapters.error)return {status:"unavailable" as const,periods:[],gestures:[]};
  const eventIds=[...new Set((chapters.data??[]).map(c=>c.event_id))];
- const records=eventIds.length?await db.from("events").select("id,started_at,headline,camera_id").eq("organization_id",ORG).eq("site_id",SITE).eq("camera_id",ENTRANCE).in("id",eventIds).is("deleted_at",null):{data:[],error:null};
+ const records=eventIds.length?await db.from("events").select("id,started_at,ended_at,headline,camera_id,tags").eq("organization_id",ORG).eq("site_id",SITE).eq("camera_id",ENTRANCE).in("id",eventIds).is("deleted_at",null).or("human_verdict.is.null,human_verdict.not.in.(irrelevant,incorrect)"):{data:[],error:null};
  if(records.error)return {status:"unavailable" as const,periods:[],gestures:[]};
  const eventMap=new Map((records.data??[]).map(e=>[e.id,e]));
+ // Membership and the two authorized terminals were already verified by the
+ // receipt loader. Only then read this branch's internal synchronization windows.
+ // Never expose raw sync metadata or use a successful heartbeat as coverage.
+ let windows:{window_from:string;window_to:string}[]=[];
+ if(sourceComplete){
+  const result=await createAdminClient().from("pdv_legal_sync_batches").select("window_from,window_to")
+   .eq("organization_id",ORG).eq("branch_code","37766").eq("state","committed")
+   .lte("window_from",to).gte("window_to",from).order("window_from",{ascending:false}).limit(2500);
+  if(!result.error&&result.data&&result.data.length<2500)windows=result.data;
+ }
  const periods=(sessions.data??[]).flatMap(s=>{
   const evidence=(chapters.data??[]).filter(c=>c.session_id===s.id).flatMap(c=>{const e=eventMap.get(c.event_id);return e?[e]:[];});
   if(!evidence.length)return [];
@@ -34,8 +45,10 @@ export async function loadDreamsMarketReview(organizationId:string){
   const b=new Date(Math.min(Date.parse(to),Date.parse(end)+120000)).toISOString();
   // The loader verifies the receipt list, not continuity of PDV sync windows.
   // No absence claim or individual purchase conclusion is possible here.
-  const fiscal=marketFiscalContext(sales.sales.filter(r=>r.branchCode==="37766"&&r.cameraId===CHECKOUT),a,b,false);
-  return [{id:s.id,startedAt:s.started_at,endedAt:end,evidence:evidence.slice(0,6),chapterCount:s.chapter_count,closureReason:s.closure_reason,windowFrom:a,windowTo:b,fiscal,sourceComplete}];
+  const accessState=marketAccessPeriod(evidence,s.probable_people_count);
+  const syncComplete=sourceComplete&&accessState!=="unconfirmed"&&hasMarketFiscalCoverage(windows,a,b);
+  const fiscal=marketFiscalContext(sales.sales.filter(r=>r.branchCode==="37766"&&r.cameraId===CHECKOUT),a,b,syncComplete);
+  return [{id:s.id,startedAt:s.started_at,endedAt:end,evidence:evidence.slice(0,6),chapterCount:s.chapter_count,closureReason:s.closure_reason,windowFrom:a,windowTo:b,fiscal,sourceComplete,accessState,syncComplete}];
  });
  return {status:"ok" as const,periods,gestures:gestures.data??[]};
 }
