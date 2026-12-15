@@ -1,6 +1,6 @@
 import {matchesPaidFiscalCount,finalizeV4Sale,type V4Fiscal} from "./local-pdv-v4-policy";
 import {multipartManifest,multipartSamplesCover,type MultipartClip} from "./multipart-v4-policy";
-import {selectContinuousCounterReviewIndices} from "./counter-review-selection";
+import {selectContinuousCounterReviewIndices,selectLegacyContextIndices} from "./counter-review-selection";
 
 export type LegacyPart=MultipartClip&{analysis_zone_id:string|null};
 export function legacyMultipartManifest(rows:readonly LegacyPart[],moduleId:string,now=Date.now()){
@@ -8,7 +8,7 @@ export function legacyMultipartManifest(rows:readonly LegacyPart[],moduleId:stri
  return multipartManifest(rows.map(r=>({...r,local_module_id:null,visual_submitted:false})),now);
 }
 export type JointFrame={partIndex:number;offsetMs:number;evidenceId:string;sha256:string;score:number};
-export function selectJointFrames<T extends JointFrame>(frames:readonly T[],parts:Parameters<typeof multipartSamplesCover>[0],limit:number):T[]{
+export function selectJointFrames<T extends JointFrame>(frames:readonly T[],parts:Parameters<typeof multipartSamplesCover>[0],limit:number,contextual=false):T[]{
  if(limit<parts.length||limit>64||!multipartSamplesCover(parts,frames,512))throw Error("joint_frame_coverage");
  const groups=parts.map(p=>frames.filter(f=>f.partIndex===p.partIndex));
  const budgets=groups.map(()=>1);
@@ -17,7 +17,7 @@ export function selectJointFrames<T extends JointFrame>(frames:readonly T[],part
   if(!i||i.weight<0)break;
   budgets[i.i]=budgets[i.i]!+1;
  }
- const selected=groups.flatMap((g,i)=>budgets[i]===1?[g.reduce((best,f)=>f.score>best.score?f:best)]:selectContinuousCounterReviewIndices(g,budgets[i]!).map(j=>g[j]!));
+ const selected=groups.flatMap((g,i)=>budgets[i]===1?[g.reduce((best,f)=>f.score>best.score?f:best)]:(contextual?selectLegacyContextIndices(g,budgets[i]!):selectContinuousCounterReviewIndices(g,budgets[i]!)).map(j=>g[j]!));
  if(!multipartSamplesCover(parts,selected,limit))throw Error("joint_frame_coverage");
  return selected;
 }
