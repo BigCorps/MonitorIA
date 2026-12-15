@@ -101,10 +101,12 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
   const attempts=Number(row.attempts),errorCode=v.errorCode??"agent_capture_failed",now=Date.now();
   const unavailable=cloudCapture?!pdvCloudClipCanRetry(attempts,row.requested_start_at,now,PDV_SALE_CLIP_SOURCE_WINDOW_MS,errorCode):attempts>=PDV_NORMAL_CLIP_ATTEMPTS;
   if(cloudCapture)console.warn("pdv_cloud_capture_failure",{requestId,attempts,errorCode,terminal:unavailable});
+  const localWindows=!!row.local_module_id&&agent.platform==="win32";
+  if(localWindows)console.warn("pdv_local_capture_failure",{requestId,attempts,errorCode,terminal:unavailable});
   const completed=await admin.from("pdv_sale_clips").update({
     status:unavailable?"unavailable":"retry",claim_token:null,lease_expires_at:null,
     next_attempt_at:new Date(now+(cloudCapture?pdvCloudClipRetryDelayMs(attempts):pdvClipRetryDelayMs(attempts))).toISOString(),
-    error_code:unavailable&&!cloudCapture?"retry_exhausted":errorCode,updated_at:new Date().toISOString(),
+    error_code:unavailable&&!cloudCapture&&!localWindows?"retry_exhausted":errorCode,updated_at:new Date().toISOString(),
   }).eq("id",requestId).eq("claim_token",v.claimToken).eq("status","claimed").select("id").maybeSingle();
   if(completed.error||!completed.data)return response({ok:false,error:"completion_conflict"},409);
   return response({ok:true,status:unavailable?"unavailable":"retry"});
