@@ -142,7 +142,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
    },
    second:async()=>{const second=await prepare(selectJointFrames(selected,manifest.manifest,32),false);stageEvidence.second=provenance(second);providerAttempts++;return reviewContinuousSaleCounter(second);},
    third:async()=>{
-    const contextual=selectJointFrames(images,manifest.manifest,24);
+    const contextual=selectJointFrames(images,manifest.manifest,24,true);
     stageEvidence.third=provenance(contextual);
     providerAttempts++;const r=await reviewV4WithReceipt(contextual,receipt,"attended_legacy",false,true);
     return {count:r.count,observed:contextualObservedCount(r.observation,contextual.length,24),observation:z.object({visibility:z.string(),uncertainty:z.string(),zeroObserved:z.boolean(),zeroEvidenceFrames:z.array(z.number()),distinctGroups:z.array(z.object({quantity:z.number(),frameNumbers:z.array(z.number())}))}).safeParse(r.observation).data??null,usage:r.usage};
