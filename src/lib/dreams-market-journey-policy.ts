@@ -80,3 +80,53 @@ export function evaluateMarketJourneyContinuity<T extends MarketJourneyChapter>(
  }
  return {state:"possible_session_roundtrip" as const,reason:"ordered_session_evidence_not_identity",window:{from:entry.started_at,to:exit.ended_at},evidence:sequence};
 }
+
+// Generic read-only reconciliation of a journey interval and authorized fiscal
+// terminals. Multiple sales/cancellations can coexist. No buyer association,
+// no item attribution and no change to the fiscal sale's original verdict.
+export type MarketTerminalReceipt=MarketReceipt&{terminalId:string;branchCode:string;cameraId:string};
+export type MarketTerminalBinding={terminalId:string;branchCode:string;cameraId:string};
+export function reconcileMarketJourneyFiscal<T extends MarketTerminalReceipt>(input:{
+ receipts:readonly T[];bindings:readonly MarketTerminalBinding[];start:string;end:string;
+ coverageComplete:boolean;localJourneyEvidence:boolean;
+}){
+ const states=["paid","paid_with_partial_cancellation","reversed","unpaid_full_cancellation","unpaid_other","unknown"] as const;
+ type State=typeof states[number];
+ const counts=()=>({paid:0,paid_with_partial_cancellation:0,reversed:0,unpaid_full_cancellation:0,unpaid_other:0,unknown:0});
+ const key=(b:MarketTerminalBinding)=>JSON.stringify([b.branchCode,b.terminalId,b.cameraId]);
+ const scope=new Set(input.bindings.map(key));
+ const a=Date.parse(input.start),b=Date.parse(input.end);
+ const validWindow=Number.isFinite(a)&&Number.isFinite(b)&&b>a;
+ const completeScope=scope.size>0&&scope.size===input.bindings.length&&input.bindings.every(r=>r.branchCode&&r.terminalId&&r.cameraId);
+ const terminals=input.bindings.map(binding=>({binding,counts:counts()}));
+ const totals=counts();
+ let invalid=false;
+ const seen=new Set<string>();
+ const matches:{receipt:T;state:State}[]=[];
+ for(const r of input.receipts){
+  if(!scope.has(key(r)))continue;
+  const opened=Date.parse(r.openedAt??r.receivedAt),received=Date.parse(r.receivedAt);
+  if(!Number.isFinite(opened)||!Number.isFinite(received)||received<opened){invalid=true;continue;}
+  if(!validWindow||opened>b||received<a)continue;
+  const id=JSON.stringify([key(r),r.key]);
+  if(!r.key||seen.has(id)){invalid=true;continue;}
+  seen.add(id);
+  const quantities=Number.isFinite(r.registeredUnits)&&Number.isFinite(r.cancelledUnits)&&r.registeredUnits>=0&&r.cancelledUnits>=0&&r.cancelledUnits<=r.registeredUnits;
+  let state:State="unknown";
+  if(r.isReversed===true)state="reversed";
+  else if(r.isReversed===false&&quantities){
+   if(r.hasPaymentRecord===true&&r.hasItemCancellation===false&&r.cancelledUnits===0)state="paid";
+   else if(r.hasPaymentRecord===true&&r.hasItemCancellation===true&&r.cancelledUnits>0&&r.cancelledUnits<r.registeredUnits)state="paid_with_partial_cancellation";
+   else if(r.hasPaymentRecord===false&&r.hasItemCancellation===true&&r.registeredUnits>0&&r.cancelledUnits===r.registeredUnits)state="unpaid_full_cancellation";
+   else if(r.hasPaymentRecord===false&&r.hasItemCancellation===false&&r.cancelledUnits===0)state="unpaid_other";
+  }
+  totals[state]++;
+  terminals.find(t=>key(t.binding)===key(r))!.counts[state]++;
+  matches.push({receipt:r,state});
+ }
+ const complete=Boolean(input.coverageComplete&&input.localJourneyEvidence&&validWindow&&completeScope&&!invalid);
+ // A no-receipt interval is context, not evidence that a particular person
+ // failed to pay. Even a sole receipt needs independent checkout evidence.
+ const state=!complete?"incomplete":matches.length===0?"no_receipt_in_window":"receipts_in_window";
+ return {state,complete,totals,terminals,matches,individualAttribution:"unconfirmed" as const};
+}

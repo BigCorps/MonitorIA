@@ -2,7 +2,7 @@ import "server-only";
 import {createClient} from "@/src/lib/supabase/server";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {createAdminClient} from "@/src/lib/supabase/admin";
-import {marketFiscalContext,hasMarketFiscalCoverage,evaluateMarketJourneyContinuity} from "./dreams-market-journey-policy";
+import {marketFiscalContext,hasMarketFiscalCoverage,evaluateMarketJourneyContinuity,reconcileMarketJourneyFiscal} from "./dreams-market-journey-policy";
 const ORG="551ce365-83ed-40b4-9b28-574e0adb228f",SITE="46846a70-9043-4a6f-917e-b75513e71c5c";
 const ENTRANCE="95e7288a-575b-4921-872e-8300837b93bf",CHECKOUT="0d161b00-3643-4908-a40b-e22f90f16c2e";
 export async function loadDreamsMarketReview(organizationId:string){
@@ -50,8 +50,14 @@ export async function loadDreamsMarketReview(organizationId:string){
   const a=new Date(Math.max(Date.parse(from),rawFrom)).toISOString();
   const b=new Date(Math.min(Date.parse(to),rawTo)).toISOString();
   const syncComplete=sourceComplete&&accessState!=="unconfirmed"&&rawFrom>=Date.parse(from)&&rawTo<=Date.parse(to)&&hasMarketFiscalCoverage(windows,a,b);
-  const fiscal=marketFiscalContext(sales.sales.filter(r=>r.branchCode==="37766"&&r.cameraId===CHECKOUT),a,b,syncComplete);
-  return [{id:s.id,startedAt:start,endedAt:finish,evidence:(continuity.window?continuity.evidence:evidence).slice(0,6),chapterCount:s.chapter_count,closureReason:s.closure_reason,windowFrom:a,windowTo:b,fiscal,sourceComplete,accessState,syncComplete,continuityReason:continuity.reason}];
+  const scopedSales=sales.sales.filter(r=>r.branchCode==="37766"&&r.cameraId===CHECKOUT);
+  const fiscal=marketFiscalContext(scopedSales,a,b,syncComplete);
+  const journeyFiscal=reconcileMarketJourneyFiscal({
+   receipts:scopedSales,bindings:(sales.reportBindings??[]).filter(b=>b.branchCode==="37766"&&b.cameraId===CHECKOUT),
+   start:a,end:b,coverageComplete:syncComplete,
+   localJourneyEvidence:continuity.window!==null&&continuity.evidence.length>0&&continuity.evidence.every(e=>e.tags?.includes("market_local_evidence")),
+  });
+  return [{id:s.id,startedAt:start,endedAt:finish,evidence:(continuity.window?continuity.evidence:evidence).slice(0,6),chapterCount:s.chapter_count,closureReason:s.closure_reason,windowFrom:a,windowTo:b,fiscal,journeyFiscal,sourceComplete,accessState,syncComplete,continuityReason:continuity.reason}];
  });
  return {status:"ok" as const,periods,gestures:gestures.data??[]};
 }
