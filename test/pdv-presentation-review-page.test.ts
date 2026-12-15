@@ -45,3 +45,27 @@ test("scan cap never invents exact zero when older authorized rows remain",async
  const out=await scanPresentationPage({filter:"difference",maxBatches:1,now,read:async()=>({connected:true,sales:[row],nextCursor:{key:row.key,receivedAt:row.receivedAt}}),evidence:async()=>new Map([[row.key,visual("compatible")]])});
  assert.equal(out.sales.length,0);assert.equal(out.reviewTotal,null);assert.ok(out.nextCursor);
 });
+
+test("estimate-review filter excludes processing, divergence, compatibility and missing video",()=>{
+ const s=sale(1);
+ assert.equal(matchesPresentation(s,visual("unverified"),"estimate_review",now),true);
+ for(const state of ["pending","compatible","difference"] as const)assert.equal(matchesPresentation(s,visual(state),"estimate_review",now),false);
+ assert.equal(matchesPresentation(s,{...visual("unverified"),videoStatus:"incomplete"},"estimate_review",now),false);
+ const withoutCount={...visual("unverified"),localPreview:undefined,comparison:undefined};
+ assert.equal(matchesPresentation(s,withoutCount,"estimate_review",now),true);
+ assert.equal(matchesPresentation(s,{...withoutCount,reviewPending:true},"estimate_review",now),false);
+});
+test("estimate review matches before slicing pages, even beyond the first 40 sales",async()=>{
+ const rows=Array.from({length:70},(_,i)=>sale(i+1));
+ const read=async(cursor:{key:string;receivedAt:string}|null)=>{
+  const start=cursor?rows.findIndex(s=>s.key===cursor.key)+1:0;
+  const sales=rows.slice(start,start+20),last=sales.at(-1);
+  return {connected:true,sales,reviewScope:"server_range" as const,nextCursor:last&&start+20<rows.length?{key:last.key,receivedAt:last.receivedAt}:null};
+ };
+ const evidence=async(sales:readonly PdvMonitoringSale[])=>new Map(sales.map(s=>[s.key,visual(Number(s.key.slice(5))>45?"unverified":"compatible")]));
+ const first=await scanPresentationPage({filter:"estimate_review",limit:20,read,evidence,now});
+ assert.deepEqual(first.sales.map(s=>s.key),rows.slice(45,65).map(s=>s.key));
+ const second=await scanPresentationPage({filter:"estimate_review",limit:20,read,evidence,now,cursor:first.nextCursor});
+ assert.deepEqual(second.sales.map(s=>s.key),rows.slice(65).map(s=>s.key));
+ assert.equal(second.nextCursor,null);
+});
