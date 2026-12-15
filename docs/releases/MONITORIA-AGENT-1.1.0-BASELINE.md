@@ -1,10 +1,10 @@
 # MonitorIA Agent 1.1.0 — baseline oficial
 
-Estado de 14/12/2026: consolidação de código-fonte. **Não é uma versão publicada nem homologação integral.**
+Estado de 15/12/2026: consolidação de código-fonte. **Não é uma versão publicada nem homologação integral.**
 
 ## Fonte da verdade
 
-- MonitorIA: desenvolvimento do Agent, backend, contratos, onboarding e integração de vendas na main. Baseline fiscal obrigatória: [PR #327](https://github.com/BigCorps/MonitorIA/pull/327), commit [`426171a6bc28974172364e526858d899a1f570ee`](https://github.com/BigCorps/MonitorIA/commit/426171a6bc28974172364e526858d899a1f570ee) (Syndata Hotfix 3.02). Todos os candidatos posteriores devem preservar esta correção.
+- MonitorIA: desenvolvimento do Agent, backend, contratos, onboarding e integração de vendas na main. Baseline fiscal obrigatória: [PR #327](https://github.com/BigCorps/MonitorIA/pull/327), commit [`426171a6bc28974172364e526858d899a1f570ee`](https://github.com/BigCorps/MonitorIA/commit/426171a6bc28974172364e526858d899a1f570ee) (Syndata Hotfix 3.02). Todos os candidatos posteriores devem preservar esta correção e a baseline de evidência fiscal `5a4e81542c13c506fb8a7e03f662192f91c37017`.
 - MonitorIA-Inference: main consolidada em [`ce8384d754f9181c60e905eeeb13343c714e6187`](https://github.com/BigCorps/MonitorIA-Inference/commit/ce8384d754f9181c60e905eeeb13343c714e6187), por merge da [PR #10](https://github.com/BigCorps/MonitorIA-Inference/pull/10). Inclui a linhagem operacional, a documentação da main anterior e a correção temporal da VM (`2d9b57f`). A árvore é idêntica à candidata consolidada `c57251b8`.
 - MonitorIA-Downloads: distribuição e qualificação em runner GitHub Actions, a partir de SHAs fixados e acesso de leitura aos repositórios privados. [Workflow de qualificação do Inference](https://github.com/BigCorps/MonitorIA-Downloads/blob/main/.github/workflows/validate-inference-main-consolidation.yml). Não copiar código-fonte, logs privados, segredos ou artefatos não aprovados para o repositório público.
 
@@ -17,8 +17,8 @@ PRs Inference #1 e #5 já constavam integradas; #2, #3, #4, #6, #7 e #8 foram en
 ## Próximas etapas (executar sequencialmente)
 
 1. Concluir qualificação da baseline do Inference pelo Downloads ou ambiente isolado autorizado. Fixar SHA e registrar resultado.
-2. Integrar runtime e captura compartilhada ao Agent, YOLOX, rastreamento, perfis/zonas, OpenCLIP qualificado, Qwen seletivo e fiscal prioritário. Reaproveitar o código existente.
-3. Gerenciador adaptativo de recursos: CPU/RAM/GPU/disco, isolamento de captura e integração fiscal, filas duráveis e limpeza segura após confirmação.
+2. Integrar runtime e captura compartilhada ao Agent, YOLOX, rastreamento, perfis/zonas, OpenCLIP qualificado, Qwen seletivo e fiscal prioritário. Reaproveitar o código existente. A preservação e recuperação das evidências fiscais é requisito transversal desde esta etapa; ver complemento abaixo.
+3. Gerenciador adaptativo de recursos: CPU/RAM/GPU/disco, isolamento de captura e integração fiscal, filas duráveis, retenção adaptativa e limpeza segura após confirmação.
 4. Scanner curto e interrompível: recomendações de capacidade convencional e fiscal (vendas/hora), sem limite artificial; proteger os recursos do computador e a operação do caixa.
 5. Conexão automática à VM: reutilizar [CLOUD-SELF-SERVICE-HANDOFF](../operations/CLOUD-SELF-SERVICE-HANDOFF.md), provisionador e MediaMTX existentes. Autorizações específicas de autosserviço, vínculo exato de câmera/local/organização, RTMP/RTSP, capacidade e isolamento, primeiro quadro, recuperação, revogação e rollback. Preservar o caminho assistido para métodos não homologados e o onboarding local.
 6. Preservar PDV Legal, Syndata, webhooks e futura importação Nextar; incorporar obrigatoriamente o Hotfix 3.02, upgrade fiscal não destrutivo, independência de serviços e telemetria de sincronização efetiva conforme seção abaixo; não migrar clientes ativos por conta própria. Fiscal V4: Qwen primeiro, Luna somente se necessário, terceira análise contextual somente se a segunda não confirmar; zero IA externa no novo fluxo convencional.
@@ -62,3 +62,64 @@ As mudanças de runtime, monitoramento central e empacotamento continuam a ser i
 ### Entrada da etapa 2 — captura compartilhada
 
 Inspeção inicial em 14/12: [PR #274](https://github.com/BigCorps/MonitorIA/pull/274), head `7047a49fd3729c757255d6e2df8916fd7240ed60`, possui quatro commits exclusivos e diverge em 340 commits da main fiscal/documental usada na qualificação. Reaproveitar somente alterações necessárias, adaptadas à main atual; não mesclar o piloto inteiro ou reinstalar seu executável. O piloto usa a timeline RTSP existente, quadros coloridos adaptativos, IPC autenticado e escopo máximo de duas câmeras. A entrada desktop 1.0.9 delega ao runtime v106, e o entrypoint fiscal v109 é independente. Integrar sem duplicar captura, preservar ambos os entrypoints e as identidades. Antes de alterar runtime, confrontar ainda PRs #324/#323, API de perfil e contrato de publicação da main; proteger o PDV 3.02. Nenhuma alteração de runtime da etapa 2 foi aplicada nesta rodada.
+
+
+## Complemento obrigatório — preservação e recuperação de evidências fiscais (15/12/2026)
+
+**Princípio:** primeiro preservar a evidência, depois enviar, confirmar e analisar. Uma falha posterior não pode invalidar mídia corretamente capturada; a garantia está sujeita a cobertura real, autorização, integridade, capacidade física e limites de retenção. Não completar artificialmente trechos ausentes.
+
+### Fonte e incidente
+
+Os cinco commits são ancestrais ou iguais à main inspecionada em `5a4e81542c13c506fb8a7e03f662192f91c37017`:
+
+- `fee6a646c51b446e546e4933ba6f2c7841d6404f`: separar manutenção de solicitações vencidas e capturas novas.
+- `18ff13091f5d5add1ff31ff7227661c47e969e77`: proteger segmentos antes da espera pelo FFmpeg e alternar prioridade.
+- `a76a61aeb60775a591bc31e52e40c6dc3aeca3bf`: cache temporário de MP4.
+- `6592f3cd33a2d93be8f0301055c1872994b62549`: manter vídeo durante confirmação ambígua.
+- `5a4e81542c13c506fb8a7e03f662192f91c37017`: regressões de preservação no prebuild.
+
+Consultar sempre os commits posteriores da main. Não reverter mudanças de outras frentes nem reutilizar versões antigas do runtime. Incidente relatado pelo proprietário: venda Bom Preço 16824, 15/12, atendimento 15h37–15h41, dois trechos sem evidência após cinco tentativas; reinício PostgreSQL, timeouts Vercel, fila de acontecimentos acima de 220 e lentidão estrutural, sem reconexão RTSP registrada. A causa exata dos segmentos ausentes NÃO foi comprovada. Não atribuir perda definitivamente ao backend ou à câmera.
+
+### Inventário do código na baseline
+
+- `agent/src/v102/timeline.ts`: seleção e proteção dos segmentos fiscais antes da aquisição do worker; alternância fiscal/comum, liberação em finally, prazo de espera de 30 s, buffer fiscal de aproximadamente 35 min. Há mecanismos persistentes de evidência comum; não assumir que os intervalos fiscais pendentes estejam protegidos persistentemente após restart.
+- `agent/src/integrations/fiscal-clip-cache.ts`: até quatro MP4 por câmera, 45 min, 100 MiB por arquivo; identidade vinculada à solicitação/câmera/zona/loja/terminal/parte/intervalo, SHA-256, metadados locais sem URLs assinadas ou tokens; orçamento global existente e reserva de pelo menos 4 GiB ou 5% do volume. Cache é best effort: pode recusar armazenamento por quota ou espaço, expira por idade, e não constitui garantia de preservação ilimitada até ACK. Teto teórico de payload 400 MiB/câmera, mais arquivos temporários durante cópia e metadados; não confundir com consumo medido.
+- `agent/src/integrations/sale-clip-worker.ts`: reaproveita cache válido, valida duração/cobertura, faz upload e miniatura em paralelo; tenta confirmação idempotente duas vezes e conserva cache se resposta ambígua. Ainda executa submitTemporal antes da confirmação; falha de upload/miniatura pode cair em erro genérico, e o flag uploaded é atribuído após ambos retornarem. Avaliar recuperação de upload parcial ou confirmado com miniatura falha, preservação de estado de entrega entre reinícios e prevenção de reenvio de IA.
+- `src/pdv-legal/sale-clip-recovery.ts`: cinco tentativas normais, oito para MP4 já enviado, janela de recuperação de upload de 24h; cloud opt-in tem orçamento separado de oito tentativas sujeito à janela de origem de 35 min. 24h de recuperação de upload não implica autorização automática para captura local antiga. Compatibilizar backend, claims, URLs, retenção e retomada antes de ampliar cache.
+- `app/api/agent/pdv/sale-clips/pending/route.ts`, `complete/route.ts`, recuperação de mídia já enviada e `package.json`: preservar manutenção separada da captura nova, escopo de organização/câmera e confirmação real. O prebuild inclui `test/agent-pdv-sale-clip-worker.test.ts` e `test/pdv-uploaded-video-recovery.test.ts`; isso não prova execução dos testes nem homologação física.
+
+### Arquitetura e gates de implementação
+
+1. Uma única timeline e arquitetura de recuperação, sem decodificadores extras, mecanismos concorrentes ou redução de critérios de duração/cobertura. Separar captura, preservação, montagem, upload, confirmação e IA em estados duráveis, com identidade imutável por venda/parte e autorização revalidada. Proteger intervalos fiscais conhecidos antes da fila FFmpeg; liberar reservas em cancelamento/erro/timeout; avaliar pinagem fiscal persistente reaproveitando a infraestrutura existente. Alternar com acontecimentos comuns, manter limites de concorrência e impedir starvation.
+2. Preservar MP4 válido e íntegro até ACK efetivo dentro de política autorizada e capacidade disponível. Reabrir após restart; não remontar mídia válida; renovar URL/claim, confirmar idempotentemente e distinguir envio completo/miniatura/ACK ambíguo. Não declarar erro de captura por falha posterior; manter motivo original após tentativas. Não persistir segredos, não recuperar mídia revogada/fora de escopo. Quando não houver espaço ou expirar autorização, registrar perda/limitação real e não inventar evidência.
+3. Gerenciador adaptativo: medir bitrate/bytes por câmera, disco livre, número de câmeras, idade/quantidade das solicitações e vendas conhecidas, API indisponível, CPU/RAM e fila; preservar seletivamente intervalos conhecidos, inclusive eventos comuns. Avaliar janela maior que 35 min somente quando viável e respeitando privacidade, política comercial e espaço. Harmonizar prazo de recuperação do backend com cache e segmentos; não elevar indiscriminadamente 45 min/4 arquivos/100 MiB nem tornar retenção ilimitada. Medir custo adicional de disco, cópia/hash e fila por equipamento, sem repetir benchmarks da VM.
+4. Vídeo disponível após validação e confirmação, mesmo com IA pendente: status Processando, retomada automática e resultados intermediários duráveis. Evitar submissões externas duplicadas; preservar Qwen prioritário e até três etapas fiscais condicionais, compatível/divergência/revisar, múltiplos vídeos, perfis/zonas, regras de cancelamento e Hotfix Syndata 3.02. Não alterar modelos/prompts ou políticas visuais neste complemento.
+5. Diagnóstico sanitizado por fase: segmentos indisponíveis, cobertura insuficiente, RTSP interrompido, sem novos quadros, FFmpeg falhou/prazo excedido, CPU/RAM/disco, upload, miniatura, confirmação, lease expirado e backend indisponível. Conservar causa original mesmo após tentativas esgotadas, separar fiscal de acontecimentos comuns.
+6. Telemetria por câmera/host: último quadro, último segmento fechado, reconexões RTSP, janela real, remoções por expiração/pressão, MP4 preservados, aguardando envio/ACK, idade do pedido mais antigo, tempos de fila FFmpeg/montagem/upload/ACK, CPU/RAM/disco, último erro fiscal e recuperações automáticas. Integrar aos contratos existentes de saúde; distinguir câmera, host, rede, Agent e infraestrutura sem expor mídia, dados pessoais ou segredos.
+
+### Matriz de homologação obrigatória (não marcar sem evidência)
+
+| Caso | Evidência de aceitação |
+|---|---|
+| Supabase indisponível durante venda | Intervalo capturado preservado, solicitação tardia recuperada se cobertura autorizada disponível |
+| Vercel indisponível durante envio | MP4 preservado, recuperação autorizada sem montagem repetida |
+| Internet do cliente interrompida | Captura local continua, filas duráveis retomam |
+| Câmera desconectada | Lacuna real sinalizada, sem preencher ou declarar cobertura integral |
+| Reinício com vídeos pendentes | Estado/arquivos íntegros e elegíveis retomados |
+| Upload concluído, ACK perdido | Mesmo identificador e conteúdo, confirmação idempotente, sem IA duplicada |
+| Resposta duplicada | Sem duplicar evidência, vendas, análises ou cobrança |
+| URLs expiradas | Renovação autorizada, reaproveitamento do arquivo |
+| Venda multipartes | Todas as partes reais vinculadas, sem promover incompletude |
+| Fila extensa de acontecimentos | Prioridade equilibrada e sem abandono de eventos comuns |
+| CPU/RAM sob pressão | Limites preservados e diagnóstico de degradação |
+| Disco próximo do limite | Respeito à reserva e orçamento, evidência prioritária preservada quando viável |
+| Arquivo corrompido | SHA-256/integridade recusam arquivo, recuperação segura ou falha específica |
+| Mudança de câmera/zona/autorização | Revalidar escopo, sem uso cruzado/revogação ignorada |
+| IA indisponível | Vídeo confirmado acessível; Processando; sem chamadas redundantes |
+| Normalização de infraestrutura | Retomar filas e confirmar arquivos reais sem duplicidade |
+
+Rodar regressões unitárias existentes e testes reais isolados com FFmpeg e armazenamento, Windows e Linux; provar recuperação efetiva de bytes, duração, cobertura, identidade, confirmação e integridade, não só HTTP 200. Testes sintéticos não provam recuperação real dos 16 cenários. Registrar consumo adicional medido, arquivos alterados, SHAs, resultados, limitações e procedimento de upgrade/rollback. Preservar spool, metadados e SQLite/ledger fiscal durante upgrade; rollback de código sem restaurar estado antigo ou invalidar mídia pendente. Não instalar em clientes ativos antes da homologação.
+
+### Ordem de trabalho
+
+Aplicar este complemento transversalmente desde integração de captura do Inference, passando por gerenciador adaptativo e telemetria fiscal até qualificação nativa e publicação. Nenhum Agent 1.1.0 será distribuído sem os gates de evidência e do Hotfix 3.02. Nesta rodada, incorporação do requisito e inventário; alterações de runtime e homologação física ainda pendentes.
