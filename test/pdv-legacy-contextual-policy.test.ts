@@ -16,3 +16,23 @@ test("one chronological review budget covers each of up to four parts",()=>{
  assert.deepEqual(legacyContextFrameBudgets(5),[]);
  assert.equal(legacyContextJobSchema.safeParse({}).success,false);
 });
+
+import {selectLegacyContextIndices} from "../src/pdv-legal/counter-review-selection";
+import {contextualEvidenceCount,contextualObservedCount} from "../src/pdv-legal/local-pdv-v4-policy";
+test("legacy third-pass sampling spans the entire checkout even when no activity was detected",()=>{
+ const offsets=Array.from({length:64},(_,i)=>Math.round(250+i*54467/63));
+ const samples=offsets.map((offsetMs,i)=>({evidenceId:String(i),sha256:String(i),offsetMs,score:0}));
+ const selected=selectLegacyContextIndices(samples,24).map(i=>samples[i]!.offsetMs);
+ assert.equal(selected.length,24);
+ assert.equal(selected[0],offsets[0]);assert.equal(selected.at(-1),offsets.at(-1));
+ assert.ok(selected.filter(t=>t<10000).length<=7);
+ assert.ok(selected.filter(t=>t>40000).length>=5);
+ assert.ok(selected.every((n,i)=>i===0||n>selected[i-1]!));
+});
+test("24-frame evidence is opt-in for legacy; no regression for V4's default 12-frame contract",()=>{
+ const result={visibility:"sufficient",uncertainty:"none",distinctGroups:[{description:"small items",quantity:7,frameNumbers:[15,24]}],zeroObserved:false,zeroEvidenceFrames:[]};
+ assert.equal(contextualEvidenceCount(result,24),null);
+ assert.equal(contextualEvidenceCount(result,24,24),7);
+ assert.equal(contextualObservedCount(result,23,24),null);
+ assert.equal(contextualEvidenceCount({...result,visibility:"partial"},24,24),null);
+});
