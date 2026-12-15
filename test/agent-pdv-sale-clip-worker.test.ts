@@ -96,3 +96,30 @@ test("unconfirmed receipt retries only the exact completion and keeps the cached
  assert.equal(builds,1);assert.equal(removals,1);
  assert.ok(sent.every(body=>(body as {status:string}).status==="ready"));
 });
+
+import {makeFiscalClipCache} from "../agent/src/integrations/fiscal-clip-cache";
+import {mkdtemp,writeFile,readFile,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
+test("bounded cache reopens only exact fiscal identity and verified bytes",async()=>{
+ const root=await mkdtemp(path.join(tmpdir(),"monitoria-fiscal-cache-"));
+ let clock=Date.now();const disk=async()=>({bavail:20*1024**3,bsize:1,blocks:100*1024**3});
+ const cache=makeFiscalClipCache(async()=>root,()=>clock,disk);
+ try{
+  const source=path.join(root,"original.mp4"),bytes=Buffer.alloc(20000,5);
+  await writeFile(source,bytes);
+  await cache.store(job,source);
+  const entry=await cache.load({...job,claimToken:zone,signedUrl:"https://storage.example.com/reissued"});
+  assert.ok(entry);assert.deepEqual(await readFile(entry.path),bytes);entry.release();
+  assert.equal(await cache.load({...job,zoneId:camera}),null);
+  assert.equal(await cache.load({...job,clipStartsAt:"2026-11-11T18:47:51.000Z"}),null);
+  await writeFile(entry.path,Buffer.alloc(20000,6));
+  assert.equal(await cache.load(job),null,"changed bytes must never be reused");
+  await cache.store(job,source);
+  clock+=46*60_000;
+  assert.equal(await cache.load(job),null,"expired local evidence is never reused");
+  const full=makeFiscalClipCache(async()=>root,()=>clock,async()=>({bavail:1,bsize:1,blocks:100*1024**3}));
+  await full.store(job,source);
+  assert.equal(await full.load(job),null,"cache must respect the free-disk reserve");
+ }finally{await rm(root,{recursive:true,force:true});}
+});
