@@ -82,12 +82,21 @@ async function single(db:SupabaseClient,s:MultipartScope,c:Clip,zone:Zone){
  if(fresh.error||!fresh.data||!scope||!clipMatchesLocalCheckout(scope.scopes,fresh.data)||scope.zones.get(c.zone_id)?.zoneHash!==zone.zoneHash||!isOverdue(fresh.data.ready_at)||!sameSource(fresh.data,c))return "source_changed";
  // Reuse a completed Qwen result only for the same immutable video and
  // zone. The original lease and unique paid permit fence the VM/cron race.
- const prior=await db.from("pdv_local_inference_results").select("agent_id,organization_id,engine_revision,status,report,lease_id,video_sha256,zone_sha256").eq("clip_id",c.id).maybeSingle();
+ const prior=await db.from("pdv_local_inference_results").select("agent_id,organization_id,engine_revision,status,report,lease_id,lease_until,video_sha256,zone_sha256").eq("clip_id",c.id).maybeSingle();
  if(prior.error)return "source_changed";
  let lease=randomUUID(),qwen:number|null=null,qwenLimited=true;
+ const fallbackReport={engineRevision:"hybrid-v4",method:"pdv_local_qualification_v1",production:false,externalApiCalls:0,tracks:{status:"not_run",candidateCount:null,reason:"overdue_luna"},snapshots:{status:"not_run",candidateCount:null},reviewRouting:{needsComplement:true},qualityMode:"single_pass_pilot",routing:"luna_after_30_minutes"};
  if(prior.data){
   const r=prior.data;
-  if(r.organization_id!==org||r.agent_id!==s.agent||r.engine_revision!=="hybrid-v4"||!["candidate","inconclusive"].includes(r.status)||r.video_sha256!==c.content_sha256||r.zone_sha256!==zone.zoneHash||!r.lease_id||r.report?.reviewRouting?.needsComplement!==true)return "already_claimed";
+  if(r.organization_id!==org||r.agent_id!==s.agent||r.engine_revision!=="hybrid-v4"||!["candidate","inconclusive"].includes(r.status)||r.video_sha256!==c.content_sha256||r.zone_sha256!==zone.zoneHash||!r.lease_id)return "already_claimed";
+  if(r.report===null&&r.status==="inconclusive"&&Date.parse(r.lease_until)<=Date.now()){
+   // The expired Qwen lease produced no report and no paid review exists.
+   // Reuse its identity; CAS prevents replacing a result published meanwhile.
+   const recovered=await db.from("pdv_local_inference_results").update({report:fallbackReport,updated_at:new Date().toISOString()})
+    .eq("clip_id",c.id).eq("organization_id",org).eq("agent_id",s.agent).eq("engine_revision","hybrid-v4").eq("status","inconclusive")
+    .eq("lease_id",r.lease_id).eq("video_sha256",c.content_sha256!).eq("zone_sha256",zone.zoneHash).is("report",null).lte("lease_until",new Date().toISOString()).select("clip_id").maybeSingle();
+   if(recovered.error||!recovered.data)return "already_claimed";
+  }else if(r.report?.reviewRouting?.needsComplement!==true)return "already_claimed";
   const local=r.report?.tracks;
   qwen=local?.status==="candidate"&&Number.isSafeInteger(local.candidateCount)?Number(local.candidateCount):null;
   qwenLimited=local?.countLimited!==false||!Array.isArray(local?.uncertainties)||local.uncertainties.length!==0;
@@ -95,7 +104,7 @@ async function single(db:SupabaseClient,s:MultipartScope,c:Clip,zone:Zone){
   lease=r.lease_id;
  }else{
   const until=new Date(Date.now()+15*60000).toISOString();
-  const report={engineRevision:"hybrid-v4",method:"pdv_local_qualification_v1",production:false,externalApiCalls:0,tracks:{status:"not_run",candidateCount:null,reason:"overdue_luna"},snapshots:{status:"not_run",candidateCount:null},reviewRouting:{needsComplement:true},qualityMode:"single_pass_pilot",routing:"luna_after_30_minutes"};
+  const report=fallbackReport;
   const claimed=await db.from("pdv_local_inference_results").insert({clip_id:c.id,agent_id:s.agent,organization_id:org,video_sha256:c.content_sha256,zone_sha256:zone.zoneHash,lease_id:lease,lease_until:until,status:"inconclusive",engine_revision:"hybrid-v4",report,updated_at:new Date().toISOString()}).select("clip_id").maybeSingle();
   if(claimed.error||!claimed.data)return "already_claimed";
  }
