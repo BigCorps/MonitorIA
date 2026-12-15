@@ -1,3 +1,4 @@
+import {legacyCustomerFinal} from "./legacy-multipart-policy";
 import {fiscalUnitsComparable} from "./fiscal-quantity";
 import {loadSequentialVisualResolution,type SequentialVisualResolution} from "./sequential-visual-review";
 import {receiptRecoveryScope,receiptPartProcessing,receiptReviewPending} from "./receipt-processing-state";
@@ -342,7 +343,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         const review=counterReviews.get(p.id);return review&&p.status==="ready"&&p.analysis_state==="analyzed"&&review.count<=Number(p.analysis_counter_visible_items)?[{partIndex:p.part_index,count:review.count}]:[];
       }):[];
       const historicalPilotCounts=bomPrecoPilot?summarizeSyndataStoredCounts({parts,videoReady:complete==="ready",publishedCounts:independentByPart.map(p=>p.count),publishedByPart:independentByPart}):undefined;
-      const joint=decision?.joint;
+      const joint=decision?.joint&&bomPrecoPilot&&complete==="ready"&&fiscalUnitsComparable(sale.fiscalDetails)?{...decision.joint,final:legacyCustomerFinal(decision.joint.final)}:decision?.joint;
       const passLabel=(n:number|null|undefined)=>n==null?"Inconclusiva — quantidade não determinada":`${n} produto(s) identificados na venda completa`;
       const pilotCounts=joint&&complete==="ready"?{first:passLabel(joint.reports[0]?.count??joint.reports[0]?.observed),second:joint.stage>=2?passLabel(joint.reports[1]?.count):"Não necessária — primeira análise compatível",partial:false}:historicalPilotCounts;
       // For local receipts use the same persisted estimate as the period-wide
@@ -361,7 +362,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       }
       if(joint&&complete==="ready"){
         const final=joint.final;
-        comparison={...comparison,status:final.state==="compatible"?"no_clear_difference":final.state==="difference"?"possible_difference":"inconclusive",title:final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":"Revisar estimativa",summary:final.summary,possibleItems:final.found,recommendVideo:final.state!=="compatible",partialEvidence:final.state==="unverified"};
+        comparison={...comparison,status:final.state==="compatible"?"no_clear_difference":final.state==="difference"?"possible_difference":"inconclusive",title:final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":"Revisar estimativa",summary:final.summary,possibleItems:final.found,recommendVideo:final.state!=="compatible",partialEvidence:final.state==="unverified"||final.method==="insufficient_evidence"};
       }
       const modes=exact.map(c=>c.analysisMode);
       const mode=parts.length>0&&modes.length===parts.length&&modes.every(m=>m&&m===modes[0])?modes[0]:undefined;
@@ -369,7 +370,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const counterDescription=joint?undefined:bomPrecoPilot?publishedReview?.description:
         complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
       const anchorPreview=parts.length?localPreviews.get(parts[0]!.id):undefined;
-      const localPreview:LocalPdvPreview|undefined=complete==="ready"&&decision?.joint?{status:"candidate",multipart:true,first:decision.joint.reports[0]?.count??null,second:decision.joint.reports[1]?.count??null,description:decision.joint.final.summary,needsReview:decision.joint.final.state!=="compatible",final:decision.joint.final}:complete==="ready"&&(parts.length===1||anchorPreview?.multipart)?anchorPreview:undefined;
+      const localPreview:LocalPdvPreview|undefined=complete==="ready"&&joint?{status:"candidate",multipart:true,first:joint.reports[0]?.count??null,second:joint.reports[1]?.count??null,description:joint.final.summary,needsReview:joint.final.state!=="compatible",final:joint.final}:complete==="ready"&&(parts.length===1||anchorPreview?.multipart)?anchorPreview:undefined;
       result.set(sale.key,{
         ...(localPreview?{localPreview}:{}),
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
@@ -377,7 +378,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         // Interpret the existing OpenAI tracks as a concrete narrative, not
         // just a generic summary with movement category labels. A saved
         // summary remains available after the 24h temporary frames expire.
-        description:decision?.joint?.final.summary??(localDescriptions.length?localDescriptions.join(" "):null)??(preferred?.status==="analyzed"?preferred.description:null)??
+        description:joint?.final.summary??(localDescriptions.length?localDescriptions.join(" "):null)??(preferred?.status==="analyzed"?preferred.description:null)??
           persisted?.analysis_summary??preferred?.description??(
           parts.length?"A análise está sendo preparada. Confira o vídeo do atendimento quando disponível.":
           "Há vídeo próximo ao horário, mas a análise visual não foi associada."),
