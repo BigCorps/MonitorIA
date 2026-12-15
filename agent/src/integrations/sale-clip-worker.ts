@@ -49,7 +49,8 @@ export async function probePdvSaleVideo(filePath:string){
 }
 export async function createPdvSalePreview(filePath:string,signedUrl:string){
  const ffmpeg=await resolveFfmpeg();
- const previewPath=path.join(path.dirname(filePath),"preview.jpg");
+ const previewPath=path.join(path.dirname(filePath),path.basename(filePath)+".preview.jpg");
+ try{
  const output=await exec(ffmpeg,["-nostdin","-v","error","-ss","0.5","-i",filePath,
    "-frames:v","1","-vf","scale=640:-2:force_original_aspect_ratio=decrease:out_range=full,format=yuvj420p",
    "-c:v","mjpeg","-color_range","pc","-q:v","6","-y",previewPath],{timeout:20000,maxBuffer:65536,windowsHide:true});
@@ -67,6 +68,7 @@ export async function createPdvSalePreview(filePath:string,signedUrl:string){
  const response=await fetch(target,{method:"PUT",headers:{"x-upsert":"true"},body:form,signal,redirect:"error"});
  if(!response.ok)throw new Error("pdv_sale_preview_upload_failed");
  return {byteSize:bytes.length,sha256};
+ }finally{await rm(previewPath,{force:true}).catch(()=>undefined);}
 }
 export type PdvSaleClipWorkerDependencies=Readonly<{
  request:<T>(apiBaseUrl:string,agentToken:string,path:string,init?:RequestInit,timeoutMs?:number)=>Promise<T>;
