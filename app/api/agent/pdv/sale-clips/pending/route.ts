@@ -144,7 +144,14 @@ export async function GET(request:NextRequest){
       .abortSignal(budget);
     return true;
   };
-  if(pdvAndroid)after(maintainClaims);
+  // Authorized fiscal Agents already have a bounded source window and a
+  // fenced claim. Reaping old leases must not delay delivery of a fresh job.
+  // The maintenance predicates only mutate expired claims or ineligible rows.
+  const deferMaintenance=pdvAndroid||!!cloudCamera||(agent.platform==="win32"&&local.length>0);
+  if(deferMaintenance)after(async()=>{
+    try{if(!await maintainClaims())console.warn("pdv_clip_maintenance_deferred");}
+    catch{console.warn("pdv_clip_maintenance_deferred");}
+  });
   else if(!await maintainClaims())return unavailable();
 
   // The scoped policy throttles pre-session recovery and retires repeated
@@ -169,7 +176,7 @@ export async function GET(request:NextRequest){
     .in("camera_id",validIds).in("status",["pending","retry"]).lte("next_attempt_at",nowIso)
     .gt("expires_at",nowIso)
     .gte("requested_start_at",new Date(now-PDV_SALE_CLIP_SOURCE_WINDOW_MS).toISOString())
-    .order(pdvAndroid||local.length>0?"requested_end_at":"requested_start_at",{ascending:!(pdvAndroid||local.length>0)}).limit(8);
+    .order(pdvAndroid||local.length>0?"requested_end_at":"requested_start_at",{ascending:!(pdvAndroid||local.length>0)}).limit(8).abortSignal(AbortSignal.timeout(5000));
   const pending=await (cloudCamera?pendingQuery.or("attempts.lt."+PDV_NORMAL_CLIP_ATTEMPTS+",and(camera_id.eq."+cloudCamera+",local_module_id.is.null,attempts.lt."+PDV_CLOUD_CLIP_ATTEMPTS+")"):pendingQuery.lt("attempts",PDV_NORMAL_CLIP_ATTEMPTS));
   if(pending.error||!pending.data)return unavailable();
   const isAuthorized=(item:typeof pending.data[number])=>item.local_module_id?localGrantMatches(local,item):authorized.some(a=>a.cameraId===item.camera_id&&a.zoneId===item.zone_id&&a.branchCode===item.branch_code&&a.terminalId===String(item.terminal_id).toUpperCase());
