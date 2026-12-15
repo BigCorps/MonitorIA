@@ -77,3 +77,25 @@ export function guardDreamsMarketAccess(event:AnalyzedEvent,scope:MarketGestureS
  }
  return {...event,tags};
 }
+
+// Only the authenticated local ordinary bridge may certify this provenance.
+// Worker tags are claims, not trusted publication decisions.
+export function qualifyLocalMarketEvent(event:AnalyzedEvent,scope:MarketGestureScope&{
+ resolution:"local"|"background"|"qwen"|"inconclusive";
+ gaps:readonly string[];
+ anchors:readonly {frameId:string;capturedAt:string;sha256:string}[];
+}):AnalyzedEvent{
+ if(!resolveMarketVisualScope(scope.organizationId,scope.cameraId,scope.profile))return event;
+ const candidate=event.tags.includes("market_concealment_candidate");
+ const tags=event.tags.filter(t=>!t.startsWith("market_access_")&&!["market_concealment_candidate","market_concealment_review","market_gesture_unverified","market_local_evidence"].includes(t));
+ const clean={...event,tags};
+ if(scope.resolution==="background"||scope.resolution==="inconclusive"||scope.gaps.length)return clean;
+ const anchors=scope.anchors.filter(a=>Number.isFinite(Date.parse(a.capturedAt)));
+ if(new Set(anchors.map(a=>a.frameId)).size!==anchors.length||new Set(anchors.map(a=>a.sha256)).size!==anchors.length||new Set(anchors.map(a=>Date.parse(a.capturedAt))).size!==anchors.length||anchors.length<2)return clean;
+ const evidenceScope={...scope,frames:anchors};
+ let result=guardDreamsMarketAccess(clean,evidenceScope);
+ if(candidate&&scope.resolution==="qwen"&&anchors.length>=3){
+  result=guardDreamsMarketConcealment({...result,tags:[...result.tags,"market_concealment_candidate"]},evidenceScope);
+ }
+ return {...result,tags:[...new Set([...result.tags,"market_local_evidence"])]};
+}

@@ -4,6 +4,7 @@ import type { AuthenticatedAgentCamera } from "./agent-camera";
 import { AnalyzedEventSchema } from "../contracts/analyzed-event";
 import { CameraProfileSchema } from "../contracts/camera-profile";
 import { normalizeAnalyzedEventZones } from "./event-analysis";
+import { qualifyLocalMarketEvent } from "./dreams-market-visual-pilot";
 import type { FrozenEventAnalysisContext } from "./event-ingestion-context";
 import type { VisionPlanOutcome } from "../vision/types";
 
@@ -92,11 +93,14 @@ export type OrdinaryPublication = z.infer<typeof ordinaryPublication>;
 
 const emptyUsage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0, totalTokens: 0 };
 
-export function prepareOrdinaryCheckpoint(input: OrdinaryPublication, context: FrozenEventAnalysisContext) {
+export function prepareOrdinaryCheckpoint(input: OrdinaryPublication, context: FrozenEventAnalysisContext, receipt?:{organizationId:string;cameraId:string;startedAt:string}) {
   if (!input.canonical) return { event: null, checkpoint: null };
   if (input.profileRevision !== context.ordinaryProfileRevision) throw Error("ordinary_profile_mismatch");
   const profile = CameraProfileSchema.parse(context.cameraProfile);
-  const normalized = normalizeAnalyzedEventZones(input.canonical, new Set(profile.zones.map(zone => zone.id)), profile.visualEntities);
+  const base = normalizeAnalyzedEventZones(input.canonical, new Set(profile.zones.map(zone => zone.id)), profile.visualEntities);
+  const normalized = receipt&&receipt.cameraId===profile.cameraId?qualifyLocalMarketEvent(base,{
+    ...receipt,profile,frames:input.anchors,anchors:input.anchors,resolution:input.resolution,gaps:input.metrics.coverage.gaps,
+  }):base;
   const event = input.resolution === "inconclusive" ? {
     ...normalized, requiresReview: true, reviewReasons: [...new Set([...normalized.reviewReasons, input.reason])],
   } : normalized;

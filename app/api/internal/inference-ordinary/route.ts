@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
   }
   let prepared;
   try {
-    prepared = prepareOrdinaryCheckpoint(input, receipt.analysis_context);
+    prepared = prepareOrdinaryCheckpoint(input, receipt.analysis_context,{organizationId:scope.organizationId,cameraId:scope.cameraId,startedAt:receipt.started_at});
   } catch {
     return reply({ code: "profile_changed" }, 409);
   }
