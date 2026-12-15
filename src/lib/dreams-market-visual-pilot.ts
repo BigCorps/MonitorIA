@@ -32,3 +32,34 @@ export function guardDreamsMarketConcealment(event:AnalyzedEvent,scope:MarketGes
  }
  return {...event,primaryEventType:"unusual_activity",headline:"Possível colocação de produto em bolso ou bolsa",summary:action.description+" A sequência visual sugere manuseio de mercadoria; confira o vídeo e o registro de pagamento. Isso não comprova furto.",requiresReview:true,tags:[...new Set([...tags,"market_concealment_review"])],reviewReasons:[...new Set([...event.reviewReasons,"market_concealment_requires_review"])]};
 }
+
+// Zone 6 is both the access reference and an exterior exclusion region.
+// Never count occupancy there alone. Require a visible traversal with an
+// interior position for the same temporary track, on distinct captured frames.
+export const IDEAL_ACCESS_ZONE="db430466-c87b-4e12-9fde-651ad0506d5e";
+export const IDEAL_INTERIOR_ZONES=["56ec5efa-9347-4630-b4b6-28bbdcc9dc7c","85508045-7bf1-42f1-9502-f93efe265593","77209478-4f47-4d28-b953-3836f710ca8f"] as const;
+export function guardDreamsMarketAccess(event:AnalyzedEvent,scope:MarketGestureScope):AnalyzedEvent{
+ if(!isDreamsMarketVisualPilot(scope.organizationId,scope.cameraId))return event;
+ const tags=event.tags.filter(t=>!["market_access_entry_observed","market_access_exit_observed","market_access_roundtrip_observed"].includes(t));
+ const start=Date.parse(scope.startedAt);
+ const frames=[...new Set(scope.frames.map(f=>(Date.parse(f.capturedAt)-start)/1000).filter(Number.isFinite))];
+ const near=(t:number)=>Number.isFinite(t)&&frames.some(x=>Math.abs(x-t)<=1.5);
+ const trackIds=new Set(event.people.filter(p=>p.localTrackId&&p.confidence>=.75).map(p=>p.localTrackId));
+ const relations=event.entityRelations.filter(r=>r.subjectType==="person"&&r.objectType==="zone"&&r.confidence>=.8&&trackIds.has(r.subjectTrackId)&&near(r.offsetSeconds)&&!uncertainty.test(norm(r.description))&&r.objectTrackId&&r.zoneIds.includes(r.objectTrackId));
+ const inside=relations.filter(r=>r.relationType==="occupies"&&IDEAL_INTERIOR_ZONES.some(z=>z===r.objectTrackId));
+ const entry=relations.filter(r=>r.relationType==="enters"&&r.objectTrackId===IDEAL_ACCESS_ZONE&&inside.some(i=>i.subjectTrackId===r.subjectTrackId&&i.offsetSeconds-r.offsetSeconds>=2&&frames.some(a=>Math.abs(a-r.offsetSeconds)<=1.5&&frames.some(b=>b>a&&Math.abs(b-i.offsetSeconds)<=1.5))));
+ const exit=relations.filter(r=>r.relationType==="exits"&&r.objectTrackId===IDEAL_ACCESS_ZONE&&inside.some(i=>i.subjectTrackId===r.subjectTrackId&&r.offsetSeconds-i.offsetSeconds>=2&&frames.some(a=>Math.abs(a-i.offsetSeconds)<=1.5&&frames.some(b=>b>a&&Math.abs(b-r.offsetSeconds)<=1.5))));
+ const roundtrip=entry.some(e=>exit.some(x=>e.subjectTrackId===x.subjectTrackId&&x.offsetSeconds-e.offsetSeconds>=4&&inside.some(i=>i.subjectTrackId===e.subjectTrackId&&i.offsetSeconds>=e.offsetSeconds+2&&i.offsetSeconds<=x.offsetSeconds-2)&&frames.length>=3));
+ if(entry.length)tags.push("market_access_entry_observed");
+ if(exit.length)tags.push("market_access_exit_observed");
+ if(roundtrip)tags.push("market_access_roundtrip_observed");
+ // Do not suppress unrelated normal events or replace the merchandise review.
+ // Never publish an access classification merely because the model proposed it.
+ if(!entry.length&&!exit.length&&(event.primaryEventType==="person_entered"||event.primaryEventType==="person_exited")){
+  return {...event,tags,primaryEventType:"scene_change",headline:"Deslocamento próximo ao acesso",summary:"Movimentação observada, sem sequência suficiente para confirmar entrada ou saída da loja."};
+ }
+ if((entry.length||exit.length)&&event.primaryEventType==="no_relevant_change"){
+  return {...event,tags,primaryEventType:roundtrip?"other":entry.length?"person_entered":"person_exited",headline:roundtrip?"Passagem pelo acesso e interior observada":entry.length?"Possível entrada na loja":"Possível saída da loja",summary:"Sequência entre o acesso lateral e a circulação interna observada nos quadros. A jornada e o contexto fiscal precisam de conferência."};
+ }
+ return {...event,tags};
+}
