@@ -11,7 +11,7 @@ import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "./temporal-ingesti
 import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {readObject} from "./uploaded-clip-recovery";
-import {selectContinuousCounterReviewIndices} from "./counter-review-selection";
+import {selectLegacyContextIndices} from "./counter-review-selection";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
 import {reviewV4WithReceipt} from "./local-pdv-v4-contextual-review";
 import {contextualObservedCount} from "./local-pdv-v4-policy";
@@ -67,8 +67,8 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   // A complete receipt may have several clips; preserve order and refuse a
   // discontinuous/mismatched zone. Each part contributes to a single request.
   if(sources.some((s,i)=>i>0&&(Math.abs(Date.parse(s.seq.startedAt)-Date.parse(sources[i-1]!.seq.endedAt))>1000||!sameTemporalZone(s.zone.context,sources[0]!.zone.context))))throw Error("parts");
-  const budgets=legacyContextFrameBudgets(sources.length);
-  const selected=sources.flatMap((source,i)=>selectContinuousCounterReviewIndices(source.samples,budgets[i]!).map(j=>({source,frame:source.samples[j]!})));
+  const budgets=legacyContextFrameBudgets(sources.length).map(n=>n*2);
+  const selected=sources.flatMap((source,i)=>selectLegacyContextIndices(source.samples,budgets[i]!).map(j=>({source,frame:source.samples[j]!})));
   const prepared=await mapTemporalFramesBounded(selected,4,AbortSignal.timeout(65000),async({source,frame},_i,signal)=>{
    const raw=await readObject(db,PDV_TEMPORAL_BUCKET,frame.storagePath,frame.byteSize,"image/jpeg");
    if(!raw||raw.length!==frame.byteSize||hash(raw)!==frame.sha256||signal.aborted)throw Error("frame");
@@ -77,7 +77,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   });
   const hashes=new Set<string>();
   const images=prepared.filter(f=>{if(hashes.has(f.maskedSha256))return false;hashes.add(f.maskedSha256);return true;});
-  if(images.length<2||images.length>12||sources.some(s=>images.filter(i=>i.clipId===s.clip.id).length<2))throw Error("insufficient_frames");
+  if(images.length<2||images.length>24||sources.some(s=>images.filter(i=>i.clipId===s.clip.id).length<2))throw Error("insufficient_frames");
   evidence=images.map(({dataUrl,...ref})=>ref);
   const authorized=async()=>await stillEnabled(db,org,config)&&
     (await Promise.all(sources.map(async s=>{
@@ -92,7 +92,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   const result=await reviewV4WithReceipt(images,receipt,"attended_legacy");
   usage=result.usage;
   if(!await authorized()||(await readReceipt(db,config,job))?.fiscal.revision!==receipt.fiscal.revision){reason="scope_or_receipt_changed";}
-  else{count=result.count;observation=result.observation;observed=contextualObservedCount(result.observation,images.length);reason=result.reason;}
+  else{count=result.count;observation=result.observation;observed=contextualObservedCount(result.observation,images.length,24);reason=result.reason;}
  }catch{/* No retry or fabricated count; a lost permit remains consumed. */}
  // The audit result is diagnostic and contains no fiscal names or raw frames.
  // Model group descriptions are deliberately not persisted here, only counts,
