@@ -1,0 +1,54 @@
+"use client";
+import {useState,useRef} from "react";
+import {diagnoseSalesCsv,MAX_CSV_BYTES,type CsvDiagnostic} from "@/src/pdv/csv-sales-diagnostic";
+import styles from "./sales-file-diagnostic.module.css";
+
+export function SalesFileDiagnostic(){
+ const [file,setFile]=useState<File|null>(null),[provider,setProvider]=useState(""),[report,setReport]=useState<CsvDiagnostic|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const [sending,setSending]=useState(false),[sent,setSent]=useState("");
+ const input=useRef<HTMLInputElement>(null);
+ async function analyze(){
+  setReport(null);setError("");setSent("");
+  if(!file||!provider.trim()){setError("Informe o sistema utilizado e selecione um CSV.");return;}
+  if(!/\.csv$/i.test(file.name)||file.size>MAX_CSV_BYTES){setError("Selecione um arquivo CSV de até 750 KB.");return;}
+  setBusy(true);
+  try{setReport(diagnoseSalesCsv(new Uint8Array(await file.arrayBuffer())));}
+  catch(e){setError(e instanceof Error?e.message:"Não foi possível analisar o arquivo.");}
+  finally{setBusy(false);}
+ }
+ async function send(){
+  if(!report||!file||sending||busy||sent)return;
+  setSending(true);setError("");
+  try{
+   const body=new FormData();body.set("provider",provider.trim());body.set("file",file);
+   const response=await fetch("/api/integrations/sales-file-diagnostic",{method:"POST",body});
+   const result=await response.json();
+   if(!response.ok)throw Error(result.message||"Não foi possível enviar o diagnóstico.");
+   setSent("Diagnóstico enviado para avaliação. Referência: "+result.requestId);
+  }catch(e){setError(e instanceof Error?e.message:"Não foi possível enviar o diagnóstico.");}
+  finally{setSending(false);}
+ }
+ function clear(){setReport(null);setError("");setSent("");}
+ const stateLabels={found:"Identificado",missing:"Não encontrado",ambiguous:"Ambíguo",review:"Requer revisão"};
+ return <section className={styles.card} id="integracao-arquivo-vendas">
+  <header><span>INTEGRAÇÃO POR ARQUIVO</span><h2>Avaliar arquivo de vendas</h2><p>Se o seu sistema exporta vendas em CSV, envie uma amostra para identificar quais informações podem ser integradas às câmeras. Esta avaliação não registra vendas nem ativa a integração.</p></header>
+  <div className={styles.fields}>
+   <label>Sistema utilizado<input value={provider} maxLength={120} disabled={busy||sending} placeholder="Ex.: Minha Quitandinha / Onii" onChange={e=>{setProvider(e.target.value);clear();}}/></label>
+   <label>Arquivo CSV (até 750 KB)<input ref={input} type="file" accept=".csv,text/csv" disabled={busy||sending} onChange={e=>{setFile(e.target.files?.[0]??null);clear();}}/></label>
+  </div>
+  <p className={styles.note}>Exporte uma amostra de vendas com cabeçalhos. Não inclua nomes, CPF, cartões, telefones ou outros dados pessoais de consumidores.</p>
+  <button type="button" className={styles.primary} onClick={analyze} disabled={busy||sending||!file||!provider.trim()}>{busy?"Analisando…":"Analisar arquivo"}</button>
+  {error&&<p role="alert" className={styles.error}>{error}</p>}
+  {report&&<div className={styles.result} aria-live="polite">
+   <h3>Diagnóstico preliminar</h3>
+   <p>{report.rows.toLocaleString("pt-BR")} linhas de dados · {report.columns} colunas · {report.encoding} · Cabeçalho na linha {report.headerRow}</p>
+   <p className={report.blocking.length?styles.error:styles.note}>{report.blocking.length?"Campos essenciais a resolver: "+report.blocking.join(", "):"Campos essenciais identificados na estrutura. A validação do significado e dos vínculos ainda é necessária."}</p>
+   <div className={styles.tableWrap}><table><thead><tr><th>Informação</th><th>Colunas encontradas</th><th>Situação</th></tr></thead><tbody>{report.fields.map(f=><tr key={f.key}><td>{f.label}{f.required&&<small> · Essencial</small>}</td><td>{f.columns.join(" / ")||"—"}</td><td className={f.state==="found"?styles.found:styles.pending}>{stateLabels[f.state]}{f.state==="review"&&` (${f.nonEmpty}/${report.rows} preenchidas)`}</td></tr>)}</tbody></table></div>
+   {report.unmapped.length>0&&<p>Colunas não mapeadas: {report.unmapped.join(", ")}.</p>}
+   {report.warnings.map(w=><p key={w} className={styles.note}>{w}</p>)}
+   <p className={styles.note}>O envio registra somente o diagnóstico estrutural para a equipe da MonitorIA, sem guardar o CSV original ou valores das linhas. A amostra original poderá ser solicitada separadamente durante a homologação.</p>
+   <button type="button" className={styles.primary} disabled={sending||busy||!!sent} onClick={send}>{sending?"Enviando…":"Enviar diagnóstico para avaliação"}</button>
+   {sent&&<p role="status" className={styles.found}>{sent}</p>}
+  </div>}
+ </section>;
+}
