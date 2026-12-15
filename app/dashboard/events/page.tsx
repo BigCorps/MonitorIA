@@ -194,7 +194,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const pdvFiscalParam=scalar(rawParams.pdv_fiscal);
   const pdvFiscal=(["cancelled","reversed","regular"].includes(pdvFiscalParam)?pdvFiscalParam:"all") as "all"|"cancelled"|"reversed"|"regular";
   const pdvReviewParam=scalar(rawParams.pdv_review);
-  const pdvReview=(["difference","review","apparently_ok","missing"].includes(pdvReviewParam)?pdvReviewParam:"all") as PdvReviewFilter;
+  const pdvReview=(["difference","review","estimate_review","apparently_ok","missing"].includes(pdvReviewParam)?pdvReviewParam:"all") as PdvReviewFilter;
   const pdvTerminal=scalar(rawParams.pdv_terminal);
   // "Possível inconsistência" is searched on the server across the whole
   // authorized range, one bounded keyset page at a time.
@@ -306,7 +306,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           " · "+pdvDayTotal+" em "+compactDate(toDate):""))
     :pdvServerReview
       ?(pdvReviewTotal??pdvVisibleSales.length)+" venda"+((pdvReviewTotal??pdvVisibleSales.length)===1?"":"s")+
-        (pdvReview==="difference"?" com possível inconsistência":pdvReview==="review"?" para revisão":pdvReview==="apparently_ok"?" compatíveis":" sem vídeo")+(pdvReviewTotal!==null?" no período":" nesta página")
+        (pdvReview==="difference"?" com possível inconsistência":pdvReview==="review"?" para revisão":pdvReview==="estimate_review"?" para revisar estimativa":pdvReview==="apparently_ok"?" compatíveis":" sem vídeo")+(pdvReviewTotal!==null?" no período":" nesta página")
     :pdvVisibleSales.length+" venda"+(pdvVisibleSales.length===1?"":"s")+" recente"+
       (pdvVisibleSales.length===1?"":"s")+(pdvReview!=="all"?" com esse filtro":" do PDV");
   const totalPages = Math.max(1, Math.ceil(result.total / limit));
@@ -528,6 +528,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                     <option value="all">Todas as situações</option>
                     <option value="difference">Possível inconsistência</option>
                     <option value="review">Precisam de revisão</option>
+                    <option value="estimate_review">Revisar estimativa</option>
                     <option value="missing">Vídeo indisponível ou incompleto</option>
                     <option value="apparently_ok">Sem diferença aparente</option>
                   </select>
