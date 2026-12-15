@@ -10,12 +10,13 @@ import type {PdvSaleVisualInfo} from "../pdv-legal/sale-visual-evidence";
  * The existing monitoring loader enforces pilot, terminal, camera, subscription
  * and customer visibility gates before any fiscal result can be returned.
  */
-export type PdvQuestionKind="cancelled"|"differences"|"reviews"|"sales"|"units"|"revenue"|"products"|"operations"|"comparison"|"quality";
+export type PdvQuestionKind="cancelled"|"differences"|"reviews"|"estimate_reviews"|"sales"|"units"|"revenue"|"products"|"operations"|"comparison"|"quality";
 const normalize=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 export function classifyPdvQuestion(message:string,previous:PdvQuestionKind|null=null):PdvQuestionKind|null {
  const q=normalize(message).replace(/\s+/g," ").trim();
  const fiscal=/\b(vendas?|pdv|caixas?|faturamento|ticket|produtos?|cupons?)\b/.test(q);
- if(fiscal&&/\b(?:precis\w* de revisao|para revisao|revisar estimativa|nao verificad\w*|vendas? (?:a|para) revisar)\b/.test(q))return "reviews";
+ if(/\b(?:revisar estimativa|revisao (?:da |de )?estimativas?|estimativas? (?:a |para )?revisar)\b/.test(q))return "estimate_reviews";
+ if(fiscal&&/\b(?:precis\w* de revisao|para revisao|nao verificad\w*|vendas? (?:a|para) revisar)\b/.test(q))return "reviews";
  if(fiscal&&/\b(sem analise|analise inconclusiva|sem estimativa|conferencia inteligente|qualidade da analise|movimentacoes sem vendas|movimentacao sem venda|evidencia insuficiente)\b/.test(q))return "quality";
  if(fiscal&&/\b(compar\w*|aument\w*|diminu\w*|cresceu|caiu|variacao)\b/.test(q)&&/\b(semana|7 dias|dia anterior)\b/.test(q))return "comparison";
  if(/\b(cancelad\w*|cancelament\w*|estornad\w*|estorn\w*|revertid\w*)\b/.test(q)&&
@@ -106,9 +107,9 @@ export async function answerPdvIntegrationQuery(input:{
   return loadPdvSaleVisualEvidence({organizationId:input.organizationId,sales,summaryOnly:true});
  });
  const readReview=async(cursor:PdvMonitoringSnapshot["nextCursor"]):Promise<PresentationPage>=>scanPresentationPage({
-  filter:input.kind==="reviews"?"review":"difference",cursor,limit:40,maxBatches:6,
+  filter:input.kind==="estimate_reviews"?"estimate_review":input.kind==="reviews"?"review":"difference",cursor,limit:40,maxBatches:6,
   read:cursor=>loader({...scope,countDayFromIso:undefined,timelinePage:true,timelinePrefixLimit:40,cursor}),evidence:readReviewEvidence});
- const reviewInitial=input.kind==="differences"||input.kind==="reviews"?await readReview(null):null;
+ const reviewInitial=input.kind==="differences"||input.kind==="reviews"||input.kind==="estimate_reviews"?await readReview(null):null;
  const initial=reviewInitial??await loader({...scope,
   ...((input.kind==="operations"||input.kind==="products"||input.kind==="revenue"||input.kind==="units")&&fromDate===toDate&&input.selectedCameraIds?.length&&input.selectedCameraIds.length<=32?{completeReportRange:true}:{}),
   ...(input.kind==="cancelled"?{fiscalFilter:"cancelled" as const}:{})});
@@ -128,7 +129,7 @@ export async function answerPdvIntegrationQuery(input:{
   const sales=[...merged.values()].sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,12);
   return {...base,sales,complete:true,caution:"São registros fiscais, não conclusões da análise visual.",answer};
  }
- if(input.kind==="differences"||input.kind==="reviews"){
+ if(input.kind==="differences"||input.kind==="reviews"||input.kind==="estimate_reviews"){
   let all=[...initial.sales],cursor=initial.nextCursor,complete=initial.reviewScope==="server_range";
   const seen=new Set(all.map(s=>s.key));
   const visuals=new Map(reviewInitial?.reviewVisuals);
@@ -150,7 +151,7 @@ export async function answerPdvIntegrationQuery(input:{
   });
   const prefix=complete?`Encontrei ${n} venda(s) sinalizada(s)`:`Encontrei pelo menos ${n} venda(s) sinalizada(s) nos registros consultados`;
   return {...base,sales:all.slice(0,12),complete,caution:"São possíveis diferenças para revisão humana, não irregularidades confirmadas. Estimativas visuais podem ser parciais.",
-   answer:prefix+` para revisão no período ${periodLabel}. Veja os acontecimentos fiscais abaixo.`+(detail.length?" Exemplos: "+detail.join("; ")+".":"")+
+   answer:prefix+` ${input.kind==="estimate_reviews"?"para revisar estimativa":"para revisão"} no período ${periodLabel}. Veja os acontecimentos fiscais abaixo.`+(detail.length?" Exemplos: "+detail.join("; ")+".":"")+
    (!complete?" A busca não cobriu todo o período; não posso afirmar um total exato.":"")};
  }
  const total=count(initial);
