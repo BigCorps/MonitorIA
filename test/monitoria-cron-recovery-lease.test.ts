@@ -21,6 +21,7 @@ test("cron recovery distributed lease is fenced, expires and selects fair organi
   );`);
   const script=await readFile(new URL("../supabase/migrations/20261112150113_monitoria_recovery_cron_lease.sql",import.meta.url),"utf8");
   await db.exec(script);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261215153408_pdv_review_cron_overlap_guard.sql",import.meta.url),"utf8"));
   const acquire=async(token:string,ttl=360)=> (await db.query<{ok:boolean}>(
    "select public.acquire_monitoria_cron_lease('event-recovery',$1::uuid,$2::integer) as ok",[token,ttl]
   )).rows[0]?.ok;
@@ -65,5 +66,15 @@ test("cron recovery distributed lease is fenced, expires and selects fair organi
   assert.equal(permissions.rows[0]?.granted,false,"untrusted API roles cannot acquire lease");
   const tableAccess=await db.query<{granted:boolean}>(`select has_table_privilege('authenticated','public.monitoria_cron_leases','SELECT') as granted`);
   assert.equal(tableAccess.rows[0]?.granted,false);
+  const claimFiscal=async(name:string,token:string)=>(await db.query<{ok:boolean}>("select public.acquire_monitoria_cron_lease($1,$2::uuid,360) ok",[name,token])).rows[0]!.ok;
+  const releaseFiscal=async(name:string,token:string)=>(await db.query<{ok:boolean}>("select public.release_monitoria_cron_lease($1,$2::uuid) ok",[name,token])).rows[0]!.ok;
+  assert.equal(await claimFiscal("pdv-legacy-contextual",leaseA),true);
+  assert.equal(await claimFiscal("pdv-legacy-contextual",leaseB),false);
+  assert.equal(await claimFiscal("pdv-luna-overdue",leaseB),true);
+  assert.equal(await releaseFiscal("pdv-legacy-contextual",leaseB),false);
+  assert.equal(await releaseFiscal("pdv-legacy-contextual",leaseA),true);
+  assert.equal(await claimFiscal("unknown",leaseA),false);
+  assert.equal(await releaseFiscal("pdv-luna-overdue",leaseB),true);
+
  } finally{await db.close();}
 });
