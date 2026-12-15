@@ -22,6 +22,7 @@ type Binding=Readonly<{cameraId:string;zoneId:string;branchCode:string;terminalI
  * The database is private and only the authenticated Agent can see its jobs.
  */
 export async function GET(request:NextRequest){
+ const pollStartedAt=Date.now();
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true")return unavailable();
  const agent=await authenticateAgent(request);if(!agent)return response({ok:false,error:"unauthorized"},401);
  try{
@@ -200,19 +201,32 @@ export async function GET(request:NextRequest){
   }
   for(const item of candidates){
     if(!isAuthorized(item))continue;
-    const claimToken=randomUUID(),lease=new Date(now+5*60000).toISOString();
-    const claimed=await admin.from("pdv_sale_clips").update({status:"claimed",claim_token:claimToken,
-      lease_expires_at:lease,attempts:Number(item.attempts)+1,updated_at:nowIso})
-      .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
-      .eq("id",item.id).eq("status",item.status).eq("attempts",item.attempts).lte("next_attempt_at",nowIso).gt("expires_at",nowIso)
-      .select("id").maybeSingle();
-    if(claimed.error||!claimed.data)continue;
+    const localWindows=!!item.local_module_id&&agent.platform==="win32";
     const storagePath=agent.organizationId+"/"+item.camera_id+"/"+item.id+".mp4";
-    const [signed,preview]=await Promise.all([
+    const prepareUpload=()=>Promise.all([
       admin.storage.from(bucket).createSignedUploadUrl(storagePath,{upsert:true}),
       admin.storage.from("pdv-sale-frames").createSignedUploadUrl(
         agent.organizationId+"/"+item.camera_id+"/"+item.id+".jpg",{upsert:true}),
     ]);
+    // Windows polls wait 15 seconds. A storage failure or a slow server
+    // response before delivery must not consume one of five capture attempts.
+    if(localWindows&&Date.now()-pollStartedAt>=11000)return response({ok:false,error:"storage_unavailable"},503);
+    const prepared=localWindows?await prepareUpload():null;
+    if(prepared&&(prepared[0].error||!prepared[0].data?.signedUrl||prepared[1].error||!prepared[1].data?.signedUrl)){
+      console.warn("pdv_local_clip_sign_failed",{requestId:item.id,attempts:item.attempts});
+      await admin.from("pdv_sale_clips").update({next_attempt_at:new Date(Date.now()+30000).toISOString(),error_code:"sign_failed",updated_at:new Date().toISOString()})
+        .eq("id",item.id).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).eq("status",item.status).eq("attempts",item.attempts).abortSignal(AbortSignal.timeout(2000));
+      return response({ok:false,error:"storage_unavailable"},503);
+    }
+    if(localWindows&&Date.now()-pollStartedAt>=11000)return response({ok:false,error:"storage_unavailable"},503);
+    const claimToken=randomUUID(),lease=new Date(Date.now()+5*60000).toISOString();
+    const claimed=await admin.from("pdv_sale_clips").update({status:"claimed",claim_token:claimToken,
+      lease_expires_at:lease,attempts:Number(item.attempts)+1,updated_at:nowIso})
+      .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
+      .eq("id",item.id).eq("status",item.status).eq("attempts",item.attempts).lte("next_attempt_at",nowIso).gt("expires_at",nowIso)
+      .select("id").abortSignal(AbortSignal.timeout(localWindows?3000:10000)).maybeSingle();
+    if(claimed.error||!claimed.data)continue;
+    const [signed,preview]=prepared??await prepareUpload();
     if(signed.error||!signed.data?.signedUrl||preview.error||!preview.data?.signedUrl){
       await admin.from("pdv_sale_clips").update({status:item.status==="unavailable"?"unavailable":"retry",claim_token:null,
         lease_expires_at:null,next_attempt_at:new Date(now+(isCloud(item)?pdvCloudClipRetryDelayMs(Number(item.attempts)+1):pdvClipRetryDelayMs(Number(item.attempts)+1))).toISOString(),
