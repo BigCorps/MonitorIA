@@ -68,3 +68,31 @@ test("missing camera never uploads video and reports failed receipt attempt",asy
   agentToken:"secret",authorizedCamera:()=>false,captureGrant:()=>null},deps);
  assert.equal(result.status,"failed");assert.equal(uploads,0);
 });
+
+test("unconfirmed receipt retries only the exact completion and keeps the cached video",async()=>{
+ let uploads=0,builds=0,visual=0,stores=0,removals=0,completions=0;
+ const sent:unknown[]=[];
+ const deps={
+  request:async<T>(_base:string,_token:string,requestPath:string,init?:RequestInit)=>{
+   if(requestPath.endsWith("/pending"))return {ok:true,request:job} as T;
+   const body=JSON.parse(String(init?.body));sent.push(body);completions++;
+   if(completions<=2)throw Error("connection lost");
+   return {ok:true,duplicate:true} as T;
+  },
+  source:()=>({buildIntegrationClip:async()=>{builds++;return {path:"/some/safe-location.mp4"};}}),
+  upload:async()=>{uploads++;return {byteSize:17000,contentSha256:"a".repeat(64)};},
+  probe:async()=>({durationSeconds:65}),
+  preview:async()=>({byteSize:10000,sha256:"b".repeat(64)}),
+  submitTemporal:async()=>{visual++;return {status:"submitted" as const};},
+  cache:{load:async()=>stores?{path:"/some/cached.mp4",release:()=>undefined}:null,
+   store:async()=>{stores++;},remove:async()=>{removals++;}}
+ } as unknown as PdvSaleClipWorkerDependencies;
+ const input={enabled:true,apiBaseUrl:"https://monitoria.cam",agentToken:"secret",authorizedCamera:()=>true,
+  captureGrant:()=>({authenticatedAssignment:{},expected:{organizationId:id,cameraId:camera,branchId:"37766",terminalId:job.terminalId,zoneId:zone}})};
+ assert.equal((await pollAndProcessPdvSaleClip(input,deps)).status,"unconfirmed");
+ assert.equal(builds,1);assert.equal(uploads,1);assert.equal(visual,1);assert.equal(removals,0);assert.equal(stores,1);
+ assert.equal(completions,2);assert.deepEqual(sent[0],sent[1]);
+ assert.equal((await pollAndProcessPdvSaleClip(input,deps)).status,"ready");
+ assert.equal(builds,1);assert.equal(removals,1);
+ assert.ok(sent.every(body=>(body as {status:string}).status==="ready"));
+});
