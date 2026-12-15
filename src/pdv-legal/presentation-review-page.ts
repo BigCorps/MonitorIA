@@ -8,7 +8,8 @@ export function matchesPresentation(sale:PdvMonitoringSale,visual:PdvSaleVisualI
  const state=saleCustomerPresentation(sale,visual,now).state;
  switch(filter){
  case "difference":return state==="difference";
- case "review":return state==="difference"||state==="unverified";
+ case "review":return state==="difference"||state==="unverified"||state==="review_estimate";
+ case "estimate_review":return state==="review_estimate";
  case "apparently_ok":return state==="compatible";
  case "missing":return state!=="processing"&&visual?.videoStatus!=="ready";
  }
