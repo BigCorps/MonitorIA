@@ -144,7 +144,7 @@ export async function runOverdueLunaCycle(){
  for(const w of workers.data){
   if(!w.v4_started_at)continue;
   const s=await loadScope(db,w.agent_id,w.camera_id);if(!s)continue;
-  const rows=await db.from("pdv_sale_clips").select(columns+",prior_result:pdv_local_inference_results!pdv_local_inference_results_clip_id_fkey(clip_id)").eq("organization_id",org).eq("agent_id",s.agent).eq("camera_id",s.camera).eq("status","ready").eq("visual_submitted",false).is("local_module_id",null).eq("part_count",1).gte("ready_at",w.v4_started_at).lte("ready_at",cutoff).gt("expires_at",new Date().toISOString()).is("prior_result",null).order("ready_at").limit(8);
+  const rows=await db.from("pdv_sale_clips").select(`${columns},prior_result:pdv_local_inference_results!pdv_local_inference_results_clip_id_fkey(clip_id)` as const).eq("organization_id",org).eq("agent_id",s.agent).eq("camera_id",s.camera).eq("status","ready").eq("visual_submitted",false).is("local_module_id",null).eq("part_count",1).gte("ready_at",w.v4_started_at).lte("ready_at",cutoff).gt("expires_at",new Date().toISOString()).is("prior_result",null).order("ready_at").limit(8);
   if(!rows.error)for(const raw of rows.data??[]){
    const {prior_result:_,...rest}=raw;const c=rest as Clip;
    if(clipMatchesLocalCheckout(s.scopes,c)&&s.zones.has(c.zone_id))jobs.push({at:Date.parse(c.ready_at!),scope:s,clip:c});
