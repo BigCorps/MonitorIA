@@ -125,7 +125,7 @@ test("a completed paid sale with full video and no conclusive quantity is estima
  assert.equal(saleCustomerPresentation(sale,{...inconclusive,videoStatus:"incomplete"},now).state,"unverified");
  const fiscal={registeredUnits:2,cancelledUnits:0,hasPaymentRecord:true,isReversed:false,revision:"a".repeat(64)};
  for(const found of [null,3]){
-  const joint={status:"candidate" as const,multipart:true,first:null,second:null,description:"Fixture",needsReview:true,final:{state:"unverified" as const,found,summary:"Inconclusiva",fiscal,method:"insufficient_evidence" as const}};
+  const joint={status:"candidate" as const,multipart:true as const,first:null,second:null,description:"Fixture",needsReview:true,final:{state:"unverified" as const,found,summary:"Inconclusiva",fiscal,method:"insufficient_evidence" as const}};
   const result=saleCustomerPresentation(sale,{...visual,status:"pending",localPreview:joint},now);
   assert.equal(result.state,"review_estimate");assert.equal(result.found,found);
  }
