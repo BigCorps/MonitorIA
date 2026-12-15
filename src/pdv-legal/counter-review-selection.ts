@@ -59,3 +59,23 @@ export function corroborateCounterReview(raw:readonly CounterWireSnapshot[],fram
  const supported=[...byCount].filter(([n,hashes])=>hashes.size>=2&&accepted.some(a=>a.visibleItems===n&&accepted.some(b=>b.visibleItems===n&&hashById.get(a.evidenceId)!==hashById.get(b.evidenceId)&&Math.abs(a.offsetMs-b.offsetMs)>=500))).map(([n])=>n);
  return {count:supported.length?Math.max(...supported):null,snapshots:accepted};
 }
+
+/** Legacy contextual sampling: reserve at least two thirds of the budget for
+ * broad time coverage. With no activity signal, avoid early-frame tie bias. */
+export function selectLegacyContextIndices(frames:readonly CounterReviewSample[],maxFrames=24):number[]{
+ const fallback=selectCounterReviewIndices(frames,maxFrames);
+ if(frames.length<=maxFrames)return fallback;
+ const n=Math.min(frames.length,maxFrames),chosen=new Set<number>();
+ const anchors=Math.ceil(n*2/3),start=frames[0]!.offsetMs,end=frames.at(-1)!.offsetMs;
+ for(let i=0;i<anchors;i++){
+  const target=start+(end-start)*i/(anchors-1);
+  let nearest=0;for(let j=1;j<frames.length;j++)if(Math.abs(frames[j]!.offsetMs-target)<Math.abs(frames[nearest]!.offsetMs-target))nearest=j;
+  chosen.add(nearest);
+ }
+ const candidates=frames.map((f,i)=>({i,score:f.score}));
+ while(chosen.size<n){
+  const ranked=candidates.filter(x=>!chosen.has(x.i)).map(x=>({...x,gap:Math.min(...[...chosen].map(j=>Math.abs(frames[x.i]!.offsetMs-frames[j]!.offsetMs)))})).sort((a,b)=>(b.score>0?1:0)-(a.score>0?1:0)||b.score-a.score||b.gap-a.gap||a.i-b.i);
+  if(!ranked.length)break;chosen.add(ranked[0]!.i);
+ }
+ return [...chosen].sort((a,b)=>a-b);
+}
