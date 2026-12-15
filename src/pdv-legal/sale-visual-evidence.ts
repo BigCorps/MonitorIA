@@ -327,7 +327,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // local inference preview owns its own final/review state; unsubmitted
       // legacy footage remains processing only while recovery can still run.
       const decision=sequential.get(sale.key);
-      const reviewPending=(!decision?.joint&&!decision?.jointFailed&&!decision?.matched&&(parts.some(p=>localPreviews.get(p.id)?.status==="pending"||receiptPartProcessing(p,recoveryScope,now,recent)||
+      const reviewPending=(!decision?.joint&&!decision?.matched&&(parts.some(p=>localPreviews.get(p.id)?.status==="pending"||receiptPartProcessing(p,recoveryScope,now,recent)||
         receiptReviewPending(p,localReviewStates.get(p.id),reviewSessions.get(p.id),{
           expected:!!control?.data?.auto_enabled_at&&Date.parse(p.requested_start_at)>=Date.parse(control.data.auto_enabled_at)&&
             (!p.local_module_id||sale.hasPaymentRecord===true&&!sale.isReversed),
@@ -361,7 +361,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       }
       if(joint&&complete==="ready"){
         const final=joint.final;
-        comparison={...comparison,status:final.state==="compatible"?"no_clear_difference":final.state==="difference"?"possible_difference":"inconclusive",title:final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":final.found!==null?"Revisar estimativa":"Não verificado",summary:final.summary,possibleItems:final.found,recommendVideo:final.state!=="compatible",partialEvidence:final.state==="unverified"};
+        comparison={...comparison,status:final.state==="compatible"?"no_clear_difference":final.state==="difference"?"possible_difference":"inconclusive",title:final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":"Revisar estimativa",summary:final.summary,possibleItems:final.found,recommendVideo:final.state!=="compatible",partialEvidence:final.state==="unverified"};
       }
       const modes=exact.map(c=>c.analysisMode);
       const mode=parts.length>0&&modes.length===parts.length&&modes.every(m=>m&&m===modes[0])?modes[0]:undefined;
@@ -369,7 +369,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const counterDescription=joint?undefined:bomPrecoPilot?publishedReview?.description:
         complete==="ready"&&estimate?.simultaneousItems!=null?parts.flatMap(p=>{const review=counterReviews.get(p.id);return review&&review.count===p.analysis_counter_visible_items&&review.count===estimate.simultaneousItems?[review.description]:[];})[0]:undefined;
       const anchorPreview=parts.length?localPreviews.get(parts[0]!.id):undefined;
-      const localPreview:LocalPdvPreview|undefined=complete==="ready"&&decision?.joint?{status:"candidate",multipart:true,first:decision.joint.reports[0]?.count??null,second:decision.joint.reports[1]?.count??null,description:decision.joint.final.summary,needsReview:decision.joint.final.state!=="compatible",final:decision.joint.final}:complete==="ready"&&decision?.jointFailed?{status:"inconclusive",multipart:true,first:null,second:null,description:"Não foi possível concluir a revisão conjunta dos trechos disponíveis.",needsReview:true}:complete==="ready"&&(parts.length===1||anchorPreview?.multipart)?anchorPreview:undefined;
+      const localPreview:LocalPdvPreview|undefined=complete==="ready"&&decision?.joint?{status:"candidate",multipart:true,first:decision.joint.reports[0]?.count??null,second:decision.joint.reports[1]?.count??null,description:decision.joint.final.summary,needsReview:decision.joint.final.state!=="compatible",final:decision.joint.final}:complete==="ready"&&(parts.length===1||anchorPreview?.multipart)?anchorPreview:undefined;
       result.set(sale.key,{
         ...(localPreview?{localPreview}:{}),
         image:selectPdvSaleThumbnailFrame(images,previews[0]??null),images,videos,
