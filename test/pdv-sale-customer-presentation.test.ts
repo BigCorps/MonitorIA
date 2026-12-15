@@ -116,3 +116,17 @@ test("positive matching estimate is compatible even when limited; missing video 
  assert.equal(saleCustomerPresentation(sale,{...visual,localPreview:preview},now+2*86400000).title,"Processando");
  assert.equal(saleCustomerPresentation(sale,{...visual,localPreview:{...preview,status:"inconclusive"}},now+2*86400000).title,"Não verificado");
 });
+
+test("a completed paid sale with full video and no conclusive quantity is estimate review, not unverified",()=>{
+ const inconclusive={...visual,comparison:{...comparison,status:"inconclusive" as const,possibleItems:null}};
+ const result=saleCustomerPresentation(sale,inconclusive,now);
+ assert.equal(result.state,"review_estimate");assert.equal(result.title,"Revisar estimativa");assert.equal(result.found,null);
+ assert.equal(saleCustomerPresentation(sale,{...inconclusive,reviewPending:true},now).state,"processing");
+ assert.equal(saleCustomerPresentation(sale,{...inconclusive,videoStatus:"incomplete"},now).state,"unverified");
+ const fiscal={registeredUnits:2,cancelledUnits:0,hasPaymentRecord:true,isReversed:false,revision:"a".repeat(64)};
+ for(const found of [null,3]){
+  const joint={status:"candidate" as const,multipart:true,first:null,second:null,description:"Fixture",needsReview:true,final:{state:"unverified" as const,found,summary:"Inconclusiva",fiscal,method:"insufficient_evidence" as const}};
+  const result=saleCustomerPresentation(sale,{...visual,status:"pending",localPreview:joint},now);
+  assert.equal(result.state,"review_estimate");assert.equal(result.found,found);
+ }
+});
