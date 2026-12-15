@@ -27,9 +27,14 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.exec(readFileSync("supabase/migrations/20261214234424_pdv_multipart_bounded_deferral.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214234805_pdv_multipart_live_only_admission.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261215125244_pdv_retry_pre_provider_failure_and_bound_pending.sql","utf8"));
+ await db.exec("alter table public.agent_pdv_modules add column site_id uuid; create table public.cameras(id uuid,organization_id uuid,site_id uuid)");
+ await db.exec(readFileSync("supabase/migrations/20261215153102_pdv_visual_materialize_repeated_resolution.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261215153220_pdv_materialize_page_and_review_candidates.sql","utf8"));
  const config={version:1,enabled:true,moduleId:module,cameraId:camera,effectiveFrom:from};
  const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartLiveFrom:from,pdvLegacyMultipartCanarySales:["101","102"]};
  await db.query("insert into agent_pdv_modules values($1,$2,$3,'1','syndata',true,false,now(),null)",[module,org,agent]);
+ await db.query("update agent_pdv_modules set site_id=$1 where id=$2",[org,module]);
+ await db.query("insert into cameras values($1,$2,$2)",[camera,org]);
  await db.query("insert into agent_pdv_terminals values($1,'1',$2,$3)",[module,camera,zone]);
  await db.query("insert into billing_accounts values($1,$2)",[org,JSON.stringify(metadata)]);
  await db.query("insert into pdv_temporal_gates values($1,true)",[org]);
@@ -104,6 +109,13 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  const second=await claim();assert.equal(second?.saleId,"104");assert.notEqual(second.permit,tech.permit);
  await db.query("update audit_logs set created_at=now()-interval '7 minutes' where id=$1",[second.permit]);
  assert.equal(await claim(),null,"technical retries retain the two-permit ceiling");
+ const page=async(review:string,limit:number)=>(await db.query<{d:{total:number;rows:{row:{sale_id:string}}[]}}>("select public.agent_pdv_sales_page_v2($1,array[$2::uuid],now()-interval '1 day',now()+interval '1 day','','all',$3,null,null,null,$4,'older') d",[org,camera,limit,review])).rows[0]!.d;
+ const all=await page("all",2);assert.equal(all.total,5);assert.equal(all.rows.length,3);
+ const differences=await page("difference",20);
+ assert.ok(differences.rows.some(x=>x.row.sale_id==="105"));
+ assert.ok(!differences.rows.some(x=>x.row.sale_id==="103"));
+ assert.equal(differences.total,differences.rows.length);
+
 
  }finally{await db.close();}
 });
