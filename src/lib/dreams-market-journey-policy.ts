@@ -37,3 +37,46 @@ export function marketAccessPeriod(evidence:readonly {started_at:string;ended_at
  if(entries.length===1&&exits.length===1&&Date.parse(entries[0]!.ended_at)<=Date.parse(exits[0]!.started_at))return "possible_session_roundtrip" as const;
  return "unconfirmed" as const;
 }
+
+// Session-level evidence only. Local track IDs are scoped to a single event;
+// never use them, appearance or biometrics to join people across clips.
+type MarketJourneyChapter={
+ id:string;started_at:string;ended_at:string;tags:readonly string[]|null;scene_complexity?:unknown;
+};
+type MarketJourneyState=ReturnType<typeof marketAccessPeriod>;
+export function evaluateMarketJourneyContinuity<T extends MarketJourneyChapter>(
+ evidence:readonly T[],probablePeople:number,expectedChapters:number,
+){
+ const unresolved=(reason:string)=>({state:"unconfirmed" as MarketJourneyState,reason,window:null,evidence:[] as T[]});
+ if(!Number.isInteger(expectedChapters)||expectedChapters<1||evidence.length!==expectedChapters||
+    new Set(evidence.map(e=>e.id)).size!==evidence.length)return unresolved("incomplete_chapters");
+ if(evidence.some(e=>!Number.isFinite(Date.parse(e.started_at))||!Number.isFinite(Date.parse(e.ended_at))||Date.parse(e.ended_at)<Date.parse(e.started_at)))return unresolved("invalid_chronology");
+ const ordered=[...evidence].sort((a,b)=>Date.parse(a.started_at)-Date.parse(b.started_at));
+ const has=(e:T,tag:string)=>e.tags?.includes(tag)===true;
+ const entryTag="market_access_entry_observed",exitTag="market_access_exit_observed",roundTag="market_access_roundtrip_observed";
+ const round=ordered.filter(e=>has(e,roundTag));
+ const entries=ordered.filter(e=>has(e,entryTag)),exits=ordered.filter(e=>has(e,exitTag));
+ // More than one boundary pair may represent distinct visits. Do not merge them.
+ if(round.length===1&&entries.every(e=>e.id===round[0]!.id)&&exits.every(e=>e.id===round[0]!.id)){
+  const e=round[0]!;
+  return {state:"same_event_roundtrip" as const,reason:"observed_in_one_event",window:{from:e.started_at,to:e.ended_at},evidence:[e]};
+ }
+ if(round.length||entries.length!==1||exits.length!==1)return unresolved("ambiguous_or_missing_access");
+ if(probablePeople!==1)return unresolved("multiple_or_unknown_participants");
+ const entry=entries[0]!,exit=exits[0]!;
+ if(Date.parse(entry.ended_at)>Date.parse(exit.started_at))return unresolved("overlapping_boundaries");
+ const sequence=ordered.filter(e=>Date.parse(e.ended_at)>=Date.parse(entry.started_at)&&Date.parse(e.started_at)<=Date.parse(exit.ended_at));
+ let covered=Date.parse(entry.started_at);
+ for(const chapter of sequence){
+  // A gap is not evidence of continuous presence. Initial pilot limit,
+  // deliberately conservative and subject to calibration with actual clips.
+  if(Date.parse(chapter.started_at)-covered>90_000)return unresolved("observation_gap");
+  covered=Math.max(covered,Date.parse(chapter.ended_at));
+  const c=chapter.scene_complexity;
+  if(!c||typeof c!=="object"||Array.isArray(c))return unresolved("missing_scene_evidence");
+  const s=c as Record<string,unknown>;
+  if(typeof s.confidence!=="number"||s.confidence<.6||s.visiblePersonCount!==1||
+    s.identityAmbiguity!=="low"||!["none","partial"].includes(String(s.occlusionLevel)))return unresolved("ambiguous_scene");
+ }
+ return {state:"possible_session_roundtrip" as const,reason:"ordered_session_evidence_not_identity",window:{from:entry.started_at,to:exit.ended_at},evidence:sequence};
+}

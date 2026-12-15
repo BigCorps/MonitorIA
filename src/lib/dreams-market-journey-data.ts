@@ -2,7 +2,7 @@ import "server-only";
 import {createClient} from "@/src/lib/supabase/server";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {createAdminClient} from "@/src/lib/supabase/admin";
-import {marketFiscalContext,hasMarketFiscalCoverage,marketAccessPeriod} from "./dreams-market-journey-policy";
+import {marketFiscalContext,hasMarketFiscalCoverage,evaluateMarketJourneyContinuity} from "./dreams-market-journey-policy";
 const ORG="551ce365-83ed-40b4-9b28-574e0adb228f",SITE="46846a70-9043-4a6f-917e-b75513e71c5c";
 const ENTRANCE="95e7288a-575b-4921-872e-8300837b93bf",CHECKOUT="0d161b00-3643-4908-a40b-e22f90f16c2e";
 export async function loadDreamsMarketReview(organizationId:string){
@@ -21,9 +21,9 @@ export async function loadDreamsMarketReview(organizationId:string){
  const sourceComplete=sales.connected&&sales.reportSourceComplete===true&&new Set((sales.reportBindings??[]).filter(b=>b.branchCode==="37766"&&b.cameraId===CHECKOUT).map(b=>b.terminalId)).size===2;
  const ids=(sessions.data??[]).map(s=>s.id);
  const chapters=ids.length?await db.from("operational_session_events").select("session_id,event_id,chapter_order").eq("organization_id",ORG).in("session_id",ids).order("chapter_order").limit(600):{data:[],error:null};
- if(chapters.error)return {status:"unavailable" as const,periods:[],gestures:[]};
+ if(chapters.error||(chapters.data?.length??0)>=600)return {status:"unavailable" as const,periods:[],gestures:[]};
  const eventIds=[...new Set((chapters.data??[]).map(c=>c.event_id))];
- const records=eventIds.length?await db.from("events").select("id,started_at,ended_at,headline,camera_id,tags").eq("organization_id",ORG).eq("site_id",SITE).eq("camera_id",ENTRANCE).in("id",eventIds).is("deleted_at",null).or("human_verdict.is.null,human_verdict.not.in.(irrelevant,incorrect)"):{data:[],error:null};
+ const records=eventIds.length?await db.from("events").select("id,started_at,ended_at,headline,camera_id,tags,scene_complexity").eq("organization_id",ORG).eq("site_id",SITE).eq("camera_id",ENTRANCE).in("id",eventIds).is("deleted_at",null).or("human_verdict.is.null,human_verdict.not.in.(irrelevant,incorrect)"):{data:[],error:null};
  if(records.error)return {status:"unavailable" as const,periods:[],gestures:[]};
  const eventMap=new Map((records.data??[]).map(e=>[e.id,e]));
  // Membership and the two authorized terminals were already verified by the
@@ -41,14 +41,17 @@ export async function loadDreamsMarketReview(organizationId:string){
   if(!evidence.length)return [];
   const end=s.last_event_at??s.ended_at;
   if(!end)return [];
-  const a=new Date(Math.max(Date.parse(from),Date.parse(s.started_at)-120000)).toISOString();
-  const b=new Date(Math.min(Date.parse(to),Date.parse(end)+120000)).toISOString();
-  // The loader verifies the receipt list, not continuity of PDV sync windows.
-  // No absence claim or individual purchase conclusion is possible here.
-  const accessState=marketAccessPeriod(evidence,s.probable_people_count);
-  const syncComplete=sourceComplete&&accessState!=="unconfirmed"&&hasMarketFiscalCoverage(windows,a,b);
+  const continuity=evaluateMarketJourneyContinuity(evidence,s.probable_people_count,s.chapter_count);
+  const accessState=continuity.state;
+  const start=continuity.window?.from??s.started_at;
+  const finish=continuity.window?.to??end;
+  // Do not certify a fiscal window truncated by the review range.
+  const rawFrom=Date.parse(start)-120000,rawTo=Date.parse(finish)+120000;
+  const a=new Date(Math.max(Date.parse(from),rawFrom)).toISOString();
+  const b=new Date(Math.min(Date.parse(to),rawTo)).toISOString();
+  const syncComplete=sourceComplete&&accessState!=="unconfirmed"&&rawFrom>=Date.parse(from)&&rawTo<=Date.parse(to)&&hasMarketFiscalCoverage(windows,a,b);
   const fiscal=marketFiscalContext(sales.sales.filter(r=>r.branchCode==="37766"&&r.cameraId===CHECKOUT),a,b,syncComplete);
-  return [{id:s.id,startedAt:s.started_at,endedAt:end,evidence:evidence.slice(0,6),chapterCount:s.chapter_count,closureReason:s.closure_reason,windowFrom:a,windowTo:b,fiscal,sourceComplete,accessState,syncComplete}];
+  return [{id:s.id,startedAt:start,endedAt:finish,evidence:(continuity.window?continuity.evidence:evidence).slice(0,6),chapterCount:s.chapter_count,closureReason:s.closure_reason,windowFrom:a,windowTo:b,fiscal,sourceComplete,accessState,syncComplete,continuityReason:continuity.reason}];
  });
  return {status:"ok" as const,periods,gestures:gestures.data??[]};
 }
