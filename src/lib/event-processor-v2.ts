@@ -1,4 +1,5 @@
-import {guardDreamsMarketConcealment} from "@/src/lib/dreams-market-visual-pilot";
+import {selectViaNorteTemporalFrames} from "@/src/lib/via-norte-temporal-gesture";
+import {guardDreamsMarketConcealment,isDreamsMarketVisualPilot} from "@/src/lib/dreams-market-visual-pilot";
 import { VisionRecoveryError } from "@/src/vision/openai-provider";
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "@/src/vision/deepinfra-provider";
 import { createHash } from "node:crypto";
@@ -619,7 +620,7 @@ export async function processMonitoriaEventCore(
         ),
       ) as typeof finalAnalysis.event;
       normalizedEvent = sanitizePostgresJson(guardDreamsMarketConcealment(normalizedEvent,{
-        organizationId,cameraId,startedAt,frames:visionInput.frames.map(f=>({capturedAt:f.capturedAt})),
+        organizationId,cameraId,startedAt,frames:(isDreamsMarketVisualPilot(organizationId,cameraId)?selectViaNorteTemporalFrames(visionInput.frames):visionInput.frames).map(f=>({capturedAt:f.capturedAt})),
       })) as typeof normalizedEvent;
       finalAnalysis = { ...finalAnalysis, event: normalizedEvent };
       outcome = { ...outcome, final: finalAnalysis };

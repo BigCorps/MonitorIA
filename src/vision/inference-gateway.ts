@@ -1,5 +1,6 @@
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "./deepinfra-provider";
 import { randomUUID } from "node:crypto";
+import {isDreamsMarketVisualPilot} from "@/src/lib/dreams-market-visual-pilot";
 import { selectViaNorteTemporalFrames } from "@/src/lib/via-norte-temporal-gesture";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { resolveOrganizationAiTrack, configuredMonitoriaModel, VIP_LING_MODEL } from "@/src/ai/model-policy";
@@ -210,6 +211,7 @@ export async function analyzeEventThroughGateway(
     input.profile.cameraId === "9237b444-7901-47ba-bbce-05b519cec44f";
   const postoEmerson = input.organizationId === "a9916a63-3476-42c9-b2a0-082e8ef87e63" &&
     input.profile.cameraId === "c927eeda-ba4f-4ab7-9a60-d5a96f73227a";
+  const marketPilot=isDreamsMarketVisualPilot(input.organizationId,input.profile.cameraId);
   const routedInput: AnalyzeEventInput = {
     ...input,
     // Temporal evidence is sent together, not in separate provider calls.
@@ -218,7 +220,7 @@ export async function analyzeEventThroughGateway(
     analysisMode: viaNorteGesturePilot ? "detailed" : execution.mode,
     frames: postoEmerson && execution.maximumFrames >= 4 && input.frames.length === 4
       ? [...input.frames].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
-      : viaNorteGesturePilot || postoEmerson
+      : viaNorteGesturePilot || postoEmerson || marketPilot
       ? selectViaNorteTemporalFrames(input.frames)
       : markerFrames.length >= 2 ? markerFrames.filter((frame) =>
           frame === markerFrames[0] || frame === markerFrames[markerFrames.length - 1] || frame.label === "peak") : selectFrames(
@@ -336,7 +338,7 @@ export async function analyzeEventThroughGateway(
     const verifierInput: AnalyzeEventInput = {
       ...input,
       analysisMode: "detailed",
-      frames: selectFrames(
+      frames: marketPilot?selectViaNorteTemporalFrames(input.frames):selectFrames(
         input,
         "strong",
         Math.min(input.frames.length, planCode === "intensive" ? 4 : 3),
