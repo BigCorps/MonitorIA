@@ -7,7 +7,7 @@ import { ordinaryPublication, prepareOrdinaryCheckpoint, stationScope } from "..
 import type { FrozenEventAnalysisContext } from "../src/lib/event-ingestion-context";
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const org = uid(1), agent = uid(2), camera = uid(3), site = uid(4), other = uid(5);
+const org = "551ce365-83ed-40b4-9b28-574e0adb228f", agent = uid(2), camera = "0d161b00-3643-4908-a40b-e22f90f16c2e", site = uid(4), other = uid(5);
 const revision = "a".repeat(64);
 const canonical = {
   schemaVersion: "1.5", headline: "Pessoa em movimento", primaryEventType: "person_present",
@@ -119,6 +119,7 @@ test("PostgreSQL fences live jobs, leaves shadow with legacy, and handles retry,
   await db.exec(originalClaim[0]);
   await db.exec(await readFile(new URL("../supabase/migrations/20261213185000_ordinary_local_event_bridge.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/20261214164219_ordinary_event_retry_fair_queue.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261215175053_ordinary_inconclusive_fallback.sql", import.meta.url), "utf8"));
   await db.query("INSERT INTO agents VALUES ($1,$2,$3,'linux','online')", [agent, org, site]);
   await db.query("INSERT INTO cameras VALUES ($1,$2,$3,'online')", [camera, org, site]);
   await db.query("INSERT INTO agent_cameras VALUES ($1,$2,true)", [agent, camera]);
@@ -128,7 +129,7 @@ test("PostgreSQL fences live jobs, leaves shadow with legacy, and handles retry,
     await db.query(`INSERT INTO event_ingestions(id,organization_id,source_agent_id,camera_id,analysis_job_id,agent_event_id,
       started_at,ended_at,evidence_ready_at,analysis_context,ordinary_mode,status)
       VALUES ($1,$2,$3,$4,$5,$6,now()-interval '8s',now()-interval '2s',now(),$7,$8,$9)`,
-    [uid(n), org, agent, camera, uid(n+100), uid(n+200), { profileVersion: 2, ordinaryProfileRevision: revision }, mode, status]);
+    [uid(n), org, agent, camera, uid(n+100), uid(n+200), { profileVersion: 2, ordinaryProfileRevision: revision, ordinaryMode: mode }, mode, status]);
   }
   const scope = [org, agent, camera] as const;
   const value = async (sql: string, params: unknown[]) =>
@@ -171,8 +172,21 @@ test("PostgreSQL fences live jobs, leaves shadow with legacy, and handles retry,
   await seed(22, "live", "ordinary_pending");
   await db.query("UPDATE event_ingestions SET evidence_ready_at=now()-interval '11 minutes' WHERE id=$1", [uid(22)]);
   assert.equal(await value("SELECT expire_ordinary_events() AS value", []), 1);
-  assert.equal(await value("SELECT status AS value FROM event_ingestions WHERE id=$1", [uid(22)]), "failed_terminal");
+  assert.equal(await value("SELECT status AS value FROM event_ingestions WHERE id=$1", [uid(22)]), "queued");
+  assert.equal(await value("SELECT analysis_context->>'ordinaryMode' AS value FROM event_ingestions WHERE id=$1", [uid(22)]), "shadow");
+  assert.equal((await legacy(22)).rows.length, 1);
   assert.equal((await legacy(22)).rows.length, 0);
+
+  await seed(27, "live", "ordinary_pending");
+  const inconclusive = await claim();
+  const result = {resolution:"inconclusive",reason:"no_confirmed_observation",canonical:null};
+  const fallback = await value("SELECT save_ordinary_event($1,$2,$3,$4,$5,$6,NULL,NULL) AS value", [...scope, uid(27), inconclusive.lease, result]);
+  assert.deepEqual(fallback, {accepted:true,duplicate:false,finalize:true});
+  assert.equal(await value("SELECT ordinary_result->>'resolution' AS value FROM event_ingestions WHERE id=$1", [uid(27)]), "inconclusive");
+  assert.equal(await value("SELECT analysis_context->>'ordinaryMode' AS value FROM event_ingestions WHERE id=$1", [uid(27)]), "shadow");
+  assert.equal((await legacy(27)).rows.length, 1);
+  assert.equal((await legacy(27)).rows.length, 0);
+  assert.deepEqual(await value("SELECT save_ordinary_event($1,$2,$3,$4,$5,$6,NULL,NULL) AS value", [...scope, uid(27), inconclusive.lease, result]), {accepted:true,duplicate:true,finalize:false});
 
   // A deferred receipt must not monopolize the queue once a newer receipt
   // became eligible before the deferred retry time.
