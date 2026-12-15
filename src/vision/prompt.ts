@@ -1,3 +1,4 @@
+import {isDreamsMarketVisualPilot} from "@/src/lib/dreams-market-visual-pilot";
 import { createHash } from "node:crypto";
 import type {
   AnalyzeEventInput,
@@ -239,6 +240,14 @@ export function buildVisionStableContext(
             ? { polygon: zone.polygon }
             : {}),
         })),
+        ...(isDreamsMarketVisualPilot(input.organizationId,input.profile.cameraId)?{
+          autonomousMarketEvidenceInstructions:[
+            "Além das tarefas normais, observe transferência visível de mercadoria da loja para bolso, bolsa ou mochila. Nunca sinalize apenas presença de bolsa, gesto perto da roupa, celular, cartão, carteira, chave ou objeto pessoal.",
+            "Somente se produto, mesma pessoa e ação estiverem visíveis em pelo menos dois momentos reais, inclua a tag market_concealment_candidate, relações removes ou carries e depois places com os MESMOS localTrackId de pessoa e produto e offsets coerentes com os horários dos quadros; descreva explicitamente o produto e o destino nas observações.",
+            "Para entrada e saída, diferencie cruzamento efetivo do acesso de mera aparição ou desaparecimento no campo de visão. Se o acesso não estiver visível, não conclua entrada ou saída.",
+            "Não afirme furto, intenção, ausência de compra ou de pagamento com base nas imagens. A ausência de cupom precisa de confirmação fiscal independente. Preserve todos os acontecimentos normais e não crie alerta sem evidência."
+          ]
+        }:{}),
         ...(input.profile.cameraId === "9237b444-7901-47ba-bbce-05b519cec44f"
           ? {
               zoneGeometryInstructions:
