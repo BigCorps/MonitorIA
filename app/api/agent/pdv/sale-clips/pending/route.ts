@@ -147,8 +147,9 @@ export async function GET(request:NextRequest){
   // Authorized fiscal Agents already have a bounded source window and a
   // fenced claim. Reaping old leases must not delay delivery of a fresh job.
   // The maintenance predicates only mutate expired claims or ineligible rows.
-  const deferMaintenance=pdvAndroid||!!cloudCamera||(agent.platform==="win32"&&local.length>0);
-  if(deferMaintenance)after(async()=>{
+  const deferMaintenance=!!cloudCamera||(agent.platform==="win32"&&local.length>0);
+  if(pdvAndroid)after(maintainClaims);
+  else if(deferMaintenance)after(async()=>{
     try{if(!await maintainClaims())console.warn("pdv_clip_maintenance_deferred");}
     catch{console.warn("pdv_clip_maintenance_deferred");}
   });
