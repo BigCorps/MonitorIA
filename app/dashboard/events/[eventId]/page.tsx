@@ -1,3 +1,4 @@
+import {marketEventPresentation} from "@/src/lib/market-event-presentation";
 import Link from "next/link";
 import {evidenceContext,evidenceWindow,evidenceListHref} from "@/src/lib/evidence-navigation-context";
 import {parseCameraSelection} from "@/src/lib/camera-selection";
@@ -341,6 +342,7 @@ export default async function EventDetailPage({
     ) ?? null;
   const expectedEvidenceCount =
     expectedLongTermEvidenceCount(event.analysisPlanCode);
+  const market=marketEventPresentation(event,{checkoutActivity,linkedSale:Boolean(linkedSale)});
   const currentReview = event.reviews[0] ?? null;
   const visibleReviewState = reviewStateLabel(event.humanVerdict);
   const recordingEvent =
@@ -360,7 +362,7 @@ export default async function EventDetailPage({
             <span className="dashboard-eyebrow">
               ACONTECIMENTO · {event.cameraName.toUpperCase()}
             </span>
-            <h1>{checkoutActivity?CHECKOUT_NO_RECEIPT_TITLE:event.headline}</h1>
+            <h1>{checkoutActivity?CHECKOUT_NO_RECEIPT_TITLE:market?.title??event.headline}</h1>
             <p>
               {formatMonitoringDateTime(event.startedAt, event.timezone)} ·{" "}
               {formatMonitoringDuration(
@@ -450,6 +452,7 @@ export default async function EventDetailPage({
           <div>
             <span>RESUMO</span>
             <h2>{event.summary}</h2>
+            {market?<p><strong>{market.status}</strong> · {market.note}</p>:null}
             {checkoutActivity?<p>{CHECKOUT_NO_RECEIPT_SUMMARY}</p>:null}
 
             <div className={styles.heroMeta}>

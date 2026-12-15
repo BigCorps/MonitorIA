@@ -539,3 +539,7 @@
  .chartControls[data-integrated="true"] .chartReport{display:grid;place-items:center;box-sizing:border-box;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;flex:none}
  .chartControls[data-integrated="true"] .chartReport:focus-visible{outline:2px solid #159e89;outline-offset:2px}
 }
+
+/* Market visual review, independent of fiscal sale status and layout. */
+.card[data-market-review="visual"]{border-color:#dc2626}
+.cardBody > .marketStatusLine{color:#b91c1c;font-weight:700}

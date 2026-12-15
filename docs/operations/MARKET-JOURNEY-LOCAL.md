@@ -21,3 +21,7 @@ Antes de ativar: produzir relações de acesso no worker Inference a partir de t
 9. Disponibilização progressiva: configurar outros clientes conforme cobertura e autorização; Bom Preço com apenas caixa mantém vendas atuais, sem conclusão sobre jornada da loja.
 
 Status: etapas 1 e 2 no backend publicado; etapa 3 ponte disponível, worker/VM não homologados; etapa 4 conciliação de contexto em desenvolvimento; etapas seguintes não concluídas. Sem alterações de regras fiscais V4 nem revisão Luna nesta nova função.
+
+### Apresentação inicial da situação adversa
+
+Card e detalhe reutilizam o evento original e suas mídias, sem criar outro acontecimento ou modificar venda. Somente revisão visual de ocultação qualificada localmente, sem decisão humana e sem conflito com fluxo de caixa, recebe o título Situação adversa e status Divergência visual · revisar. Não equivale a divergência fiscal ou furto. Ausência de cupom não gera este card. O cruzamento individual com evidências do caixa, reavaliação de jornada, saída sem compra e garantia da disponibilidade de vídeo continuam pendentes. A mídia original permanece sujeita às regras de evidência/retenção; não declarar vídeo disponível quando ausente.

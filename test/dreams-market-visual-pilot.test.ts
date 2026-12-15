@@ -18,3 +18,19 @@ test("normal events and other cameras are unchanged",()=>{
  const routine={...event,tags:[]};assert.equal(guardDreamsMarketConcealment(routine,scope),routine);
  assert.equal(guardDreamsMarketConcealment(event,{...scope,cameraId:"other"}),event);
 });
+
+import {marketEventPresentation} from "../src/lib/market-event-presentation";
+const localReview={tags:["market_local_evidence","market_concealment_review"],eventType:"unusual_activity",requiresReview:true,humanVerdict:null,confidence:.9};
+test("only qualified local visual review receives adverse presentation",()=>{
+ const r=marketEventPresentation(localReview);
+ assert.equal(r?.title,"Situação adversa");assert.equal(r?.status,"Divergência visual · revisar");
+ assert.match(r?.note??"",/Não comprova furto nem falta de pagamento/);
+});
+test("fiscal cards, pending work, legacy events and human decisions remain unchanged",()=>{
+ for(const options of [{processing:true},{linkedSale:true},{checkoutActivity:true}]){
+  assert.equal(marketEventPresentation(localReview,options),null);
+ }
+ for(const patch of [{tags:["market_concealment_review"]},{tags:["market_local_evidence","market_gesture_unverified","market_concealment_review"]},{tags:["market_local_evidence","market_concealment_candidate"]},{tags:["market_local_evidence","market_access_roundtrip_observed"]},{humanVerdict:"incorrect"},{humanVerdict:"confirmed"},{requiresReview:false},{confidence:0},{eventType:"scene_change"}]){
+  assert.equal(marketEventPresentation({...localReview,...patch}),null);
+ }
+});

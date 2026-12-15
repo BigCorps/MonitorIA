@@ -19,6 +19,7 @@ import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentati
 import {SaleStatusIndicator} from "./sale-status-indicator";
 import {PdvSaleThumbnail} from "./pdv-sale-thumbnail";
 import {CHECKOUT_NO_RECEIPT_TITLE,CHECKOUT_NO_RECEIPT_SUMMARY} from "@/src/pdv-legal/checkout-activity-policy";
+import {marketEventPresentation} from "@/src/lib/market-event-presentation";
 
 type Row = SearchEventRow | TimelineSearchRow;
 type Props = {
@@ -55,6 +56,7 @@ function CardContents({ event, timezone, sale, mediaGeometry, checkoutActivity=f
   const unverifiedVisual = !processing && event.requiresReview && event.confidence<=0 && !event.humanVerdict;
   const visualChangeOnly=unverifiedVisual&&event.eventType==="scene_change";
   const activity=checkoutActivity&&!processing&&!unverifiedVisual&&!sale;
+  const market=marketEventPresentation(event,{processing,checkoutActivity,linkedSale:Boolean(sale)});
   return (
     <>
       <div className={styles.thumbnail}>
@@ -82,13 +84,15 @@ function CardContents({ event, timezone, sale, mediaGeometry, checkoutActivity=f
         <div className={styles.cardHeading}>
           <div>
             <span>{event.siteName} · {event.cameraName}</span>
-            <h2>{activity?CHECKOUT_NO_RECEIPT_TITLE:visualChangeOnly?"Alteração visual sem identificação":unverifiedVisual?"Movimento visual inconclusivo · revisão necessária":event.headline}</h2>
+            <h2>{activity?CHECKOUT_NO_RECEIPT_TITLE:visualChangeOnly?"Alteração visual sem identificação":unverifiedVisual?"Movimento visual inconclusivo · revisão necessária":market?.title??event.headline}</h2>
           </div>
           <time>{formatMonitoringDateTime(event.startedAt, timezone)}</time>
         </div>
 
+        {market?<p className={styles.marketStatusLine}>{market.status}</p>:null}
         <p>{visualChangeOnly?"A câmera registrou uma alteração entre imagens, mas não identificou com segurança o que aconteceu. Não é um alerta de perda ou venda não registrada.":unverifiedVisual?"A análise da câmera não conseguiu comprovar essa movimentação. Abra o registro para revisar as evidências antes de classificá-la como acontecimento confirmado.":event.summary}</p>
 
+        {market?<p>{market.note}</p>:null}
         {activity?<p>{CHECKOUT_NO_RECEIPT_SUMMARY}</p>:null}
         {sale ? (
           <p><strong>Venda registrada para este horário:</strong>{" "}
@@ -227,7 +231,7 @@ export function EventList({
         <CardContents event={event} timezone={timezone} sale={matchedByEvent.get(event.id)} mediaGeometry={mediaGeometry[event.cameraId]} />
       </article>
     ):(
-      <Link key={event.id} href={detailHref(event.id,detailParams)} prefetch={false} className={eventCardClass}>
+      <Link key={event.id} href={detailHref(event.id,detailParams)} prefetch={false} className={eventCardClass} data-market-review={marketEventPresentation(event,{checkoutActivity:checkoutActivityIds.has(event.id)})?"visual":undefined}>
         <CardContents event={event} timezone={timezone} mediaGeometry={mediaGeometry[event.cameraId]} checkoutActivity={checkoutActivityIds.has(event.id)} />
       </Link>
     );
