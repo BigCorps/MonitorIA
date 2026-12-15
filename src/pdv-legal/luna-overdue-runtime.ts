@@ -80,10 +80,27 @@ async function single(db:SupabaseClient,s:MultipartScope,c:Clip,zone:Zone){
  const fresh=await db.from("pdv_sale_clips").select(columns).eq("id",c.id).eq("organization_id",org).eq("agent_id",s.agent).eq("camera_id",s.camera).eq("status","ready").eq("visual_submitted",false).eq("part_count",1).eq("content_sha256",c.content_sha256!).eq("zone_id",c.zone_id).gt("expires_at",new Date().toISOString()).maybeSingle();
  const scope=await loadScope(db,s.agent,s.camera);
  if(fresh.error||!fresh.data||!scope||!clipMatchesLocalCheckout(scope.scopes,fresh.data)||scope.zones.get(c.zone_id)?.zoneHash!==zone.zoneHash||!isOverdue(fresh.data.ready_at)||!sameSource(fresh.data,c))return "source_changed";
- const lease=randomUUID(),until=new Date(Date.now()+15*60000).toISOString();
- const report={engineRevision:"hybrid-v4",method:"pdv_local_qualification_v1",production:false,externalApiCalls:0,tracks:{status:"not_run",candidateCount:null,reason:"overdue_luna"},snapshots:{status:"not_run",candidateCount:null},reviewRouting:{needsComplement:true},qualityMode:"single_pass_pilot",routing:"luna_after_30_minutes"};
- const claimed=await db.from("pdv_local_inference_results").insert({clip_id:c.id,agent_id:s.agent,organization_id:org,video_sha256:c.content_sha256,zone_sha256:zone.zoneHash,lease_id:lease,lease_until:until,status:"inconclusive",engine_revision:"hybrid-v4",report,updated_at:new Date().toISOString()}).select("clip_id").maybeSingle();
- if(claimed.error||!claimed.data)return "already_claimed";
+ // Reuse a completed Qwen result only for the same immutable video and
+ // zone. The original lease and unique paid permit fence the VM/cron race.
+ const prior=await db.from("pdv_local_inference_results").select("agent_id,organization_id,engine_revision,status,report,lease_id,video_sha256,zone_sha256").eq("clip_id",c.id).maybeSingle();
+ if(prior.error)return "source_changed";
+ let lease=randomUUID(),qwen:number|null=null,qwenLimited=true;
+ if(prior.data){
+  const r=prior.data;
+  if(r.organization_id!==org||r.agent_id!==s.agent||r.engine_revision!=="hybrid-v4"||!["candidate","inconclusive"].includes(r.status)||r.video_sha256!==c.content_sha256||r.zone_sha256!==zone.zoneHash||!r.lease_id||r.report?.reviewRouting?.needsComplement!==true)return "already_claimed";
+  const local=r.report?.tracks;
+  qwen=local?.status==="candidate"&&Number.isSafeInteger(local.candidateCount)?Number(local.candidateCount):null;
+  qwenLimited=local?.countLimited!==false||!Array.isArray(local?.uncertainties)||local.uncertainties.length!==0;
+  if(matchesPaidFiscalCount(receipt.fiscal,qwen))return "already_compatible";
+  lease=r.lease_id;
+ }else{
+  const until=new Date(Date.now()+15*60000).toISOString();
+  const report={engineRevision:"hybrid-v4",method:"pdv_local_qualification_v1",production:false,externalApiCalls:0,tracks:{status:"not_run",candidateCount:null,reason:"overdue_luna"},snapshots:{status:"not_run",candidateCount:null},reviewRouting:{needsComplement:true},qualityMode:"single_pass_pilot",routing:"luna_after_30_minutes"};
+  const claimed=await db.from("pdv_local_inference_results").insert({clip_id:c.id,agent_id:s.agent,organization_id:org,video_sha256:c.content_sha256,zone_sha256:zone.zoneHash,lease_id:lease,lease_until:until,status:"inconclusive",engine_revision:"hybrid-v4",report,updated_at:new Date().toISOString()}).select("clip_id").maybeSingle();
+  if(claimed.error||!claimed.data)return "already_claimed";
+ }
+ const latestReceipt=await readV4Receipt(db,receiptScope(c));
+ if(latestReceipt?.fiscal.revision!==receipt.fiscal.revision)return "source_changed";
  const permit=await db.rpc("reserve_pdv_local_luna",{p_agent:s.agent,p_org:org,p_clip:c.id,p_lease:lease,p_video:c.content_sha256,p_zone:zone.zoneHash});
  if(permit.error||!permit.data)return "permit_unavailable";
  const running=await db.from("pdv_local_luna_reviews").update({status:"running"}).eq("clip_id",c.id).eq("agent_id",s.agent).eq("organization_id",org).eq("permit_id",permit.data).eq("status","reserved").gt("expires_at",new Date().toISOString()).select("clip_id").maybeSingle();
@@ -100,15 +117,15 @@ async function single(db:SupabaseClient,s:MultipartScope,c:Clip,zone:Zone){
   const first=observation?countProbablePdvItems(observation,coverage):null;
   const snapshot=observation?estimateSimultaneouslyVisibleItems(observation,frames.map(f=>f.evidenceId)):null;
   const luna=first&&first.possibleItems>0?first.possibleItems:null;
-  const contextualRequired=requiresContextualReview({fiscal:receipt.fiscal,qwen:null,qwenLimited:true,luna,lunaLimited:review?.status!=="completed"||first?.uncertainTracks!==0,simultaneous:snapshot});
+  const contextualRequired=requiresContextualReview({fiscal:receipt.fiscal,qwen,qwenLimited,luna,lunaLimited:review?.status!=="completed"||first?.uncertainTracks!==0||!observation||observation.uncertainties.length>0,simultaneous:snapshot});
   const contextual=contextualRequired?await reviewV4WithReceipt(images,receipt,"primary",s.scopes.some(x=>x.terminalId!==c.terminal_id)):null;
   const current=await readV4Receipt(db,receiptScope(c));
   const latest=await db.from("pdv_sale_clips").select(columns).eq("id",c.id).eq("organization_id",org).maybeSingle();
   const latestScope=await loadScope(db,s.agent,s.camera);
   const unchanged=!latest.error&&!!latest.data&&sameSource(latest.data,c)&&!!latestScope&&clipMatchesLocalCheckout(latestScope.scopes,latest.data)&&latestScope.zones.get(c.zone_id)?.zoneHash===zone.zoneHash;
-  const final=finalizeV4Sale({fiscal:receipt.fiscal,independentCount:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna,contextualRequired,contextualCount:contextual?.count??null,observedCount:contextualObservedCount(contextual?.observation,images.length)??luna,receiptUnchanged:current?.fiscal.revision===receipt.fiscal.revision,completeVideo:unchanged});
+  const final=finalizeV4Sale({fiscal:receipt.fiscal,independentCount:matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna,contextualRequired,contextualCount:contextual?.count??null,observedCount:contextualObservedCount(contextual?.observation,images.length)??luna??qwen,receiptUnchanged:current?.fiscal.revision===receipt.fiscal.revision,completeVideo:unchanged});
   const firstCost=review?.usage?.estimatedCostUsd??null,contextCost=contextual?.usage.estimatedCostUsd??null;
-  diagnostic={status:final.state==="unverified"?"inconclusive":"completed",reason:null,routing:"luna_after_30_minutes",qwenCount:null,firstCount:luna,secondCount:contextual?.count??null,sameCallSnapshot:snapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualScope:contextual?"primary":null,final,frameOffsets:frames,usage:{providerCalls:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null},preliminary:final.state==="unverified"};
+  diagnostic={status:final.state==="unverified"?"inconclusive":"completed",reason:null,routing:"luna_after_30_minutes",qwenCount:qwen,firstCount:luna,secondCount:contextual?.count??null,sameCallSnapshot:snapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualScope:contextual?"primary":null,final,frameOffsets:frames,usage:{providerCalls:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null},preliminary:final.state==="unverified"};
  }catch{/* One paid permit, never repeat after ambiguous provider transport. */}
  const saved=await db.from("pdv_local_luna_reviews").update({status:diagnostic.status==="completed"?"completed":"inconclusive",report:diagnostic}).eq("clip_id",c.id).eq("organization_id",org).eq("agent_id",s.agent).eq("permit_id",permit.data).eq("status","running").select("clip_id").maybeSingle();
  return saved.error||!saved.data?"save_failed":String(diagnostic.status);
@@ -144,10 +161,14 @@ export async function runOverdueLunaCycle(){
  for(const w of workers.data){
   if(!w.v4_started_at)continue;
   const s=await loadScope(db,w.agent_id,w.camera_id);if(!s)continue;
-  const rows=await db.from("pdv_sale_clips").select(`${columns},prior_result:pdv_local_inference_results!pdv_local_inference_results_clip_id_fkey(clip_id)` as const).eq("organization_id",org).eq("agent_id",s.agent).eq("camera_id",s.camera).eq("status","ready").eq("visual_submitted",false).is("local_module_id",null).eq("part_count",1).gte("ready_at",w.v4_started_at).lte("ready_at",cutoff).gt("expires_at",new Date().toISOString()).is("prior_result",null).order("ready_at").limit(8);
-  if(!rows.error)for(const raw of rows.data??[]){
-   const {prior_result:_,...rest}=raw;const c=rest as Clip;
-   if(clipMatchesLocalCheckout(s.scopes,c)&&s.zones.has(c.zone_id))jobs.push({at:Date.parse(c.ready_at!),scope:s,clip:c});
+  const singleCandidates=await db.rpc("pdv_overdue_single_candidates_v1",{p_org:org,p_agent:s.agent,p_camera:s.camera}).abortSignal(AbortSignal.timeout(5000));
+  if(!singleCandidates.error&&singleCandidates.data?.length){
+   const ids=singleCandidates.data.map((row:{clip_id:string})=>row.clip_id);
+   const rows=await db.from("pdv_sale_clips").select(columns).eq("organization_id",org).eq("agent_id",s.agent).eq("camera_id",s.camera).eq("status","ready").eq("visual_submitted",false).is("local_module_id",null).eq("part_count",1).gte("ready_at",w.v4_started_at).lte("ready_at",cutoff).gt("expires_at",new Date().toISOString()).in("id",ids).order("ready_at").limit(8);
+   if(!rows.error)for(const raw of rows.data??[]){
+    const c=raw as Clip;
+    if(clipMatchesLocalCheckout(s.scopes,c)&&s.zones.has(c.zone_id))jobs.push({at:Date.parse(c.ready_at!),scope:s,clip:c});
+   }
   }
   if(multipartEnabled(org)){
    const candidates=await db.rpc("pdv_v4_multipart_candidates",{p_org:org,p_agent:s.agent,p_camera:s.camera,p_limit:60});
@@ -162,8 +183,8 @@ export async function runOverdueLunaCycle(){
  const results:string[]=[];
  // A broken MP4 must not permanently starve all younger jobs. Try up to four
  // candidates in two bounded waves; at most two paid attempts per cycle.
- for(let i=0;i<Math.min(4,jobs.length)&&results.filter(x=>!["preparation_failed","frame_budget","source_changed","scope_changed","no_receipt","not_overdue","already_claimed"].includes(x)).length<2;i+=2){
-  if(i>0&&results.some(x=>!["preparation_failed","frame_budget","source_changed","scope_changed","no_receipt","not_overdue","already_claimed"].includes(x)))break;
+ for(let i=0;i<Math.min(4,jobs.length)&&results.filter(x=>!["preparation_failed","frame_budget","source_changed","scope_changed","no_receipt","not_overdue","already_claimed","already_compatible"].includes(x)).length<2;i+=2){
+  if(i>0&&results.some(x=>!["preparation_failed","frame_budget","source_changed","scope_changed","no_receipt","not_overdue","already_claimed","already_compatible"].includes(x)))break;
   results.push(...await Promise.all(jobs.slice(i,i+2).map(async job=>{
    try{return job.clip?await single(db,job.scope,job.clip,job.scope.zones.get(job.clip.zone_id)!):await multipart(db,job.scope,job.anchor!);}
    catch{return "preparation_failed";}
