@@ -54,3 +54,12 @@ test("authorized Windows and enrolled Linux fiscal polls prepare upload URLs bef
  assert.match(route,/if\(preflight&&Date\.now\(\)-pollStartedAt>=11000\)return response/);
  assert.match(route,/\.eq\("id",item\.id\)\.eq\("status",item\.status\)\.eq\("attempts",item\.attempts\)/);
 });
+
+test("eligible Windows and Linux fiscal polls defer expired claim maintenance without relaxing authorization",()=>{
+ const route=readFileSync("app/api/agent/pdv/sale-clips/pending/route.ts","utf8");
+ assert.match(route,/const deferMaintenance=!!cloudCamera\|\|\(agent\.platform==="win32"&&local\.length>0\)/);
+ assert.match(route,/if\(pdvAndroid\)after\(maintainClaims\);\s*else if\(deferMaintenance\)after/);
+ assert.match(route,/else if\(!await maintainClaims\(\)\)return unavailable\(\)/);
+ assert.match(route,/if\(!isAuthorized\(item\)\)continue/);
+ assert.match(route,/\.eq\("status","claimed"\)\.lt\("lease_expires_at",nowIso\)/);
+});
