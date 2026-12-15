@@ -26,6 +26,7 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.exec(readFileSync("supabase/migrations/20261214234222_pdv_multipart_idempotent_result.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214234424_pdv_multipart_bounded_deferral.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261214234805_pdv_multipart_live_only_admission.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261215125244_pdv_retry_pre_provider_failure_and_bound_pending.sql","utf8"));
  const config={version:1,enabled:true,moduleId:module,cameraId:camera,effectiveFrom:from};
  const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartLiveFrom:from,pdvLegacyMultipartCanarySales:["101","102"]};
  await db.query("insert into agent_pdv_modules values($1,$2,$3,'1','syndata',true,false,now(),null)",[module,org,agent]);
@@ -95,5 +96,14 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.query("update billing_accounts set metadata=$2 where organization_id=$1",[org,JSON.stringify(liveOnly)]);
  assert.ok(await source("104"));
  assert.equal(await live((await source("104")).clips[0].id),true);
+ const tech=await claim();assert.equal(tech?.saleId,"104");
+ const failure={permit:tech.permit,revision:tech.revision,clips:tech.clips,outcome:null,reason:"joint_frame_missing",providerAttempts:0,evidence:[]};
+ assert.equal((await db.query<{ok:boolean}>("select public.finish_legacy_pdv_multipart_v1($1,$2,$3) ok",[org,tech.permit,JSON.stringify(failure)])).rows[0]!.ok,true);
+ assert.equal(await claim(),null);
+ await db.query("update audit_logs set created_at=now()-interval '7 minutes' where id=$1",[tech.permit]);
+ const second=await claim();assert.equal(second?.saleId,"104");assert.notEqual(second.permit,tech.permit);
+ await db.query("update audit_logs set created_at=now()-interval '7 minutes' where id=$1",[second.permit]);
+ assert.equal(await claim(),null,"technical retries retain the two-permit ceiling");
+
  }finally{await db.close();}
 });
