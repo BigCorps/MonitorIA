@@ -43,3 +43,14 @@ test("Linux recovery is opt-in and thumbnail-only recovery cannot admit an AI se
  assert.match(completion,/agent.platform==="linux"&&!row.local_module_id/);
  assert.match(completion,/recoverPdvUploadedClip\(admin,row as UploadedClipRow,v.claimToken\)/);
 });
+
+test("authorized Windows and enrolled Linux fiscal polls prepare upload URLs before claim consumption",()=>{
+ const route=readFileSync("app/api/agent/pdv/sale-clips/pending/route.ts","utf8");
+ const preflight=route.indexOf("const preflight=localWindows||isCloud(item);");
+ const prepare=route.indexOf("const prepared=preflight?await prepareUpload():null;");
+ const failure=route.indexOf("if(prepared&&(prepared[0].error");
+ const claim=route.indexOf("const claimToken=randomUUID()",prepare);
+ assert.ok(preflight>=0&&preflight<prepare&&prepare<failure&&failure<claim);
+ assert.match(route,/if\(preflight&&Date\.now\(\)-pollStartedAt>=11000\)return response/);
+ assert.match(route,/\.eq\("id",item\.id\)\.eq\("status",item\.status\)\.eq\("attempts",item\.attempts\)/);
+});
