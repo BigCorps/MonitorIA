@@ -10,6 +10,7 @@ import {activeTimeline} from "../v102/timeline.js";
 import {requestAgentJsonV102} from "../v102/api.js";
 import {uploadClipToSignedUrl} from "../api.js";
 import {resolveFfprobe} from "../discovery/binaries.js";
+import {fiscalClipCache,type FiscalClipCache} from "./fiscal-clip-cache.js";
 
 const exec=promisify(execFile);
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -76,10 +77,11 @@ export type PdvSaleClipWorkerDependencies=Readonly<{
  probe:(filePath:string)=>Promise<{durationSeconds:number}>;
  preview:(filePath:string,signedUrl:string)=>Promise<{byteSize:number;sha256:string}>;
  submitTemporal:typeof uploadPdvSequence;
+ cache?:FiscalClipCache;
 }>;
 const defaultDeps:PdvSaleClipWorkerDependencies={
  request:requestAgentJsonV102,source:activeTimeline,upload:uploadClipToSignedUrl,probe:probePdvSaleVideo,
- preview:createPdvSalePreview,submitTemporal:uploadPdvSequence,
+ preview:createPdvSalePreview,submitTemporal:uploadPdvSequence,cache:fiscalClipCache,
 };
 /**
  * Only one Agent worker processes a fiscal clip at once. No backfill by the
@@ -100,19 +102,22 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
  if(!payload.request)return {status:"idle" as const};
  if(!validPdvSaleClipRequest(payload.request))return {status:"invalid" as const};
  const job=payload.request;
- let filePath:string|null=null,uploaded=false;
+ let filePath:string|null=null,uploaded=false,cacheRelease:(()=>void)|undefined;
  const report=async(status:"ready"|"failed",details:{
   byteSize:number;contentSha256:string|null;previewByteSize:number;previewSha256:string|null;
   actualDurationSeconds:number|null;visualSubmitted:boolean;errorCode:string|null;
- })=>deps.request<{ok:boolean;status?:string}>(input.apiBaseUrl,input.agentToken,
+ })=>deps.request<{ok:boolean;status?:string;duplicate?:boolean}>(input.apiBaseUrl,input.agentToken,
    "/api/agent/pdv/sale-clips/"+job.requestId+"/complete",{
    method:"POST",headers:{"Content-Type":"application/json"},
    body:JSON.stringify({claimToken:job.claimToken,status,...details}),
   },30000);
  try{
   if(!input.authorizedCamera(job.cameraId))throw new Error("pdv_sale_camera_revoked");
-  const timeline=deps.source(job.cameraId);if(!timeline)throw new Error("pdv_sale_timeline_missing");
-  const built=await timeline.buildIntegrationClip({
+  const cached=await deps.cache?.load(job).catch(()=>null);
+  cacheRelease=cached?.release;
+  const timeline=deps.source(job.cameraId);
+  if(!cached&&!timeline)throw new Error("pdv_sale_timeline_missing");
+  const built=cached??await timeline!.buildIntegrationClip({
    requestId:job.requestId,eventId:job.requestId,clipStartsAt:job.clipStartsAt,
    clipEndsAt:job.clipEndsAt,durationSeconds:job.durationSeconds,timeBudgetMs:120000,
   });
@@ -122,11 +127,16 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
   if(probe.durationSeconds+tolerance<job.durationSeconds||
      probe.durationSeconds/job.durationSeconds<.94)throw new Error("pdv_sale_video_incomplete");
   if(!input.authorizedCamera(job.cameraId))throw new Error("pdv_sale_camera_revoked");
+  // Keep the exact verified local MP4 until the server positively confirms
+  // ready. The cache is bounded, and unavailable disk must not block upload.
+  if(!cached)await deps.cache?.store(job,built.path).catch(()=>undefined);
+  if(!input.authorizedCamera(job.cameraId))throw new Error("pdv_sale_camera_revoked");
   const [info,preview]=await Promise.all([
     deps.upload(job.signedUrl,built.path),
     deps.preview(built.path,job.previewSignedUrl),
-  ]);uploaded=true;
+  ]);
   if(info.byteSize<10000||info.byteSize>100*1024*1024||!/^[a-f0-9]{64}$/.test(info.contentSha256))throw new Error("pdv_sale_upload_invalid");
+  uploaded=true;
   // The visual sequence has the SAME immutable request UUID as the clip part;
   // no fuzzy matching is necessary to find IA interpretation for this receipt.
   // A vision outage must never hide a valid paid sale or its real video.
@@ -138,21 +148,37 @@ export async function pollAndProcessPdvSaleClip(input:Readonly<{
     filePath:built.path,apiBaseUrl:input.apiBaseUrl,agentToken:input.agentToken,
   }).catch(()=>({status:"unavailable" as const})):null;
   const visualSubmitted=visual?.status==="submitted";
-  const completion=await report("ready",{
+  const completionDetails={
    byteSize:info.byteSize,contentSha256:info.contentSha256,
    previewByteSize:preview.byteSize,previewSha256:preview.sha256,
    actualDurationSeconds:probe.durationSeconds,visualSubmitted,errorCode:null,
-  });
-  return completion?.ok===true?{status:"ready" as const}:{status:"unavailable" as const};
+  };
+  // Retry only the idempotent confirmation, not upload, FFmpeg or AI.
+  for(let attempt=0;attempt<2;attempt++){
+   const completion=await report("ready",completionDetails).catch(()=>null);
+   if(completion?.ok===true&&(completion.status==="ready"||completion.duplicate===true)){
+    cacheRelease?.();cacheRelease=undefined;
+    await deps.cache?.remove(job).catch(()=>undefined);
+    return {status:"ready" as const};
+   }
+   if(completion!==null)break;
+  }
+  return {status:"unconfirmed" as const};
  }catch(error){
-  const kind=error instanceof Error&&/^pdv_sale_[a-z_]+$/.test(error.message)
-   ?error.message:"pdv_sale_capture_failed";
+  // Once media was uploaded, never downgrade an ambiguous ready confirmation
+  // into a capture failure; the server may have already committed the result.
+  if(uploaded)return {status:"unconfirmed" as const};
+  const code=error instanceof Error?error.message:"";
+  const kind=/^pdv_sale_[a-z_]+$/.test(code)?code:
+   code==="pdv_capture_no_segments"?"pdv_sale_source_missing":
+   code==="pdv_capture_deadline"?"pdv_sale_capture_deadline":"pdv_sale_capture_failed";
   await report("failed",{
    byteSize:0,contentSha256:null,previewByteSize:0,previewSha256:null,
    actualDurationSeconds:null,visualSubmitted:false,errorCode:kind,
   }).catch(()=>undefined);
   return {status:uploaded?"unconfirmed" as const:"failed" as const};
  }finally{
+  cacheRelease?.();
   // The shared timeline creates an Agent-owned UUID/clip.mp4 work directory.
   // Never recursively delete another path supplied from an API payload.
   if(filePath&&path.basename(filePath)==="clip.mp4"&&
