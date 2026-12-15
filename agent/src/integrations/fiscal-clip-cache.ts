@@ -29,7 +29,7 @@ export type FiscalClipCache=Readonly<{
 }>;
 /** The existing global video budget scans this evidence directory. No separate
  * unbounded spool, and no persistent signed URLs or claim tokens. */
-export function makeFiscalClipCache(root:()=>Promise<string>,now=Date.now):FiscalClipCache{
+export function makeFiscalClipCache(root:()=>Promise<string>,now=Date.now,readFilesystem:(directory:string)=>Promise<{bavail:number;bsize:number;blocks:number}>=statfs):FiscalClipCache{
  async function locate(j:PdvSaleClipRequest){
   if(!uuid.test(j.cameraId)||!uuid.test(j.requestId))throw Error("fiscal_cache_scope");
   const dir=path.join(await root(),"event-video-evidence",j.cameraId);
@@ -42,8 +42,14 @@ export function makeFiscalClipCache(root:()=>Promise<string>,now=Date.now):Fisca
   const entries=await readdir(dir,{withFileTypes:true}).catch(()=>[]);
   let retained=0;
   for(const e of entries){
-   if(!e.isFile()||!cacheName.test(e.name))continue;
+   if(!e.isFile())continue;
    const file=path.join(dir,e.name);
+   if(/^pdv-fiscal-[a-f0-9-]{36}\.mp4\.(?:tmp|json\.tmp|preview\.jpg)$/i.test(e.name)){
+    const info=await lstat(file).catch(()=>null);
+    if(info&&info.mtimeMs<now()-TTL)await rm(file,{force:true}).catch(()=>undefined);
+    continue;
+   }
+   if(!cacheName.test(e.name))continue;
    const info=await lstat(file).catch(()=>null);
    if(!info)continue;
    if(info.mtimeMs<now()-TTL){await clear(file).catch(()=>undefined);continue;}
@@ -70,7 +76,7 @@ export function makeFiscalClipCache(root:()=>Promise<string>,now=Date.now):Fisca
    const size=(await checkedFile(source)).size;
    await mkdir(dir,{recursive:true,mode:0o700});
    if(await sweep(dir,file)>=MAX_FILES)return;
-   const fs=await statfs(dir);
+   const fs=await readFilesystem(dir);
    const free=Number(fs.bavail)*Number(fs.bsize),total=Number(fs.blocks)*Number(fs.bsize);
    if(!Number.isFinite(free)||free-size<Math.max(4*1024**3,total*.05))return;
    const partial=file+".tmp",meta=file+".json.tmp";
