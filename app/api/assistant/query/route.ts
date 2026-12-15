@@ -342,7 +342,7 @@ export async function POST(request: Request) {
     if (historyError) return NextResponse.json({ ok: false, error: "assistant_context_unavailable", message: assistantErrorMessage("assistant_context_unavailable") }, { status: 503 });
     const lastFiscal=(rows??[]).find((row:any)=>row.role==="assistant");
     const previous=objectValue(objectValue(lastFiscal?.query_plan).pdvIntegration).kind;
-    previousPdvKind=previous==="cancelled"||previous==="differences"||previous==="reviews"||previous==="sales"||
+    previousPdvKind=previous==="cancelled"||previous==="differences"||previous==="reviews"||previous==="estimate_reviews"||previous==="sales"||
       previous==="units"||previous==="revenue"||previous==="products"||previous==="operations"||previous==="comparison"||previous==="quality"?previous:null;
     history = (rows ?? []).reverse().map((row: any) => ({
       role: row.role === "assistant" ? "assistant" : "user",
@@ -446,9 +446,9 @@ export async function POST(request: Request) {
         const visual=visualBySale.get(sale.key);
         const display=fiscalSaleEventDisplay(sale);
         const presentation=saleCustomerPresentation(sale,visual);
-        const title=fiscal.kind==="differences"||fiscal.kind==="reviews"?presentation.title:
+        const title=fiscal.kind==="differences"||fiscal.kind==="reviews"||fiscal.kind==="estimate_reviews"?presentation.title:
           fiscal.kind==="cancelled"&&sale.hasItemCancellation?"Venda com item cancelado":display.headline;
-        const description=fiscal.kind==="differences"||fiscal.kind==="reviews"
+        const description=fiscal.kind==="differences"||fiscal.kind==="reviews"||fiscal.kind==="estimate_reviews"
           ?presentation.summary
           :visual?.supplementary?.summary??display.summary;
         return {
