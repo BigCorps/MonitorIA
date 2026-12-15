@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {legacyMultipartManifest,selectJointFrames,runJointReview,type LegacyPart} from "../src/pdv-legal/legacy-multipart-policy";
+import {legacyMultipartManifest,selectJointFrames,runJointReview,legacyCustomerFinal,type LegacyPart} from "../src/pdv-legal/legacy-multipart-policy";
 const start=Date.parse("2026-12-14T12:00:00Z"),now=start+1;
 const parts=(n:number):LegacyPart[]=>Array.from({length:n},(_,i)=>({id:"clip-"+i,organization_id:"org",camera_id:"cam",agent_id:"agent",zone_id:"zone",analysis_zone_id:"frozen-zone",branch_code:"1",terminal_id:"2",sale_id:"123",local_module_id:"module",part_index:i,part_count:n,status:"ready",visual_submitted:true,expires_at:new Date(start+86400000).toISOString(),content_sha256:i.toString(16).padStart(64,"0"),byte_size:100000,actual_duration_seconds:60,requested_start_at:new Date(start+i*60000).toISOString(),requested_end_at:new Date(start+(i+1)*60000).toISOString()}));
 test("legacy multipart requires all parts and the same frozen scope; one-video flow stays separate",()=>{
@@ -42,4 +42,16 @@ test("scope or receipt change prevents further paid calls and publication",async
  let checks=0,calls=0;const pass=async()=>{calls++;return {count:2,usage:{}}};
  await assert.rejects(runJointReview(fiscal,{first:pass,second:pass,third:pass,authorize:async()=>++checks<2}),/joint_source_changed/);
  assert.equal(calls,1);
+});
+
+test("Bom Preco keeps a positive estimate as an indicative comparison; raw audit remains unchanged",()=>{
+ const base={state:"unverified" as const,found:3,summary:"Estimativa parcial",fiscal,method:"insufficient_evidence" as const};
+ const difference=legacyCustomerFinal(base);
+ assert.equal(difference.state,"difference");assert.equal(difference.found,3);
+ assert.match(difference.summary,/indicativa.*não comprova perda/);
+ assert.equal(base.state,"unverified");
+ assert.equal(legacyCustomerFinal({...base,found:5}).state,"compatible");
+ for(const found of [null,0,-1,101])assert.equal(legacyCustomerFinal({...base,found}).state,"unverified");
+ assert.equal(legacyCustomerFinal({...base,fiscal:{...fiscal,isReversed:true}}).state,"unverified");
+ assert.equal(legacyCustomerFinal({...base,fiscal:{...fiscal,cancelledUnits:1}}).state,"unverified");
 });
