@@ -9,7 +9,8 @@ test("linked product placement is reviewable, never a theft conclusion",()=>{
  assert.equal(r.primaryEventType,"unusual_activity");assert.equal(r.requiresReview,true);assert.ok(r.tags.includes("market_concealment_review"));
 });
 test("single frame, unrelated object or personal item cannot establish concealment",()=>{
- for(const [e,s] of [[event,{...scope,frames:scope.frames.slice(0,1)}],[{...event,objects:[{...event.objects[0]!,label:"celular"}]},scope],[{...event,entityRelations:event.entityRelations.slice(1)},scope]] as const){
+ const cases: [AnalyzedEvent, typeof scope][] = [[event,{...scope,frames:scope.frames.slice(0,1)}],[{...event,objects:[{...event.objects[0]!,label:"celular"}]},scope],[{...event,entityRelations:event.entityRelations.slice(1)},scope]];
+ for(const [e,s] of cases){
   const r=guardDreamsMarketConcealment(e,s);assert.equal(r.primaryEventType,"scene_change");assert.ok(!r.tags.includes("market_concealment_review"));
  }
 });
