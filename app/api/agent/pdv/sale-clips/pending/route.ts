@@ -202,29 +202,31 @@ export async function GET(request:NextRequest){
   for(const item of candidates){
     if(!isAuthorized(item))continue;
     const localWindows=!!item.local_module_id&&agent.platform==="win32";
+    // Only already-authorized receipt Windows and explicitly enrolled Linux inference workers.
+    const preflight=localWindows||isCloud(item);
     const storagePath=agent.organizationId+"/"+item.camera_id+"/"+item.id+".mp4";
     const prepareUpload=()=>Promise.all([
       admin.storage.from(bucket).createSignedUploadUrl(storagePath,{upsert:true}),
       admin.storage.from("pdv-sale-frames").createSignedUploadUrl(
         agent.organizationId+"/"+item.camera_id+"/"+item.id+".jpg",{upsert:true}),
     ]);
-    // Windows polls wait 15 seconds. A storage failure or a slow server
+    // These fiscal Agents poll with a 15-second deadline. A storage failure or a slow server
     // response before delivery must not consume one of five capture attempts.
-    if(localWindows&&Date.now()-pollStartedAt>=11000)return response({ok:false,error:"storage_unavailable"},503);
-    const prepared=localWindows?await prepareUpload():null;
+    if(preflight&&Date.now()-pollStartedAt>=11000)return response({ok:false,error:"storage_unavailable"},503);
+    const prepared=preflight?await prepareUpload():null;
     if(prepared&&(prepared[0].error||!prepared[0].data?.signedUrl||prepared[1].error||!prepared[1].data?.signedUrl)){
-      console.warn("pdv_local_clip_sign_failed",{requestId:item.id,attempts:item.attempts});
+      console.warn(localWindows?"pdv_local_clip_sign_failed":"pdv_cloud_clip_sign_failed",{requestId:item.id,attempts:item.attempts});
       await admin.from("pdv_sale_clips").update({next_attempt_at:new Date(Date.now()+30000).toISOString(),error_code:"sign_failed",updated_at:new Date().toISOString()})
         .eq("id",item.id).eq("organization_id",agent.organizationId).eq("agent_id",agent.id).eq("status",item.status).eq("attempts",item.attempts).abortSignal(AbortSignal.timeout(2000));
       return response({ok:false,error:"storage_unavailable"},503);
     }
-    if(localWindows&&Date.now()-pollStartedAt>=11000)return response({ok:false,error:"storage_unavailable"},503);
+    if(preflight&&Date.now()-pollStartedAt>=11000)return response({ok:false,error:"storage_unavailable"},503);
     const claimToken=randomUUID(),lease=new Date(Date.now()+5*60000).toISOString();
     const claimed=await admin.from("pdv_sale_clips").update({status:"claimed",claim_token:claimToken,
       lease_expires_at:lease,attempts:Number(item.attempts)+1,updated_at:nowIso})
       .eq("organization_id",agent.organizationId).eq("agent_id",agent.id)
       .eq("id",item.id).eq("status",item.status).eq("attempts",item.attempts).lte("next_attempt_at",nowIso).gt("expires_at",nowIso)
-      .select("id").abortSignal(AbortSignal.timeout(localWindows?3000:10000)).maybeSingle();
+      .select("id").abortSignal(AbortSignal.timeout(preflight?3000:10000)).maybeSingle();
     if(claimed.error||!claimed.data)continue;
     const [signed,preview]=prepared??await prepareUpload();
     if(signed.error||!signed.data?.signedUrl||preview.error||!preview.data?.signedUrl){
