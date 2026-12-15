@@ -94,6 +94,8 @@ function concatPath(value: string) { return value.replace(/\\/g, "/").replace(/'
 
 let evidenceWorkersActive = 0;
 const evidenceWorkerWaiters: Array<() => void> = [];
+const fiscalEvidenceWaiters: Array<() => void> = [];
+let lastEvidenceWakeWasFiscal = false;
 
 function evidenceConcurrency() {
   const configured = Number(process.env.MONITORIA_LOCAL_VIDEO_CONCURRENCY ?? "");
@@ -102,18 +104,30 @@ function evidenceConcurrency() {
   return Math.max(1, Math.min(2, Math.floor(cpus / 4) || 1));
 }
 
-async function acquireEvidenceWorker() {
+async function acquireEvidenceWorker(fiscal = false) {
   const limit = evidenceConcurrency();
   if (evidenceWorkersActive >= limit) {
-    await new Promise<void>((resolve) => evidenceWorkerWaiters.push(resolve));
+    // Receipt-led capture has a finite source ring. Give it the next free
+    // slot, alternating with ordinary evidence if both queues have work.
+    await new Promise<void>((resolve) => (fiscal ? fiscalEvidenceWaiters : evidenceWorkerWaiters).push(resolve));
+  } else {
+    evidenceWorkersActive += 1;
   }
-  evidenceWorkersActive += 1;
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    evidenceWorkersActive = Math.max(0, evidenceWorkersActive - 1);
-    evidenceWorkerWaiters.shift()?.();
+    const useFiscal = fiscalEvidenceWaiters.length > 0 &&
+      (!lastEvidenceWakeWasFiscal || evidenceWorkerWaiters.length === 0);
+    const next = (useFiscal ? fiscalEvidenceWaiters : evidenceWorkerWaiters).shift();
+    if (next) {
+      // Hand the occupied slot directly to the next waiter. A new caller
+      // cannot steal that reservation before the resumed worker increments it.
+      lastEvidenceWakeWasFiscal = useFiscal;
+      next();
+    } else {
+      evidenceWorkersActive = Math.max(0, evidenceWorkersActive - 1);
+    }
   };
 }
 
@@ -204,16 +218,32 @@ export class CameraTimeline {
     // receipt-led clip may need bounded H.265-to-H.264 transcoding on Linux.
     const budget=request.timeBudgetMs===120000?120000:30000;
     const deadline=Date.now()+budget;let cancelled=false;
-    let timer:NodeJS.Timeout|undefined;
-    const acquisition=acquireEvidenceWorker().then(release=>{if(cancelled){release();throw new Error("pdv_capture_deadline");}return release;});
-    const release=await Promise.race([acquisition,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error("pdv_capture_deadline"));},30000);})]).finally(()=>clearTimeout(timer));
-    try{const startMs=Date.parse(request.clipStartsAt),endMs=Date.parse(request.clipEndsAt);
-      const all=await this.waitForSegments(endMs-500),selected=all.filter(segment=>segment.modifiedAt>=startMs-5000&&segment.startedAt<=endMs+5000);
+    let timer:NodeJS.Timeout|undefined,release:(()=>void)|undefined,releaseSources:(()=>void)|undefined;
+    const startMs=Date.parse(request.clipStartsAt),endMs=Date.parse(request.clipEndsAt);
+    try{
+      // For explicit fiscal jobs, select and protect the closed source files
+      // BEFORE waiting for a shared FFmpeg slot. The budget manager still
+      // controls unprotected files; no extra copy or decoder is needed.
+      const select=async()=>{
+        const all=await this.waitForSegments(endMs-500);
+        return all.filter(segment=>segment.modifiedAt>=startMs-5000&&segment.startedAt<=endMs+5000);
+      };
+      let selected:Segment[]|undefined;
+      if(budget===120000){
+        selected=await select();
+        if(!selected.length)throw new Error("pdv_capture_no_segments");
+        releaseSources=protectVideoFiles(selected.map(segment=>segment.path));
+      }
+      const acquisition=acquireEvidenceWorker(budget===120000).then(unlock=>{if(cancelled){unlock();throw new Error("pdv_capture_deadline");}return unlock;});
+      release=await Promise.race([acquisition,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{cancelled=true;reject(new Error("pdv_capture_deadline"));},30000);})]).finally(()=>clearTimeout(timer));
+      selected??=await select();
+      if(!selected.length)throw new Error("pdv_capture_no_segments");
       return await this.buildClipFromSegments(request,selected,deadline,budget===120000);
-    }catch{
+    }catch(error){
       await rm(path.join(os.tmpdir(),"MonitorIA","clips",request.requestId),{recursive:true,force:true}).catch(()=>undefined);
-      throw new Error("pdv_capture_failed");
-    }finally{release();}
+      const code=error instanceof Error&&["pdv_capture_no_segments","pdv_capture_deadline"].includes(error.message)?error.message:"pdv_capture_failed";
+      throw new Error(code);
+    }finally{releaseSources?.();release?.();}
   }
 
   async start() {
