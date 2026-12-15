@@ -18,23 +18,25 @@ export const v4FinalSchema=z.object({
 }).strict();
 export type V4Final=z.infer<typeof v4FinalSchema>;
 
-export const v4ContextualOutput=z.object({
+export const makeV4ContextualOutput=(maxFrames=12)=>z.object({
  visibility:z.enum(["sufficient","partial","insufficient"]),
  distinctGroups:z.array(z.object({
   description:z.string().min(1).max(160),
   quantity:z.number().int().min(1).max(100),
-  frameNumbers:z.array(z.number().int().min(1).max(12)).min(2).max(12),
+  frameNumbers:z.array(z.number().int().min(1).max(maxFrames)).min(2).max(maxFrames),
  }).strict()).max(20),
  zeroObserved:z.boolean(),
- zeroEvidenceFrames:z.array(z.number().int().min(1).max(12)).max(12),
+ zeroEvidenceFrames:z.array(z.number().int().min(1).max(maxFrames)).max(maxFrames),
  uncertainty:z.enum(["none","occlusion","identity_ambiguous","incomplete_sequence","other"]),
 }).strict();
+export const v4ContextualOutput=makeV4ContextualOutput();
 export type V4ContextualOutput=z.infer<typeof v4ContextualOutput>;
 
 const validCount=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0&&n<=100;
-function evidenceCount(raw:unknown,frameCount:number,allowPartial:boolean):number|null{
- const checked=v4ContextualOutput.safeParse(raw);
- if(!checked.success||!Number.isInteger(frameCount)||frameCount<2||frameCount>12)return null;
+function evidenceCount(raw:unknown,frameCount:number,allowPartial:boolean,maxFrames=12):number|null{
+ if(!Number.isInteger(maxFrames)||maxFrames<2||maxFrames>24)return null;
+ const checked=makeV4ContextualOutput(maxFrames).safeParse(raw);
+ if(!checked.success||!Number.isInteger(frameCount)||frameCount<2||frameCount>maxFrames)return null;
  const value=checked.data;
  if(value.visibility==="insufficient"||(!allowPartial&&(value.visibility!=="sufficient"||value.uncertainty!=="none")))return null;
  const references=(numbers:readonly number[])=>new Set(numbers).size>=2&&numbers.every(n=>n<=frameCount);
@@ -51,8 +53,8 @@ function evidenceCount(raw:unknown,frameCount:number,allowPartial:boolean):numbe
  return validCount(total)?total:null;
 }
 
-export const contextualEvidenceCount=(raw:unknown,frameCount:number)=>evidenceCount(raw,frameCount,false);
-export const contextualObservedCount=(raw:unknown,frameCount:number)=>evidenceCount(raw,frameCount,true);
+export const contextualEvidenceCount=(raw:unknown,frameCount:number,maxFrames=12)=>evidenceCount(raw,frameCount,false,maxFrames);
+export const contextualObservedCount=(raw:unknown,frameCount:number,maxFrames=12)=>evidenceCount(raw,frameCount,true,maxFrames);
 
 /** The fiscal record is used only for routing, not the blind count. */
 export function matchesPaidFiscalCount(fiscal:V4Fiscal|null|undefined,count:unknown):boolean{
