@@ -94,7 +94,7 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
 export async function runCurrentPdvTemporalCycle(){
  const org=process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
  if(process.env.PDV_TEMPORAL_API_ENABLED!=="true")return {status:"off"};
- const admin=createAdminClient(),now=new Date().toISOString();
+ const admin=createAdminClient();
  const orgs=new Set<string>();
  if(org)orgs.add(org);
  if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED==="true"){
@@ -102,7 +102,7 @@ export async function runCurrentPdvTemporalCycle(){
   if(!gates.error&&gates.data&&gates.data.length<=100)for(const g of gates.data)orgs.add(String(g.organization_id));
  }
  if(!orgs.size)return {status:"off"};
- const {data,error}=await admin.from("pdv_temporal_sessions").select("sequence,session_id,digest,organization_id").in("organization_id",[...orgs]).in("state",["pending","leased"]).gt("expires_at",now).lte("retry_after",now).order("created_at").limit(5).abortSignal(AbortSignal.timeout(5000));
+ const {data,error}=await admin.rpc("pdv_temporal_next_work_v1",{p_orgs:[...orgs]}).abortSignal(AbortSignal.timeout(5000));
  if(error)return {status:"unavailable"};if(!data?.length)return {status:"idle"};
  for(const row of data){
   const result=await runCurrentPdvTemporalSequence(row.sequence).catch(()=>({status:"invalid" as const}));
