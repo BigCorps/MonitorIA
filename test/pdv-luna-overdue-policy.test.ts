@@ -16,3 +16,21 @@ test("explicit opt-in only Dreams Foods",()=>{
  try{process.env[keys[0]]="true";process.env[keys[1]]="true";process.env[keys[2]]="fixture";assert.equal(overdueLunaEnabled(DREAMS_FOODS_ORG),true);assert.equal(overdueLunaEnabled("other"),false);delete process.env[keys[0]];assert.equal(overdueLunaEnabled(DREAMS_FOODS_ORG),false);}
  finally{keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});}
 });
+
+import {readFileSync} from "node:fs";
+import {matchesPaidFiscalCount,requiresContextualReview} from "../src/pdv-legal/local-pdv-v4-policy";
+test("overdue recovery preserves Qwen agreement and the existing paid permit",()=>{
+ const fiscal={registeredUnits:3,cancelledUnits:0,hasPaymentRecord:true,isReversed:false,revision:"a".repeat(64)};
+ assert.equal(matchesPaidFiscalCount(fiscal,3),true);
+ assert.equal(requiresContextualReview({fiscal,qwen:3,qwenLimited:true,luna:null,lunaLimited:true,simultaneous:null}),false);
+ assert.equal(requiresContextualReview({fiscal,qwen:2,qwenLimited:false,luna:2,lunaLimited:false,simultaneous:2}),true);
+ const route=readFileSync("src/pdv-legal/luna-overdue-runtime.ts","utf8");
+ assert.match(route,/pdv_overdue_single_candidates_v1/);
+ assert.match(route,/if\(matchesPaidFiscalCount\(receipt\.fiscal,qwen\)\)return "already_compatible"/);
+ assert.match(route,/\.is\("report",null\)\.lte\("lease_until",/);
+ assert.match(route,/reserve_pdv_local_luna/);
+ assert.match(route,/\.eq\("status","reserved"\)/);
+ const temporal=readFileSync("src/pdv-legal/temporal-runtime.ts","utf8");
+ assert.match(temporal,/rpc\("pdv_temporal_next_work_v1"/);
+ assert.match(temporal,/rpc\("pdv_legacy_multipart_live_v1"/);
+});
