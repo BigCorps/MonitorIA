@@ -7,10 +7,10 @@ import {legacyContextConfigSchema,legacyContextJobSchema,legacyContextReceipt,le
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
 import {temporalVisualDigest} from "./temporal-session-executor";
 import {parseStoredTemporalVisual} from "./temporal-storage";
-import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "./temporal-ingestion";
+import {authorizeTemporalIngestion} from "./temporal-ingestion";
 import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
-import {readObject} from "./uploaded-clip-recovery";
+import {readManifestFrames} from "./verified-storage-frames";
 import {selectLegacyContextIndices} from "./counter-review-selection";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
 import {reviewV4WithReceipt} from "./local-pdv-v4-contextual-review";
@@ -69,10 +69,10 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   if(sources.some((s,i)=>i>0&&(Math.abs(Date.parse(s.seq.startedAt)-Date.parse(sources[i-1]!.seq.endedAt))>1000||!sameTemporalZone(s.zone.context,sources[0]!.zone.context))))throw Error("parts");
   const budgets=legacyContextFrameBudgets(sources.length).map(n=>n*2);
   const selected=sources.flatMap((source,i)=>selectLegacyContextIndices(source.samples,budgets[i]!).map(j=>({source,frame:source.samples[j]!})));
-  const prepared=await mapTemporalFramesBounded(selected,4,AbortSignal.timeout(65000),async({source,frame},_i,signal)=>{
-   const raw=await readObject(db,PDV_TEMPORAL_BUCKET,frame.storagePath,frame.byteSize,"image/jpeg");
-   if(!raw||raw.length!==frame.byteSize||hash(raw)!==frame.sha256||signal.aborted)throw Error("frame");
-   const masked=await maskTemporalZoneImage(raw,source.zone,signal,192*1024,true,true,source.geometry,Boolean(source.zone.attendedPolygon));
+  const downloaded=await readManifestFrames(db,selected.map(x=>({...x.frame,source:x.source})));
+  const prepared=await mapTemporalFramesBounded(downloaded,4,AbortSignal.timeout(25000),async(frame,_i,signal)=>{
+   const source=frame.source;
+   const masked=await maskTemporalZoneImage(frame.bytes,source.zone,signal,192*1024,true,true,source.geometry,Boolean(source.zone.attendedPolygon));
    return {clipId:source.clip.id,evidenceId:frame.evidenceId,sourceSha256:frame.sha256,maskedSha256:hash(masked),offsetMs:frame.offsetMs,dataUrl:"data:image/png;base64,"+masked.toString("base64")};
   });
   const hashes=new Set<string>();
