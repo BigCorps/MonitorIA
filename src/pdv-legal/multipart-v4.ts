@@ -9,6 +9,7 @@ import {finalizeV4Sale,requiresContextualReview,matchesPaidFiscalCount,contextua
 import {analyzePdvTemporalSequence} from "../vision/pdv-temporal-provider";
 import {countProbablePdvItems} from "./sale-visual-comparison";
 import {estimateSimultaneouslyVisibleItems} from "./counter-visible-estimate";
+import {overdueLunaEnabled,allPartsOverdue} from "./luna-overdue-policy";
 import {reviewV4WithReceipt} from "./local-pdv-v4-contextual-review";
 
 const uuid=z.string().uuid(),sha=z.string().regex(/^[a-f0-9]{64}$/);
@@ -21,34 +22,37 @@ export const multipartReview=z.object({action:z.literal("multipart-review"),...j
  frames:z.array(sample.extend({jpeg:z.string().max(180000).regex(/^[A-Za-z0-9+/]+={0,2}$/)})).min(2).max(12)}).strict();
 export const multipartFail=z.object({action:z.literal("multipart-fail"),...jobScope}).strict();
 type Input=z.infer<typeof multipartNext>|z.infer<typeof multipartComplete>|z.infer<typeof multipartReview>|z.infer<typeof multipartFail>;
-type Scope={org:string;agent:string;camera:string;scopes:readonly LocalCheckoutScope[];zones:ReadonlyMap<string,{polygon:number[][];zoneHash:string;profileId:string}>;enabled:boolean};
-const columns="id,organization_id,camera_id,agent_id,zone_id,branch_code,terminal_id,sale_id,part_index,part_count,status,visual_submitted,local_module_id,expires_at,content_sha256,byte_size,actual_duration_seconds,requested_start_at,requested_end_at";
+export type MultipartScope={org:string;agent:string;camera:string;scopes:readonly LocalCheckoutScope[];zones:ReadonlyMap<string,{polygon:number[][];zoneHash:string;profileId:string}>;enabled:boolean};
+const columns="id,organization_id,camera_id,agent_id,zone_id,branch_code,terminal_id,sale_id,part_index,part_count,status,visual_submitted,local_module_id,expires_at,content_sha256,byte_size,actual_duration_seconds,requested_start_at,requested_end_at,ready_at";
 const ok=(body:Record<string,unknown>)=>({status:200,body:{ok:true,...body}});
 const fail=(error:string,status=409)=>({status,body:{ok:false,error}});
-const scoped=(db:SupabaseClient,s:Scope)=>db.from("pdv_v4_multipart_results").select("*").eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera);
-async function loadManifest(db:SupabaseClient,s:Scope,anchorId:string){
+const scoped=(db:SupabaseClient,s:MultipartScope)=>db.from("pdv_v4_multipart_results").select("*").eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera);
+export async function loadMultipartV4Manifest(db:SupabaseClient,s:MultipartScope,anchorId:string){
  const anchor=await db.from("pdv_sale_clips").select(columns).eq("id",anchorId).eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera).eq("part_index",0).maybeSingle();
  if(anchor.error||!anchor.data||!clipMatchesLocalCheckout(s.scopes,anchor.data))return null;
  const a=anchor.data,zone=s.zones.get(a.zone_id);if(!zone)return null;
  const rows=await db.from("pdv_sale_clips").select(columns).eq("organization_id",s.org).eq("branch_code",a.branch_code).eq("terminal_id",a.terminal_id).eq("sale_id",a.sale_id).order("part_index").limit(9);
  if(rows.error||!rows.data)return null;
  const manifest=multipartManifest(rows.data as MultipartClip[]);if(!manifest||manifest.anchorId!==anchorId)return null;
- return {a,zone,...manifest};
+ return {a,zone,...manifest,rows:rows.data as (MultipartClip&{ready_at:string|null})[]};
 }
-export async function runMultipartV4(db:SupabaseClient,s:Scope,input:Input){
+export async function runMultipartV4(db:SupabaseClient,s:MultipartScope,input:Input){
  if(!s.enabled||!multipartEnabled(s.org))return input.action==="multipart-next"?ok({enabled:false,job:null}):fail("multipart_disabled",403);
  const now=new Date().toISOString();
  if(input.action==="multipart-next"){
   const expired=await db.from("pdv_v4_multipart_results").update({status:"failed",updated_at:now})
    .eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera).in("status",["claimed","review_pending","reviewing"]).lte("lease_until",now);
   if(expired.error)return fail("unavailable",503);
-  const busy=await scoped(db,s).in("status",["claimed","review_pending","reviewing"]).gt("lease_until",now).limit(1);
+  let busyQuery=scoped(db,s).in("status",["claimed","review_pending","reviewing"]).gt("lease_until",now);
+  if(overdueLunaEnabled(s.org))busyQuery=busyQuery.or("qwen_report.is.null,qwen_report->>routing.is.null,qwen_report->>routing.neq.luna_after_30_minutes");
+  const busy=await busyQuery.limit(1);
   if(busy.error)return fail("unavailable",503);
   if(busy.data?.length)return ok({enabled:true,job:null});
-  const candidates=await db.rpc("pdv_v4_multipart_candidates",{p_org:s.org,p_agent:s.agent,p_camera:s.camera,p_limit:24});
+  const candidates=await db.rpc("pdv_v4_multipart_candidates",{p_org:s.org,p_agent:s.agent,p_camera:s.camera,p_limit:overdueLunaEnabled(s.org)?60:24});
   if(candidates.error)return fail("unavailable",503);
   for(const row of candidates.data??[]){
-   const m=await loadManifest(db,s,row.anchor_id);if(!m)continue;
+   const m=await loadMultipartV4Manifest(db,s,row.anchor_id);if(!m)continue;
+   if(overdueLunaEnabled(s.org)&&allPartsOverdue(m.rows))continue;
    const profile=await db.from("camera_profiles").select("version,environment_description").eq("id",m.zone.profileId).eq("camera_id",s.camera).eq("organization_id",s.org).maybeSingle();
    if(profile.error||!profile.data)continue;
    const parts=[];
@@ -58,6 +62,7 @@ export async function runMultipartV4(db:SupabaseClient,s:Scope,input:Input){
     parts.push({...p,url:signed.data.signedUrl});
    }
    if(parts.length!==m.manifest.length)continue;
+   if(overdueLunaEnabled(s.org)&&allPartsOverdue(m.rows))continue;
    const leaseId=randomUUID(),leaseUntil=new Date(Date.now()+20*60000).toISOString();
    const claimed=await db.from("pdv_v4_multipart_results").insert({anchor_id:m.anchorId,organization_id:s.org,agent_id:s.agent,camera_id:s.camera,zone_id:m.a.zone_id,manifest:m.manifest,manifest_sha256:m.manifestSha256,zone_sha256:m.zone.zoneHash,lease_id:leaseId,lease_until:leaseUntil,status:"claimed"}).select("anchor_id").maybeSingle();
    if(claimed.error||!claimed.data)continue;
@@ -68,7 +73,7 @@ export async function runMultipartV4(db:SupabaseClient,s:Scope,input:Input){
  }
  const row=await scoped(db,s).eq("anchor_id",input.anchorId).eq("lease_id",input.leaseId).eq("manifest_sha256",input.manifestSha256).eq("zone_sha256",input.zoneSha256).gt("lease_until",now).maybeSingle();
  if(row.error||!row.data)return fail("lease_changed");
- const m=await loadManifest(db,s,input.anchorId);
+ const m=await loadMultipartV4Manifest(db,s,input.anchorId);
  if(!m||m.manifestSha256!==input.manifestSha256||m.zone.zoneHash!==input.zoneSha256||row.data.zone_id!==m.a.zone_id)return fail("source_changed");
  const update=async(from:string,values:Record<string,unknown>)=>db.from("pdv_v4_multipart_results").update({...values,updated_at:new Date().toISOString()})
   .eq("anchor_id",input.anchorId).eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera)
@@ -127,7 +132,7 @@ export async function runMultipartV4(db:SupabaseClient,s:Scope,input:Input){
   const qwen=row.data.qwen_report?.allPartsSampled===true?row.data.qwen_report.count??null:null;
   const contextualRequired=requiresContextualReview({fiscal:receipt.fiscal,qwen,qwenLimited:row.data.qwen_report?.limited!==false,luna,lunaLimited:independent?.status!=="completed"||first?.uncertainTracks!==0,simultaneous:snapshot});
   const contextual=contextualRequired?await reviewV4WithReceipt(images,receipt,"primary",s.scopes.some(x=>x.terminalId!==m.a.terminal_id),true):null;
-  const fresh=await readV4Receipt(db,receiptScope),latest=await loadManifest(db,s,m.anchorId);
+  const fresh=await readV4Receipt(db,receiptScope),latest=await loadMultipartV4Manifest(db,s,m.anchorId);
   if(!latest||latest.manifestSha256!==m.manifestSha256||latest.zone.zoneHash!==m.zone.zoneHash){await update("reviewing",{status:"failed"});return fail("source_changed");}
   const independentCount=matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna;
   const final=finalizeV4Sale({fiscal:receipt.fiscal,independentCount,contextualRequired,contextualCount:contextual?.count??null,

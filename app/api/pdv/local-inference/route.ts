@@ -15,6 +15,7 @@ import {expandedCheckout} from "@/src/pdv-legal/expanded-checkout-policy";
 import {prepareExpandedCheckout,exclusiveCheckoutWindow} from "@/src/pdv-legal/expanded-checkout-review";
 import {reviewV4WithReceipt} from "@/src/pdv-legal/local-pdv-v4-contextual-review";
 import {estimateSimultaneouslyVisibleItems} from "@/src/pdv-legal/counter-visible-estimate";
+import {overdueLunaEnabled,overdueCutoff,isOverdue} from "@/src/pdv-legal/luna-overdue-policy";
 import {multipartNext,multipartComplete,multipartReview,multipartFail,runMultipartV4} from "@/src/pdv-legal/multipart-v4";
 
 export const runtime="nodejs";
@@ -223,10 +224,12 @@ export async function POST(request:NextRequest){
   if(engine==="hybrid-v4"&&!v4Enabled)return reply({ok:false,error:"v4_not_enabled"},403);
   let candidates=source();
   if(engine==="hybrid-v4")candidates=candidates.gte("ready_at",w.v4_started_at).eq("part_count",1).is("prior_result",null);
+  if(engine==="hybrid-v4"&&overdueLunaEnabled(org))candidates=candidates.gt("ready_at",overdueCutoff(Date.parse(now)));
   // V4 workers already run V4 first, then V3 as their multipart fallback.
   // Scope that fallback to new multipart clips and exclude existing results
   // BEFORE limiting. Do not replay single-part V4 or historical results.
   const multipartFallback=engine==="hybrid-v3"&&v4Enabled;
+  if(multipartFallback&&overdueLunaEnabled(org))return reply({ok:true,job:null}); // never analyze individual parts of a consolidated sale
   if(multipartFallback)candidates=candidates.gte("ready_at",w.v4_started_at).gt("part_count",1).is("prior_result",null);
   // Preserve the existing upgrade scan for installations using older engines.
   const clips=await candidates.order("ready_at",{ascending:engine==="hybrid-v4"||multipartFallback}).order("id",{ascending:true}).limit(30);
@@ -257,6 +260,7 @@ export async function POST(request:NextRequest){
      goals:profile.data.monitoring_goals,ignore:profile.data.ignore_instructions,
      zones:profileZones.data.map(z=>({name:String(z.name??"").slice(0,100),type:z.zone_type,description:String(z.description??"").slice(0,300),checkout:z.id===clip.zone_id}))};
    }
+   if(engine==="hybrid-v4"&&overdueLunaEnabled(org)&&isOverdue(clip.ready_at))continue;
    const lease=randomUUID(),until=new Date(Date.now()+15*60000).toISOString();
    const values={clip_id:clip.id,agent_id:agent,organization_id:org,video_sha256:clip.content_sha256,zone_sha256:zoneHash,lease_id:lease,lease_until:until,status:"claimed",updated_at:now,engine_revision:engine,report:null};
    const signed=await admin.storage.from("pdv-sale-clips").createSignedUrl(org+"/"+camera+"/"+clip.id+".mp4",120);
