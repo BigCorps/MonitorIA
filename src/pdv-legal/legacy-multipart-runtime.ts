@@ -9,11 +9,12 @@ import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-seq
 import {temporalVisualDigest} from "./temporal-session-executor";
 import {parseStoredTemporalVisual} from "./temporal-storage";
 import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
-import {authorizeTemporalIngestion,PDV_TEMPORAL_BUCKET} from "./temporal-ingestion";
+import {authorizeTemporalIngestion} from "./temporal-ingestion";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
 import {normalizedAttention} from "./attended-context";
 import {readObject} from "./uploaded-clip-recovery";
+import {readManifestFrames} from "./verified-storage-frames";
 import {inspectPdvUploadedVideo} from "./uploaded-video-integrity";
 import {extractRecoveredVideoFrames} from "./recovered-video-frames";
 import {recoveredSequence} from "./recovered-sale-evidence";
@@ -29,37 +30,17 @@ import {contextualObservedCount} from "./local-pdv-v4-policy";
 
 const hash=(v:Buffer|string)=>createHash("sha256").update(v).digest("hex");
 const now=()=>new Date().toISOString();
-// Batch signing is safe for immutable manifest objects: the exact bytes, size,
-// MIME, scope and SHA-256 are checked before any masked image reaches the model.
-async function readManifestFrames<T extends {storagePath:string;byteSize:number;sha256:string}>(db:SupabaseClient,frames:readonly T[]){
- const signed=await db.storage.from(PDV_TEMPORAL_BUCKET).createSignedUrls(frames.map(f=>f.storagePath),90);
- if(signed.error||!signed.data||signed.data.length!==frames.length)throw Error("joint_frame_sign_unavailable");
- const urls=new Map(signed.data.map(x=>[x.path,x.signedUrl]));
- const base=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL??"");
- return mapTemporalFramesBounded(frames,6,AbortSignal.timeout(25000),async(f,_i,signal)=>{
-  const u=urls.get(f.storagePath);if(!u)throw Error("joint_frame_missing");
-  const url=new URL(u);
-  if(url.protocol!=="https:"||url.origin!==base.origin||!url.pathname.startsWith("/storage/v1/object/sign/"+PDV_TEMPORAL_BUCKET+"/"))throw Error("joint_frame_scope");
-  const response=await fetch(url,{cache:"no-store",redirect:"error",signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
-  if(!response.ok||response.headers.get("content-type")?.split(";")[0]!=="image/jpeg"){await response.body?.cancel();throw Error("joint_frame_missing");}
-  const reader=response.body?.getReader();if(!reader)throw Error("joint_frame_missing");
-  const bytes=Buffer.alloc(f.byteSize);let length=0;
-  try{for(;;){const {done,value}=await reader.read();if(done)break;if(length+value.length>bytes.length){await reader.cancel();throw Error("joint_frame_digest");}bytes.set(value,length);length+=value.length;}}finally{reader.releaseLock();}
-  if(length!==bytes.length||hash(bytes)!==f.sha256)throw Error("joint_frame_digest");
-  return {...f,bytes};
- });
-}
 const uuid=z.string().uuid(),digest=z.string().regex(/^[a-f0-9]{64}$/);
 const jobSchema=z.object({key:z.string(),permit:z.string().regex(/^\d+$/),saleId:z.string().regex(/^\d+$/),terminalId:z.string().regex(/^\d+$/),branchCode:z.string().regex(/^\d+$/),revision:z.number().int().positive(),clips:z.array(z.object({id:uuid,hash:digest,part:z.number().int().min(0).max(7),zoneId:uuid,analysisZoneId:uuid})).min(2).max(8)});
 const frameSchema=z.array(z.object({evidenceId:uuid,sha256:digest,storagePath:z.string().max(250),byteSize:z.number().int().min(8).max(262144)}).strict()).min(2).max(64);
 type Job=z.infer<typeof jobSchema>;
 const select="id,organization_id,camera_id,agent_id,zone_id,analysis_zone_id,branch_code,terminal_id,sale_id,local_module_id,part_index,part_count,status,visual_submitted,expires_at,content_sha256,byte_size,actual_duration_seconds,requested_start_at,requested_end_at";
 async function readReceipt(db:SupabaseClient,config:LegacyContextConfig,job:Job){
- const r=await db.from("agent_pdv_receipts").select("receipt,revision").eq("module_id",config.moduleId).eq("sale_id",job.saleId).eq("terminal_id",job.terminalId).maybeSingle();
+ const r=await db.from("agent_pdv_receipts").select("receipt,revision").eq("module_id",config.moduleId).eq("sale_id",job.saleId).eq("terminal_id",job.terminalId).abortSignal(AbortSignal.timeout(12000)).maybeSingle();
  return !r.error&&r.data?.revision===job.revision?legacyContextReceipt(r.data.receipt,job,hash(JSON.stringify(r.data.receipt))):null;
 }
 async function readRows(db:SupabaseClient,org:string,c:LegacyContextConfig,j:Job){
- const r=await db.from("pdv_sale_clips").select(select).eq("organization_id",org).eq("local_module_id",c.moduleId).eq("sale_id",j.saleId).eq("terminal_id",j.terminalId).order("part_index").limit(9);
+ const r=await db.from("pdv_sale_clips").select(select).eq("organization_id",org).eq("local_module_id",c.moduleId).eq("sale_id",j.saleId).eq("terminal_id",j.terminalId).order("part_index").limit(9).abortSignal(AbortSignal.timeout(12000));
  if(r.error||!r.data)throw Error("joint_manifest_unavailable");
  const rows=r.data as LegacyPart[],manifest=legacyMultipartManifest(rows,c.moduleId);
  if(!manifest||rows.length!==j.clips.length||rows.some((row,i)=>row.camera_id!==c.cameraId||row.branch_code!==j.branchCode||row.id!==j.clips[i]!.id||row.content_sha256!==j.clips[i]!.hash||row.zone_id!==j.clips[i]!.zoneId||row.analysis_zone_id!==j.clips[i]!.analysisZoneId||row.part_index!==j.clips[i]!.part))throw Error("joint_manifest_changed");
@@ -67,7 +48,7 @@ async function readRows(db:SupabaseClient,org:string,c:LegacyContextConfig,j:Job
 }
 async function source(db:SupabaseClient,row:LegacyPart){
  if(!row.organization_id||!row.local_module_id||!await authorizeLocalPdvClip(db,row.organization_id,{...row,local_module_id:row.local_module_id}))throw Error("joint_denied");
- const t=await db.from("pdv_temporal_sessions").select("sequence,frames,digest,visual,state,expires_at").eq("organization_id",row.organization_id!).eq("camera_id",row.camera_id).eq("session_id",row.id).gt("expires_at",now()).maybeSingle();
+ const t=await db.from("pdv_temporal_sessions").select("sequence,frames,digest,visual,state,expires_at").eq("organization_id",row.organization_id!).eq("camera_id",row.camera_id).eq("session_id",row.id).gt("expires_at",now()).abortSignal(AbortSignal.timeout(12000)).maybeSingle();
  if(t.error)throw Error("joint_session_unavailable");
  const scores=new Map<string,number>();
  let seq:PdvTemporalSequence|undefined,raw:{evidenceId:string;offsetMs:number;sha256:string;score:number;bytes:Buffer}[]|undefined,expected:unknown;
@@ -78,7 +59,7 @@ async function source(db:SupabaseClient,row:LegacyPart){
   if(!await authorizeTemporalIngestion(db,seq))throw Error("joint_denied");
   if(seq.organizationId!==row.organization_id||seq.cameraId!==row.camera_id||seq.sessionId!==row.id||seq.zoneId!==row.zone_id||seq.localReceipt?.moduleId!==row.local_module_id||seq.localReceipt?.saleId!==row.sale_id)throw Error("joint_session_scope");
   const frames=frameSchema.parse(t.data.frames);
-  if(frames.length!==seq.frames.length||frames.reduce((n,f)=>n+f.byteSize,0)>2500*1024||frames.some((f,i)=>f.evidenceId!==seq.frames[i]!.evidenceId||f.storagePath!==row.organization_id+"/"+row.id+"/"+f.evidenceId+"/"+f.sha256+".jpg"))throw Error("joint_frame_manifest");
+  if(frames.length!==seq.frames.length||frames.reduce((n,f)=>n+f.byteSize,0)>2500*1024||frames.some((f,i)=>f.evidenceId!==seq!.frames[i]!.evidenceId||f.storagePath!==row.organization_id+"/"+row.id+"/"+f.evidenceId+"/"+f.sha256+".jpg"))throw Error("joint_frame_manifest");
   const candidates=frames.map((f,i)=>({...f,offsetMs:seq!.frames[i]!.offsetMs,score:scores.get(f.evidenceId)??0}));
   const chosen=selectContinuousCounterReviewIndices(candidates,Math.min(24,frames.length)).map(i=>candidates[i]!);
   try{raw=await readManifestFrames(db,chosen);}
@@ -132,7 +113,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   const stageEvidence:{first:ReturnType<typeof provenance>;second?:ReturnType<typeof provenance>;third?:ReturnType<typeof provenance>}={first:provenance(images)};
   evidence=stageEvidence;
   const authorize=async()=>{
-   const a=await db.from("billing_accounts").select("metadata").eq("organization_id",org).maybeSingle();
+   const a=await db.from("billing_accounts").select("metadata").eq("organization_id",org).abortSignal(AbortSignal.timeout(12000)).maybeSingle();
    const gate=legacyContextConfigSchema.safeParse(a.data?.metadata?.pdvLegacyMultipartReview);
    if(a.error||!gate.success||JSON.stringify(gate.data)!==JSON.stringify(config))return false;
    // Re-read the same database admission used by the claim (live cutover,
