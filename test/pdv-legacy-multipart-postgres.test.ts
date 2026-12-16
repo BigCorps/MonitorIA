@@ -137,7 +137,7 @@ test("snapshot batches terminal results rather than getting stuck behind forty p
  update public.pdv_sale_clips set organization_id='10000000-0000-4000-8000-000000000009' where sale_id='48';
  insert into public.pdv_temporal_sessions select organization_id,id,case when sale_id='47' then '10000000-0000-4000-8000-000000000099'::uuid else camera_id end,case when sale_id::int<=40 then 'pending' when sale_id='42' then 'exhausted' else 'done' end from public.pdv_sale_clips;
  `);
- await db.exec(readFileSync("supabase/migrations/20261216124700_pdv_snapshot_ready_queue.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261216124629_pdv_snapshot_ready_queue.sql","utf8"));
  const rows=await db.query<{sale_id:string}>("select sale_id from public.pdv_sale_snapshot_ready_v1($1)",["10000000-0000-4000-8000-000000000001"]);
  assert.deepEqual(rows.rows.map(r=>r.sale_id),["41","42","43"]);
  const grants=await db.query<{anon_ok:boolean,auth_ok:boolean,service_ok:boolean}>(`select has_function_privilege('anon','public.pdv_sale_snapshot_ready_v1(uuid)','EXECUTE') anon_ok,has_function_privilege('authenticated','public.pdv_sale_snapshot_ready_v1(uuid)','EXECUTE') auth_ok,has_function_privilege('service_role','public.pdv_sale_snapshot_ready_v1(uuid)','EXECUTE') service_ok`);
