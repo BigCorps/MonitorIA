@@ -1,6 +1,7 @@
 "use client";
 import {useState} from "react";
 import {diagnoseSalesCsv,MAX_CSV_BYTES,type CsvDiagnostic} from "@/src/pdv/csv-sales-diagnostic";
+import {SalesCsvDropzone} from "./sales-csv-dropzone";
 import styles from "./sales-file-diagnostic.module.css";
 
 const statusLabels:Record<string,string>={new:"Aguardando avaliação",reviewing:"Em avaliação",waiting_vendor:"Aguardando informações",approved:"Diagnóstico aprovado · configuração pendente",declined:"Requer nova avaliação",implemented:"Avaliação concluída"};
@@ -35,7 +36,7 @@ export function SalesFileDiagnostic({previous}:{previous:{status:string;provider
   {previous&&<div className={styles.receipt}><strong>{statusLabels[previous.status]??"Em avaliação"}</strong><p>{previous.provider} · Enviado em {new Date(previous.createdAt).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p></div>}
   <div className={styles.fields}>
    <label>Sistema utilizado<input value={provider} maxLength={120} disabled={busy||sending} placeholder="Ex.: Onii, SMB Store ou outro ERP" onChange={e=>{setProvider(e.target.value);clear();}}/></label>
-   <label>Arquivo CSV (até 750 KB)<input type="file" accept=".csv,text/csv" disabled={busy||sending} onChange={e=>{setFile(e.target.files?.[0]??null);clear();}}/></label>
+   <SalesCsvDropzone file={file} disabled={busy||sending} onSelect={next=>{setFile(next);clear();}} onError={message=>{setFile(null);clear();setError(message);}}/>
   </div>
   <p className={styles.note}>Exporte uma amostra de vendas com cabeçalhos. Não inclua nomes, CPF, cartões, telefones ou outros dados pessoais de consumidores.</p>
   <button type="button" className={styles.primary} onClick={analyze} disabled={busy||sending||!file||!provider.trim()}>{busy?"Analisando…":"Analisar arquivo"}</button>

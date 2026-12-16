@@ -52,6 +52,17 @@ export default async function IntegrationsPage() {
           </div>
         </header>
 
+        <section className={styles.integrationHub}>
+          <article className={styles.hubCard}>
+            <div className={styles.hubIcon} aria-hidden="true">↗</div>
+            <div>
+              <h2>Assistentes de IA (MCP)</h2>
+              <p>Conecte e gerencie os acessos do ChatGPT, Claude, Cursor e outros assistentes compatíveis.</p>
+            </div>
+            <Link href="/dashboard/profile/mcp-connections">Gerenciar conexões MCP</Link>
+          </article>
+        </section>
+
         {connected && <section className={styles.pdvPilot} aria-labelledby="active-integrations">
           <div className={styles.pdvPilotHead}>
             <div><h2 id="active-integrations">Integrações de vendas conectadas</h2></div>
@@ -72,21 +83,9 @@ export default async function IntegrationsPage() {
           <IntegrationRequestForm />
         </details>}
 
-        {<details className={styles.integrationDetails}>
-          <summary>Instaladores para integrações locais</summary>
-          <IntegrationInstallerBanner />
-        </details>}
+        <IntegrationInstallerBanner />
 
-        <section className={styles.integrationHub}>
-          <article className={styles.hubCard}>
-            <div className={styles.hubIcon} aria-hidden="true">↗</div>
-            <div>
-              <h2>Assistentes de IA (MCP)</h2>
-              <p>Conecte e gerencie os acessos do ChatGPT, Claude, Cursor e outros assistentes compatíveis.</p>
-            </div>
-            <Link href="/dashboard/profile/mcp-connections">Gerenciar conexões MCP</Link>
-          </article>
-        </section>
+
       </section>
     </main>
   );

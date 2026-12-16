@@ -29,7 +29,7 @@ const fields = [
 export type CsvField = {key:string;label:string;required:boolean;state:"found"|"missing"|"ambiguous"|"review";columns:string[];nonEmpty:number};
 export type CsvDiagnostic = {delimiter:string;encoding:string;headerRow:number;rows:number;columns:number;fields:CsvField[];warnings:string[];unmapped:string[];blocking:string[]};
 const norm=(s:string)=>s.replace(/([a-z0-9])([A-Z])/g,"$1 $2").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-function parse(text:string,delimiter:string):string[][] {
+export function parseSalesCsvRows(text:string,delimiter:string):string[][] {
  const rows:string[][]=[];let row:string[]=[],cell="",quoted=false,closed=false;
  const push=()=>{if(row.length>=MAX_COLS)throw Error("O arquivo excede 100 colunas.");row.push(cell.trim());cell="";closed=false;};
  const end=()=>{push();if(row.some(Boolean)){if(rows.length>=MAX_ROWS)throw Error("O arquivo excede 10 mil linhas de dados.");rows.push(row);}row=[];};
@@ -53,7 +53,7 @@ export function diagnoseSalesCsv(bytes:Uint8Array):CsvDiagnostic{
  if(text.includes("\u0000")||!text.trim())throw Error("Arquivo inválido ou vazio. Exporte novamente em CSV.");
  const candidates:{delimiter:string;rows:string[][];index:number;score:number}[]=[];
  for(const delimiter of [";",",","\t","|"]){
-  let rows:string[][];try{rows=parse(text,delimiter);}catch{continue;}
+  let rows:string[][];try{rows=parseSalesCsvRows(text,delimiter);}catch{continue;}
   for(let index=0;index<Math.min(10,rows.length-1);index++){
    const h=rows[index];if(h.length<2||h.some(v=>!v||v.length>120))continue;
    const normalized=h.map(norm);
