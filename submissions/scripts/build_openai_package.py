@@ -15,7 +15,7 @@ it. Each variant may differ from it only in an explicit allowlist of fields:
     transparency  version, mcpServers, interface.longDescription, publication.release_notes
 
 Transport: `http` adds "type": "http" to the Codex .mcp.json server entry
-(orientação do suporte OpenAI relatada pelo responsável); `none` omits it, as
+(resposta do suporte automatizado da OpenAI no chamado #17823458); `none` omits it, as
 in the public Codex example. The ZIP is deterministic: same input, same bytes.
 
 Nothing here contacts OpenAI or uploads anything.

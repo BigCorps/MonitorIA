@@ -36,12 +36,17 @@ Os formatos não foram misturados: não há `plugin.json` na raiz nem `$schema`.
 
 | Fonte | O que diz |
 |---|---|
-| Orientação do suporte OpenAI (relatada pelo responsável em 16/12/2026; texto não anexado a esta branch) | incluir `"type": "http"` na entrada do servidor |
+| Suporte **automatizado** da OpenAI (histórico do chamado, transcrito pelo responsável em 16/12/2026) | “Based on the plugin packaging format, please make your .mcp.json match this exactly (the type field is required in the documented format), then re-zip and retry upload/publish:” — exemplo com a entrada `monitoria` contendo apenas `"type": "http"` e `"url": "https://monitoria.cam/mcp"` |
 | Documentação pública de plugins (formato Codex) | o exemplo de `.mcp.json` traz `url` e `extensions.com.openai.auth`, **sem `type`**; nenhum código de erro publicado trata de transporte ausente |
 | Documentação pública (formato portátil) | `type: "streamable-http"` obrigatório — **não** se aplica ao `.mcp.json` Codex |
 | Pacotes públicos aceitos consultados | formato Codex sem `type`; formato portátil com `"streamable-http"`; nenhum com `"http"` |
 
-Conclusão: a documentação pública não exige `type` no formato Codex, mas também não o proíbe; `"http"` é o valor usado pelo formato `.mcp.json` de clientes MCP para servidores remotos Streamable HTTP. Como o pedido veio do suporte, a **fonte e as variantes principais usam `"type": "http"`**; a variante sem `type` fica pronta como reserva, caso o portal recuse o campo. O validador aceita `"http"` ou ausente e recusa `"streamable-http"`/`"sse"` no formato Codex (valores do formato portátil ou de transporte obsoleto). **Pendente:** anexar ao chamado/handoff o texto exato da orientação do suporte.
+Conclusão:
+
+- A resposta veio do suporte **automatizado**, não da equipe humana de revisão, e afirma que `type` é obrigatório “no formato documentado”, o que o exemplo público do formato Codex não confirma. Por isso ela **não prevalece automaticamente** sobre a documentação oficial: as duas formas ficam prontas.
+- Decisão do responsável (16/12/2026): **candidata inicial = variante mínima com `"type": "http"`**; reserva = mínima sem `type`; transparência fica para depois.
+- `"http"` é o valor que o `.mcp.json` de clientes MCP usa para servidores remotos Streamable HTTP. O validador aceita `"http"` ou ausente e recusa `"streamable-http"`/`"sse"` no formato Codex (valores do formato portátil ou de transporte obsoleto).
+- **Divergência registrada:** o exemplo do suporte não traz `extensions.com.openai.auth`. As variantes mantêm o bloco `auth` (`oauth` + DCR), porque o formato documentado declara a autenticação nesse lugar e todas as 17 ferramentas exigem OAuth; interpretamos o “match this exactly” como o formato da entrada (`type` + `url`), não como ordem de retirar a autenticação. Uma variante sem `auth` **não** foi gerada: só deve ser considerada se a equipe humana do chamado pedir, porque o portal poderia tratar o servidor como sem autenticação. A pergunta está no relatório do chamado.
 
 ## Variantes geradas (todas a partir do ZIP 1.0.2 do repositório)
 

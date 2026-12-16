@@ -20,7 +20,7 @@ Your team confirmed this is a known issue with configuring and resubmitting migr
 
 **What we prepared (not uploaded)**
 
-Version 1.0.3 in the Codex compatibility format, built from the approved 1.0.2 release ZIP. The recovery package changes only `version` (1.0.2 → 1.0.3) and adds `mcpServers: "./.mcp.json"`; the listing text is untouched. Following your guidance, the server entry declares `"type": "http"`; we also have an otherwise identical package without `type`, matching the public Codex example. Same `name`, developer, category, prompts, URLs and byte-identical icon, no `.app.json`, hooks, skills, headers or secrets:
+Version 1.0.3 in the Codex compatibility format, built from the approved 1.0.2 release ZIP. The recovery package changes only `version` (1.0.2 → 1.0.3) and adds `mcpServers: "./.mcp.json"`; the listing text is untouched. Following the automated support reply in this case (“please make your .mcp.json match this exactly (the type field is required in the documented format)”), the server entry declares `"type": "http"` and the same `url`. We kept the `extensions.com.openai.auth` block, because our server requires OAuth for every tool. We also have an otherwise identical package without `type`, matching the public Codex example. Same `name`, developer, category, prompts, URLs and byte-identical icon, no `.app.json`, hooks, skills, headers or secrets:
 
 ```json
 {
@@ -46,7 +46,7 @@ Server facts (verified 16 Dec 2026): Streamable HTTP; `initialize` and `tools/li
 **What we need**
 
 1. Restore (or let us configure) the association between the existing MCP app (`asdk_app_6a7212127dd881919903838689b8156b`) and the plugin, so an update that declares the same URL is treated as keeping the connection, not replacing it.
-2. Confirm the expected server key, that `"type": "http"` is the expected transport value in the Codex `.mcp.json` (the public example omits it), and whether `auth.type` should be `oauth` (our server has no anonymous tools) or must match a value stored during migration.
+2. Confirm the expected server key; that `"type": "http"` is the expected transport value in the Codex `.mcp.json` (the automated reply says it is required, the public example omits it); that the `extensions.com.openai.auth` block should stay (the automated example did not include it); and whether `auth.type` should be `oauth` (our server has no anonymous tools) or must match a value stored during migration.
 3. Confirm that publishing the restored package will not unlist or reset the approved 1.0.2 listing.
 
 We will not reconnect, relist, delete or re-upload until you confirm.

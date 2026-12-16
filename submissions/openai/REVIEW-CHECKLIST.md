@@ -5,7 +5,8 @@
 - [x] Declaração MCP restaurada (`mcpServers` + `.mcp.json`, mesma URL aprovada).
 - [x] `auth` completo e coerente com o servidor (`oauth`, DCR, URLs reais do Supabase, `resource`).
 - [x] Identidade: mesmo `name`; ícone e `id` preservados automaticamente a partir de `original/`.
-- [x] `.mcp.json` com `"type": "http"` (orientação do suporte) e variante de reserva sem `type`.
+- [x] `.mcp.json` com `"type": "http"` (resposta do suporte automatizado, ver `PACKAGE-COMPARISON.md`) e variante de reserva sem `type`. Candidata inicial: mínima + http (decisão do responsável, 16/12/2026).
+- [ ] Equipe humana do chamado confirmar `type` e permanência do bloco `auth` (o exemplo automatizado não o traz).
 - [x] Sem `.app.json`, hooks, skills, `headers`, segredos ou URLs assinadas.
 - [x] ZIP determinístico + SHA-256 + inventário.
 - [x] Três variantes a partir do ZIP 1.0.2 original (`PACKAGE-COMPARISON.md`): **mínima + http** (só `version` e `mcpServers`), transparência + http, mínima sem `type`.
