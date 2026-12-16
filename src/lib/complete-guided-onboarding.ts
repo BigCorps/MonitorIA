@@ -1,3 +1,4 @@
+import { captureNewWorkspaceReferral } from "@/src/partners/monitoria-partner";
 import {
   getCurrentOrganization,
   getOrganizationSites,
@@ -72,6 +73,7 @@ export async function completeGuidedOnboarding(
         `Não foi possível criar a empresa: ${lastError}`,
       );
     }
+    await captureNewWorkspaceReferral(organizationId, user.id);
   }
 
   const currentSites =
@@ -158,3 +160,4 @@ export async function completeGuidedOnboarding(
       intake.organizationName,
   };
 }
+

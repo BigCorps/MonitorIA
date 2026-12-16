@@ -1,5 +1,7 @@
 "use server";
 
+import { captureNewWorkspaceReferral } from "@/src/partners/monitoria-partner";
+
 import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
 import { protectEntryDestination } from "@/src/protect/entry";
 
@@ -148,6 +150,8 @@ export async function createWorkspace(
       "Não foi possível criar a empresa. Tente novamente.",
     );
   }
+
+  await captureNewWorkspaceReferral(organization.id, user.id);
 
   const { error: siteError } =
     await supabase.from("sites").insert({
@@ -301,3 +305,4 @@ export async function createFirstSite(
       encodeURIComponent(`organization:${organization.id}:CompleteRegistration`),
   );
 }
+

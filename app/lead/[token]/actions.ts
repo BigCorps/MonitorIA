@@ -1,5 +1,7 @@
 "use server";
 
+import { captureNewWorkspaceReferral } from "@/src/partners/monitoria-partner";
+
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
@@ -255,6 +257,8 @@ export async function createLeadWorkspaceAction(formData: FormData) {
     leadRedirect(token, "error", "Não foi possível criar a empresa.");
   }
 
+  await captureNewWorkspaceReferral(organization.id, user.id);
+
   const { error: siteError } = await supabase.from("sites").insert({
     organization_id: organization.id,
     name: siteName,
@@ -382,3 +386,4 @@ export async function redeemSalesTrialInviteAction(formData: FormData) {
       ),
   );
 }
+

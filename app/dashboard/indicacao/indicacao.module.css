@@ -1,0 +1,30 @@
+.page { display: grid; align-content: start; gap: 20px; min-width: 0; }
+.panel { background: var(--dashboard-surface, #fff); color: var(--dashboard-text, #142033); border: 1px solid var(--dashboard-border, #e1e7ee); border-radius: 16px; padding: clamp(18px, 3vw, 26px); min-width: 0; }
+.panel h2 { margin: 0 0 8px; font-size: 20px; letter-spacing: -.025em; }
+.panel h3 { margin: 0 0 8px; font-size: 15px; }
+.panel p { margin: 0 0 16px; color: var(--dashboard-muted, #65758b); font-size: 13px; line-height: 1.65; }
+.panelHeader { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.benefits, .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 12px; margin: 20px 0; }
+.benefits article, .metrics div { background: var(--dashboard-surface-muted, #f7fafc); border: 1px solid var(--dashboard-border, #e1e7ee); border-radius: 12px; padding: 16px; min-width: 0; }
+.benefits p { margin: 0; }
+.metrics dt { color: var(--dashboard-muted, #65758b); font-size: 12px; font-weight: 600; }
+.metrics dd { margin: 8px 0 0; font-size: clamp(18px, 2vw, 24px); font-weight: 750; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.status { padding: 7px 11px; border-radius: 20px; background: var(--dashboard-surface-accent, #e8f9f4); color: var(--dashboard-accent, #087f6c); font-size: 12px; font-weight: 700; }
+.notice { background: var(--dashboard-surface-muted, #f7fafc); color: var(--dashboard-text, #142033); border: 1px solid var(--dashboard-border, #e1e7ee); border-radius: 12px; padding: 14px 16px; font-size: 13px; margin: 0; }
+.disclosure { font-size: 12px !important; }
+.copyField { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.copyField label { flex: 1 1 220px; min-width: 0; }
+.copyField p { flex-basis: 100%; margin: 0; }
+.panel label { display: grid; gap: 7px; color: var(--dashboard-text, #142033); font-weight: 650; font-size: 13px; min-width: 0; }
+.panel input, .panel select, .panel textarea { width: 100%; min-width: 0; border: 1px solid var(--dashboard-border, #dce4ed); background: var(--dashboard-surface, #fff); color: var(--dashboard-text, #142033); border-radius: 8px; padding: 10px 12px; font: inherit; font-weight: 400; }
+.panel input:focus-visible, .panel select:focus-visible, .panel textarea:focus-visible, .panel button:focus-visible { outline: 2px solid var(--dashboard-accent, #087f6c); outline-offset: 2px; }
+.tableWrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.table th, .table td { padding: 12px; border-bottom: 1px solid var(--dashboard-border, #e1e7ee); }
+.table th { color: var(--dashboard-muted, #65758b); font-size: 12px; }
+.table small { display: block; color: var(--dashboard-muted, #65758b); }
+.empty { padding: 16px; text-align: center; border: 1px dashed var(--dashboard-border, #e1e7ee); border-radius: 10px; }
+.history { padding-left: 20px; font-size: 13px; line-height: 1.8; }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); align-items: end; gap: 16px; }
+.form button { justify-self: start; }
+@media(max-width: 600px) { .copyField button { width: 100%; } .table th,.table td { padding: 9px; } }
