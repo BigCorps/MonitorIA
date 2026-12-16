@@ -1,3 +1,4 @@
+import { commercialPreviewEnabled, partnerPreviewEnabled } from "@/src/billing/commercial-preview-gates";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
@@ -111,6 +112,8 @@ export async function DashboardSidebar(props: Props) {
       {...props}
       organizationRole={organization?.role ?? "viewer"}
       isInternalOperator={isInternalOperatorEmail(user.email)}
+      separateReports={vipActive && commercialPreviewEnabled()}
+      referralsEnabled={vipActive && partnerPreviewEnabled()}
       variant={vipActive ? "vip" : "standard"}
       protectLink={organization ? await protectDashboardLink(organization.id) : null}
     />

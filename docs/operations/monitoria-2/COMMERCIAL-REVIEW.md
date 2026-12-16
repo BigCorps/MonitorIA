@@ -1,0 +1,21 @@
+# Revisão integrada comercial — 07/12/2026
+
+## Estado verificado
+- Main conferida: `bbe29b9cb9e0683847011830f0d8691d1eff50a2`.
+- Cadeia candidata até #271: `f9edde292989d602efe585f82ef711e82f75a399`. Os status Vercel dos PRs #264, #265, #267, #268, #270, #271 estão aprovados nos commits anteriormente registrados. Build não substitui teste funcional nem execução do SQL candidato.
+- A comparação com main apontou 56 commits exclusivos na cadeia e 2 exclusivos em main, incluindo alterações do Protect (download e atribuição Meta). A staging existente está divergente (32 à frente e 1115 atrás no compare consultado). Não sobrescrever staging nem publicar a cadeia antiga diretamente.
+- O #261 contém arquivos do laboratório Inference, além do candidato comercial. Não misturar a publicação técnica com a comercial por acidente. A revisão atual retira a dependência de CSS das telas de Indicação sobre o laboratório (cópia idêntica do CSS). A separação final e integração com a main atual ainda precisam ser feitas em uma branch nova e verificadas junto ao responsável técnico.
+- O SQL candidato de parceiros continha dois pares de delimitadores de função inválidos. Corrigidos nesta revisão. Não foi aplicado à minhAi. O esquema atual do hub confirma partners.company_name, assinatura partner_record_referral(text,text) e privilégio UPDATE de service_role sobre partner_links. Verificação somente leitura não homologa funções novas.
+
+## Gates para a próxima prévia
+1. Integrar sobre HEAD atual da main sem perder alterações Protect e sem trazer endpoints do laboratório, alterações de roteamento ou migrations técnicas sem coordenação com Codex. Comparar a lista de arquivos e dependências. Preservar o PR técnico #266 e conciliar o documento canônico antes de publicar.
+2. Executar check TypeScript e testes específicos: monitoria-2-candidate, onboarding-candidate, monitoria-2-partner-hub, camera-rights-candidate, vip-commercial-landing-candidate e commercial-cost-readiness. Testar SQL em PGlite/ambiente isolado; não aplicar ao hub de produção para testar.
+3. Usar Preview protegido, com fixture sintética ou ambiente isolado para operações de escrita. Flag comercial e flag de parceiros ficam desligadas em produção. Não ativar pedido Cloud em Preview ligado ao banco de produção. Sem chamada paga de IA, sem reativar ConviteIA.
+4. Conferir em desktop e celular landing Standard, VIP (hero, navegação, cores, tipografia, animações, botões, contato, acessibilidade), login e onboarding existente, nova prévia, sidebar, Indicação, Avisos e Relatórios. Comparar com a main e revisar estados vazios, erro e carregamento. Nenhuma alteração estética aprovada é descartada.
+5. Verificar convite/piloto assistido de 60 min e teste autônomo de 24h sem iniciar monitoramento real no Preview. Testar retomada, isolamento por organização, mudanças de plano por câmera, ausência de cobrança, direitos simulados e links legados.
+6. Parceiros: conta verificada, MFA, aprovação manual, acesso ao próprio painel, escopo entre organizações, condição de comissão, recebimentos/estornos idempotentes. O adaptador de recebimentos, sincronização dos totais e revisão da autorização de instalação guiada ainda precisam ser homologados. Não ativar liquidação nem anunciar pagamentos disponíveis sem conciliação.
+7. Direitos novos por câmera ainda são candidatos, não enforcement contratual. Antes de ativação: integração backend para Avisos (inclusive escopo todas), PDV, relatórios, retenção e monitoramento, compatibilidade legada e teste de isolamento. Não tratar as simulações como direitos efetivos.
+8. Painel de custos: confirmar os valores com leitura autorizada e diferenciar ausência de dados, zero, custo estimado e projeção parcial. Não confundir chamadas dos modelos com Luna. A margem completa depende de receita, estornos e custos conciliados; a economia do Inference ainda precisa de medição.
+
+## Limites
+Sem preços novos, sem calculadora do closer nesta fase, sem checkout novo, sem mudança de contratos vigentes. Sem sete dias até aprovação técnica e econômica. Não fazer merge na main, alterar variáveis de produção, executar migrations ou modificar a staging sem autorização correspondente. Nenhuma validação visual em navegador ou execução da suíte nova é declarada concluída apenas com base no status Vercel.

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {commercialPreviewForOrganization} from "@/src/billing/preview-entitlements";
 import {requireAuthenticatedUser} from "@/src/lib/auth";
 import {loadDailyReport} from "@/src/daily-reports/data";
 import {getDailyReportPreferences,getDailyReportHistory} from "@/src/daily-reports/preferences";
@@ -20,20 +21,22 @@ export default async function ReportsPage({searchParams}:{searchParams:Promise<R
  const data=await loadDailyReport(scope).catch(()=>null);
  if(!data)return <main className="dashboard-shell"><section className="dashboard-content"><h1>Relatório indisponível</h1><p>Selecione a empresa correta em Avisos e tente novamente.</p>{scope.org&&/^[0-9a-f-]{36}$/i.test(scope.org)&&scope.date&&isReportDate(scope.date)?<form action={selectReportOrganization}><input type="hidden" name="org" value={scope.org}/><input type="hidden" name="date" value={scope.date}/><button type="submit" className="panel-secondary-action">Selecionar empresa do relatório</button></form>:null}<Link href="/dashboard/avisos">Voltar para Avisos</Link></section></main>;
  const {organization,day,report,sites,cameras,protect}=data;
+ const separateReports=await commercialPreviewForOrganization(organization.id);
+ const reportPath=separateReports?"/dashboard/relatorios":"/dashboard/avisos/relatorios";
  const [prefs,history]=await Promise.all([getDailyReportPreferences(organization.id).catch(()=>null),getDailyReportHistory(organization.id).catch(()=>[])]);
  const money=(cents:number|null)=>cents===null?"Indisponível":new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(cents/100);
  const clock=(iso:string|null)=>iso?new Intl.DateTimeFormat("pt-BR",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit",timeZone:day.timezone}).format(new Date(iso)):"Não confirmado";
- const link=(date:string)=>"/dashboard/avisos/relatorios?"+new URLSearchParams({org:organization.id,date,...(scope.site?{site:scope.site}:{}),...(scope.camera?{camera:scope.camera}:{}),...(scope.branch?{branch:scope.branch}:{}),...(scope.terminal?{terminal:scope.terminal}:{})});
+ const link=(date:string)=>reportPath+"?"+new URLSearchParams({org:organization.id,date,...(scope.site?{site:scope.site}:{}),...(scope.camera?{camera:scope.camera}:{}),...(scope.branch?{branch:scope.branch}:{}),...(scope.terminal?{terminal:scope.terminal}:{})});
  const filterBindings=report?.bindings.filter(b=>(!scope.branch||b.branchCode===scope.branch)&&(!scope.terminal||b.terminalId===scope.terminal))??[];
  const uniqueCameraIds=[...new Set(filterBindings.map(b=>b.cameraId))];
  const actions=reportActionLinks(day.date,{siteId:scope.site,cameraId:scope.camera||((scope.branch||scope.terminal)&&uniqueCameraIds.length===1?uniqueCameraIds[0]:undefined),terminal:scope.terminal});
  const maxEvents=Math.max(1,...(report?.operational.hours.map(h=>h.events)??[]));
  const maxSales=Math.max(1,...(report?.fiscal?.hours.map(h=>h.records)??[]));
  return <main className="dashboard-shell">
-  <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="avisos"/>
+  <DashboardSidebar organizationName={organization.name} userEmail={user.email} active={separateReports?"reports":"avisos"}/>
   <section className={`dashboard-content ${styles.avisosScope}`}>
-   <header className="dashboard-header"><div><span className="dashboard-eyebrow">AVISOS · {organization.name}</span><h1>Relatórios diários</h1><p>Resumo dos registros disponíveis no dia {dateLabel(day.date)}.</p></div></header>
-   <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" className="panel-secondary-action">Avisos</Link><Link href="/dashboard/avisos/relatorios" aria-current="page" className="panel-secondary-action">Relatórios</Link></nav>
+   <header className="dashboard-header"><div><span className="dashboard-eyebrow">{separateReports?"RELATÓRIOS":"AVISOS"} · {organization.name}</span><h1>Relatórios diários</h1><p>Resumo dos registros disponíveis no dia {dateLabel(day.date)}.</p></div></header>
+   <nav aria-label="Avisos e relatórios" className={styles.ruleActions}><Link href="/dashboard/avisos" className="panel-secondary-action">Avisos</Link><Link href={reportPath} aria-current="page" className="panel-secondary-action">Relatórios</Link></nav>
    <section className={styles.card}><form className={styles.formGrid} method="get">
     <input type="hidden" name="org" value={organization.id}/>
     <label className={styles.field}>Data<input type="date" name="date" defaultValue={day.date} required/></label>

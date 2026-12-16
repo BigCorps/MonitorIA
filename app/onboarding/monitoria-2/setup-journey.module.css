@@ -1,0 +1,82 @@
+.page {
+  width: min(100% - 2rem, 45rem);
+  margin: clamp(1rem, 6vw, 4rem) auto;
+  display: grid;
+  gap: 1rem;
+}
+
+.header,
+.actions,
+.help {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .8rem;
+}
+
+.header a {
+  font-weight: 800;
+  font-size: 1.35rem;
+  text-decoration: none;
+}
+
+.header p { margin: 0; }
+.header button { margin-inline-start: .6rem; }
+
+.card {
+  background: var(--panel, #fff);
+  border: 1px solid #a2abb743;
+  border-radius: 1.35rem;
+  padding: clamp(1rem, 4vw, 2.4rem);
+  display: grid;
+  gap: 1rem;
+}
+
+.card h1 { margin: 0; font-size: clamp(1.45rem, 4vw, 2.3rem); }
+.card h2 { font-size: 1.1rem; margin: 0; }
+.card p { margin: .35rem 0; }
+.card form, .card fieldset, .card section { display: grid; gap: .85rem; }
+.card fieldset { border: 1px solid #a2abb76b; border-radius: .7rem; }
+.card label { display: block; }
+.card input:not([type="radio"]), .card select {
+  display: block;
+  margin-top: .4rem;
+  width: 100%;
+  padding: .65rem;
+  border-radius: .5rem;
+  border: 1px solid #a2abb7;
+}
+
+.card button, .primary, .header button {
+  justify-self: start;
+  display: inline-block;
+  width: fit-content;
+  border: 1px solid currentColor;
+  border-radius: .55rem;
+  padding: .55rem .85rem;
+  color: inherit;
+  background: transparent;
+  text-decoration: none;
+}
+
+.card button[type="submit"], .card .primary {
+  background: #165eca;
+  border-color: #165eca;
+  color: white;
+}
+
+.card .textButton { border-color: transparent; padding-inline: 0; text-decoration: underline; }
+.card [aria-disabled="true"], .card :disabled { opacity: .55; }
+
+.camera, .cameraChoice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: .9rem;
+  padding-block: .8rem;
+  border-top: 1px solid #a2abb74d;
+}
+
+.cameraChoice label { flex: 1 1 12rem; }
+.help { justify-content: start; }
