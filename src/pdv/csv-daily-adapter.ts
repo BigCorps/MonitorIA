@@ -13,6 +13,8 @@ type Column="saleId"|"date"|"closedAt"|"openedAt"|"reversedAt"|"quantity"|"cance
 type Binding={branchCode:string;terminalId:string;csvBranch?:string;csvTerminal?:string};
 export type DailyCsvProfile={
  version:1; revision:number; organizationId:string; moduleId:string;
+ /** Legacy profiles omit this field and remain CSV-only. */
+ fileFormat?:"csv"|"xlsx";
  delimiter:";"|","|"\t"|"|";encoding:"UTF-8"|"Windows-1252";headerRow:number;
  headers:readonly string[];columns:Partial<Record<Column,string>>;
  dateFormat:"dmy"|"ymd"|"iso-offset";localOffset?:string;decimalSeparator:"."|",";
@@ -51,8 +53,8 @@ function validOffset(offset:string){
 function timestamp(raw:string,date:string,p:DailyCsvProfile):string{
  let x:string=raw;
  if(p.dateFormat!=="iso-offset"){
-  const value=date&&/^\d{2}:\d{2}(?::\d{2})?$/.test(raw)?date+" "+raw:raw;
-  const m=(p.dateFormat==="dmy"?/^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}:\d{2}(?::\d{2})?)$/:/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/).exec(value);
+  const value=date&&/^\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(raw)?date+" "+raw:raw;
+  const m=(p.dateFormat==="dmy"?/^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)$/:/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)$/).exec(value);
   if(!m||!p.localOffset||!validOffset(p.localOffset))return fail("invalid_time");
   const d=p.dateFormat==="dmy"?m[3]+"-"+m[2]+"-"+m[1]:m[1]+"-"+m[2]+"-"+m[3];
   x=d+"T"+m[4]+(m[4].length===5?":00":"")+p.localOffset;
@@ -70,7 +72,7 @@ function canonical(value:unknown):string{
  return "{"+Object.keys(obj).sort().map(k=>JSON.stringify(k)+":"+canonical(obj[k])).join(",")+"}";
 }
 function profileValid(p:DailyCsvProfile){
- if(p.version!==1||!Number.isSafeInteger(p.revision)||p.revision<1||!uuid.test(p.organizationId)||!uuid.test(p.moduleId)||
+ if(p.version!==1||(p.fileFormat!==undefined&&p.fileFormat!=="csv"&&p.fileFormat!=="xlsx")||!Number.isSafeInteger(p.revision)||p.revision<1||!uuid.test(p.organizationId)||!uuid.test(p.moduleId)||
   ![";",",","\t","|"].includes(p.delimiter)||!["UTF-8","Windows-1252"].includes(p.encoding)||
   !Number.isInteger(p.headerRow)||p.headerRow<1||p.headerRow>10||p.headers.length<2||p.headers.length>100||
   p.headers.some(h=>!h||h.length>120)||new Set(p.headers).size!==p.headers.length||
@@ -101,10 +103,16 @@ function profileValid(p:DailyCsvProfile){
 }
 export function prepareDailySalesCsv(bytes:Uint8Array,p:DailyCsvProfile,existing:ReadonlyMap<string,PriorReceipt>=new Map()):DailyCsvResult{
  profileValid(p);
+ if(p.fileFormat==="xlsx")return fail("file_format_changed");
  if(!bytes.length||bytes.length>MAX_CSV_BYTES)return fail("invalid_file_size");
  let text:string;try{text=new TextDecoder(p.encoding==="UTF-8"?"utf-8":"windows-1252",{fatal:true}).decode(bytes);}catch{return fail("encoding_changed");}
  if(text.includes("\0"))return fail("invalid_file");
- const table=parseSalesCsvRows(text.replace(/^\uFEFF/,""),p.delimiter),header=table[p.headerRow-1];
+ return prepareDailySalesRows(parseSalesCsvRows(text.replace(/^\uFEFF/,""),p.delimiter),p,existing);
+}
+/** Shared normalization after the format-specific reader; caller verifies format. */
+export function prepareDailySalesRows(table:string[][],p:DailyCsvProfile,existing:ReadonlyMap<string,PriorReceipt>=new Map()):DailyCsvResult{
+ profileValid(p);
+ const header=table[p.headerRow-1];
  if(!header||canonical(header)!==canonical(p.headers))return fail("header_changed");
  const rows=table.slice(p.headerRow);
  if(!rows.length||rows.some(r=>r.length!==header.length))return fail("invalid_rows");

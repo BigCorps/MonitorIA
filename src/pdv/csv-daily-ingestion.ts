@@ -4,7 +4,9 @@
  * inside the same transaction that compares/inserts receipts.
  */
 import {createHash} from "node:crypto";
-import {prepareDailySalesCsv,type DailyCsvProfile,type CsvDailyCandidate} from "./csv-daily-adapter";
+import {prepareDailySalesCsv,prepareDailySalesRows,type DailyCsvProfile,type CsvDailyCandidate} from "./csv-daily-adapter";
+
+import {readSalesXlsxRows} from "./xlsx-sales-diagnostic";
 
 type Scope={actorId:string;organizationId:string;moduleId:string};
 type Grant={branchCode:string;terminalId:string;cameraId:string;zoneId:string;siteId:string};
@@ -50,7 +52,7 @@ export function prepareAuthorizedCsvImport(bytes:Uint8Array,scope:Scope,ctx:CsvI
  }
  if(ctx.profile.bindings.some(b=>!grants.has(scopeKey(b.branchCode,b.terminalId))))
   return fail("csv_binding_not_authorized");
- const result=prepareDailySalesCsv(bytes,ctx.profile);
+ const result=ctx.profile.fileFormat==="xlsx"?prepareDailySalesRows(readSalesXlsxRows(bytes),ctx.profile):prepareDailySalesCsv(bytes,ctx.profile);
  const receipts:PlannedReceipt[]=result.newReceipts.map(candidate=>{
   const r=candidate.receipt;
   const binding=grants.get(scopeKey(r.branchCode,r.terminalId));

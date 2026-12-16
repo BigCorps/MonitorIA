@@ -41,3 +41,23 @@ test("rejects ZIP expansion and duplicate or out-of-range cell references",()=>{
  assert.throws(()=>readSalesXlsxRows(fixture(sample.replace('r="E2"','r="C2"'))));
  assert.throws(()=>readSalesXlsxRows(fixture(sample.replace('r="E2"','r="ZZ2"'))));
 });
+
+import {prepareAuthorizedCsvImport,type CsvImportContext} from "../src/pdv/csv-daily-ingestion";
+const scope={actorId:"actor",organizationId:"10000000-0000-4000-8000-000000000001",moduleId:"20000000-0000-4000-8000-000000000001"};
+const ctx:CsvImportContext={...scope,provider:"csv",enabled:true,paused:false,approved:true,moduleRevision:1,
+ grants:[{branchCode:"A",terminalId:"1",cameraId:"camera",zoneId:"zone",siteId:"site"}],
+ profile:{version:1,revision:1,...scope,fileFormat:"xlsx",delimiter:";",encoding:"UTF-8",headerRow:1,
+ headers:["ID Venda","Data hora","Quantidade","Status","Produto"],columns:{saleId:"ID Venda",closedAt:"Data hora",quantity:"Quantidade",status:"Status"},
+ dateFormat:"ymd",localOffset:"-03:00",decimalSeparator:".",granularity:"sale",quantitySemantics:"net",cancellationQuantity:"verified-no-item-cancellations",
+ statuses:[{value:"Pago",state:"paid"}],bindings:[{branchCode:"A",terminalId:"1"}]}};
+test("approved XLSX profiles use the same receipt normalization, timestamp and grant boundary as CSV",()=>{
+ const {batch}=prepareAuthorizedCsvImport(fixture(),scope,ctx);assert.equal(batch.receipts.length,1);
+ const receipt=batch.receipts[0];assert.equal(receipt.sourceSaleId,"0001");assert.equal(receipt.candidate.receipt.registeredUnits,"2.000");
+ assert.match(receipt.candidate.receipt.receivedAt!,/T15:00:00.000Z$/);assert.equal(receipt.binding.cameraId,"camera");
+ const csv=new TextEncoder().encode("ID Venda;Data hora;Quantidade;Status;Produto\n0001;"+readSalesXlsxRows(fixture())[1][1]+";2;Pago;P");
+ assert.throws(()=>prepareAuthorizedCsvImport(csv,scope,ctx));
+ const legacy={...ctx,profile:{...ctx.profile,fileFormat:"csv" as const}};
+ assert.equal(prepareAuthorizedCsvImport(csv,scope,legacy).batch.receipts[0].storageId,receipt.storageId);
+ assert.throws(()=>prepareAuthorizedCsvImport(fixture(),scope,legacy));
+ assert.throws(()=>prepareAuthorizedCsvImport(fixture(),scope,{...ctx,paused:true}));
+});
