@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "monitoria": {
+      "url": "https://monitoria.cam/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://xwejfayeackbrilipgrj.supabase.co/auth/v1/oauth/authorize",
+            "tokenUrl": "https://xwejfayeackbrilipgrj.supabase.co/auth/v1/oauth/token",
+            "registrationUrl": "https://xwejfayeackbrilipgrj.supabase.co/auth/v1/oauth/clients/register",
+            "resource": "https://monitoria.cam/mcp",
+            "client": {
+              "mode": "dcr"
+            }
+          }
+        }
+      }
+    }
+  }
+}

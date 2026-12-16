@@ -1,0 +1,21 @@
+# Validação do pacote OpenAI
+
+| Verificação | Como | Resultado |
+|---|---|---|
+| Manifesto JSON e campos obrigatórios (formato Codex) | `build_openai_package.py` + teste | OK |
+| Limites (displayName/shortDescription ≤ 30, longDescription ≤ 4000, developerName ≤ 80, defaultPrompt ≤ 3×128, keywords ≤ 25) | script + teste | OK |
+| Estrutura ZIP: só `.codex-plugin/plugin.json`, `.mcp.json`, `assets/monitoria-icon.svg` | script + `unzip -l` | OK |
+| Caminhos relativos `./` existentes | script | OK |
+| Ícone SVG quadrado, sem script/referência externa, < 5 MiB | script | OK — **ícone provisório** (`public/favicon.svg`) até `--original` |
+| Identidade: `name` = aprovado; versão > 1.0.2; `id` preservado se existir | script + teste | OK (`id`: depende do original) |
+| MCP: exatamente um servidor, HTTPS, URL aprovada, sem `headers`/`command` | script + teste | OK |
+| OAuth: `oauth`, DCR, endpoints idênticos ao metadata real | script + probe ao vivo | OK |
+| Sem segredos, JWT, `service_role`, RTSP, URLs assinadas | script + teste | OK |
+| Sem `.app.json`, `apps`, hooks, skills, `test_credentials` | script + teste | OK |
+| Casos de revisão: 5 positivos + 3 negativos com ferramentas existentes | teste | OK |
+| URLs de site/privacidade/termos/suporte respondem 200 | probe | OK, **mas suporte tem texto provisório (F1)** |
+| Reprodutibilidade | dois builds → mesmo SHA | OK |
+
+Artefato: `artifacts/monitoria-openai-plugin-1.0.3.zip` · SHA-256 `b61bca7c5f7e0cf76766a3363a33027e09c02474f6ab9e9c078bbf9cfd3f4059` · status **provisório** (`INVENTORY.json: provisional=true`).
+
+Saída completa do probe e dos testes: `../shared/CROSS-PLATFORM-VALIDATION.md`.

@@ -1,0 +1,28 @@
+{
+  "zip": "monitoria-openai-plugin-1.0.3.zip",
+  "sha256": "b61bca7c5f7e0cf76766a3363a33027e09c02474f6ab9e9c078bbf9cfd3f4059",
+  "bytes": 3375,
+  "format": "codex-compatibility (.codex-plugin/plugin.json + .mcp.json)",
+  "provisional": true,
+  "review_embedded": false,
+  "entries": [
+    {
+      "path": ".codex-plugin/plugin.json",
+      "bytes": 3343,
+      "sha256": "4caae7d76c058fb92095043cacfa0a714b87d4dbe3f9d82d33e3e20e6fc33a93"
+    },
+    {
+      "path": ".mcp.json",
+      "bytes": 631,
+      "sha256": "b62acc559891cc0a661328241f3eae74cd5b6ca4937f38b8f0fada65db5542f4"
+    },
+    {
+      "path": "assets/monitoria-icon.svg",
+      "bytes": 2494,
+      "sha256": "382db79a883849f36f83ab54f668a4fb05f3f5bc322e0e926a760c7c6b4ee0ee"
+    }
+  ],
+  "warnings": [
+    "ZIP 1.0.2 aprovado não fornecido: ícone e identidade não foram comparados byte a byte (provisório)"
+  ]
+}

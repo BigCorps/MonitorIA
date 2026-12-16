@@ -1,0 +1,42 @@
+# Checklist OpenAI — recuperar a publicação sem perder o plugin 1.0.2
+
+## Problema resolvível no pacote (feito nesta branch)
+
+- [x] Declaração MCP restaurada (`mcpServers` + `.mcp.json`, mesma URL aprovada).
+- [x] `auth` completo e coerente com o servidor (`oauth`, DCR, URLs reais do Supabase, `resource`).
+- [x] Identidade: mesmo `name`; ícone e `id` preservados automaticamente com `--original`.
+- [x] Sem `.app.json`, hooks, skills, `headers`, segredos ou URLs assinadas.
+- [x] ZIP determinístico + SHA-256 + inventário.
+- [ ] **Rodar o build com o ZIP 1.0.2 original** (anexo não disponível nesta sessão) e conferir `INVENTORY.json`.
+
+## Problema da plataforma (não resolvível pelo pacote)
+
+- [ ] OpenAI restaurar/permitir configurar a associação do MCP migrado (`SUPPORT-CASE-17823458.md`).
+- Seguir a orientação pública do suporte: **não** reconectar, reconfigurar o MCP, excluir, relistar nem reenviar ZIPs repetidamente enquanto o chamado estiver aberto.
+
+## Pré-requisitos externos antes do upload
+
+- [ ] **F1**: página de suporte com contato real (hoje mostra texto provisório; `supportURL` está no manifesto).
+- [ ] **F3**: política MCP declara as categorias realmente retornadas (descritores de aparência, papel provável, padrões da equipe) — a revisão rejeita dados não declarados.
+- [ ] B2 (recomendado): `get_event_details` sem colunas internas.
+- [ ] Domínio: `/.well-known/openai-apps-challenge` responde 200 (verificado em 16/12/2026).
+- [ ] Conta de revisão sem MFA, com dados fictícios, credenciais só no dashboard (nunca no ZIP).
+- [ ] Vídeo de demonstração acessível, se o portal exigir nova revisão completa (`--with-review --demo-url`).
+
+## Sequência quando a OpenAI liberar
+
+1. Confirmar com o suporte a chave do servidor e o `auth.type` esperados; ajustar `.mcp.json` se necessário e reconstruir.
+2. `python3 -I submissions/scripts/build_openai_package.py --original "<zip 1.0.2>"` → sem erros.
+3. `python3 -I submissions/scripts/probe_mcp_public.py` → sem `[BLOCK]`.
+4. No dashboard: abrir o plugin existente → **Upload plugin to make changes** → enviar `artifacts/monitoria-openai-plugin-1.0.3.zip`. Não criar plugin novo.
+5. Conferir no rascunho: MCP “Configured”, mesma URL, 17 ferramentas, annotations, domínio verificado.
+6. Executar os 5 casos positivos e 3 negativos (`review/test-cases.json`) em conversas novas, nas superfícies exigidas; registrar ferramenta acionada e saída real.
+7. Submeter para revisão somente com autorização. Publicar só depois da aprovação; publicar uma atualização aprovada substitui a versão anterior.
+8. Atualizar `docs/integrations/OPENAI-MCP-REVIEW.md` com o resultado.
+
+## Não fazer
+
+- Não alterar a origem `https://monitoria.cam` (nova origem = novo plugin).
+- Não trocar o `name` nem criar outra identidade.
+- Não usar `auth.type: "none"` ou `mixed` sem ferramentas anônimas reais.
+- Não incluir `test_credentials`/`reviewer_instructions` no ZIP.
