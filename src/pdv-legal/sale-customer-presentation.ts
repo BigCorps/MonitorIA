@@ -25,7 +25,7 @@ export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registered
  }
  // Fiscal exceptions with available evidence are not ordinary unit-count reviews.
  if(visual?.videoStatus==="ready"&&sale.isReversed)return make("unverified","Estorno",null,"Venda estornada no caixa. Confira o vídeo se necessário.");
- if(visual?.videoStatus==="ready"&&!comparable)return make("unverified","Medidas diferentes",visual.comparison?.possibleItems??null,"O caixa registra medidas comerciais diferentes; a câmera estima volumes físicos. Confira os itens e o vídeo, sem comparação direta de quantidades.");
+ if(visual?.videoStatus==="ready"&&!comparable&&!visual.reviewPending)return make("unverified","Medidas diferentes",visual.comparison?.possibleItems??null,"O caixa registra medidas comerciais diferentes; a câmera estima volumes físicos. Confira os itens e o vídeo, sem comparação direta de quantidades.");
  // Wait for every authorized review, including a terminal inconclusive result.
  if(visual?.reviewPending)return pending;
  if(visual?.videoStatus==="incomplete")return make("unverified","Não verificado",null,"A gravação do atendimento está incompleta.");

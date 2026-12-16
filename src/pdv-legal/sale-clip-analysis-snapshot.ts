@@ -24,12 +24,9 @@ export async function snapshotPdvSaleAnalysis(admin?:SupabaseClient){
   const now=new Date().toISOString();
   for(const org of orgs){
   const [fresh,legacy,firstVersion,counts]=await Promise.all([
-   db.from("pdv_sale_clips")
-    .select("id,camera_id,zone_id,branch_code,terminal_id,local_module_id,sale_id,analysis_summary,analysis_probable_items")
-    .eq("organization_id",org).eq("status","ready")
-    .eq("visual_submitted",true).is("analysis_saved_at",null)
-    .gt("expires_at",now)
-    .order("created_at",{ascending:true}).limit(40),
+   // Filter terminal AI results before the bounded batch. A pending multipart
+   // clip belongs to the joint-sale lane and must not block later ready sales.
+   db.rpc("pdv_sale_snapshot_ready_v1",{p_org:org}),
    // Existing pilots saved a generic one-liner despite OpenAI providing
    // structured trajectories. Upgrade these while the 24h source is still
    // accessible, without making any additional paid AI request.
