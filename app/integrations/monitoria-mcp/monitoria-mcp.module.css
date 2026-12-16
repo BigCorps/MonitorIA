@@ -132,3 +132,66 @@
     grid-template-columns: 1fr;
   }
 }
+
+.peoplePrivacy {
+  margin: 0 max(20px, 8vw) 70px;
+  padding: 26px;
+  border: 1px solid #dfe6ee;
+  border-radius: 16px;
+  background: #fff;
+  color: #31475e;
+  line-height: 1.7;
+}
+
+.peoplePrivacy h2 {
+  margin: 0 0 12px;
+  color: #243a50;
+}
+
+.peoplePrivacy p {
+  max-width: 85ch;
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+
+.peoplePrivacy a,
+.legalDocument a,
+.support a {
+  color: #147962;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.policyLinks,
+.support nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}
+
+.peoplePrivacy a:focus-visible,
+.legalDocument a:focus-visible,
+.support a:focus-visible {
+  outline: 2px solid #147962;
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.support,
+.legalDocument {
+  overflow-wrap: anywhere;
+}
+
+.support section {
+  margin-top: 26px;
+}
+
+.support ul {
+  padding-left: 22px;
+}
+
+.support nav {
+  padding-top: 18px;
+  border-top: 1px solid #dfe6ee;
+  margin-top: 26px;
+}
