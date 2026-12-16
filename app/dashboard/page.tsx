@@ -108,7 +108,7 @@ export default async function DashboardPage({ searchParams }: Props) {
   );
 
   const [firstRun, vipProject] = await Promise.all([
-    getFirstRunStatusAction(),
+    managed?.assistedSetup ? Promise.resolve(null) : getFirstRunStatusAction(),
     getVipProjectForOrganization(organization.id),
   ]);
 
@@ -120,7 +120,7 @@ export default async function DashboardPage({ searchParams }: Props) {
   const managedOperational = managed?.operationalDashboard === true &&
     periodNotice?.kind === "monthly" && Date.parse(periodNotice.expiresAt) > Date.now();
 
-  if (!assistedSetup && !managedOperational && firstRun.stage < 5) {
+  if (firstRun && !assistedSetup && !managedOperational && firstRun.stage < 5) {
     const intake = readOnboardingIntake(user.user_metadata);
 
     return (
@@ -269,6 +269,18 @@ export default async function DashboardPage({ searchParams }: Props) {
                 />
               </div>
               <Link href={periodNotice.detailsHref}>Ver plano</Link>
+            </div>
+          </section>
+        ) : null}
+
+        {!periodNotice && managed?.assistedSetup === "waiting_connection" ? (
+          <section className={styles.periodBanner} aria-label="Configuração assistida">
+            <div className={styles.periodBannerCopy}>
+              <span>Configuração assistida</span>
+              <p>Seu teste de 24 horas começa após a confirmação da conexão das câmeras. Nenhum dia do plano mensal será consumido nesta etapa.</p>
+            </div>
+            <div className={styles.periodBannerActions}>
+              <Link href="/dashboard/cameras">Ver câmeras</Link>
             </div>
           </section>
         ) : null}
@@ -426,3 +438,4 @@ export default async function DashboardPage({ searchParams }: Props) {
     </main>
   );
 }
+
