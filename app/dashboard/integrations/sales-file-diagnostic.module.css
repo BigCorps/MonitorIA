@@ -21,3 +21,4 @@
 .dropzoneText{min-width:0;display:flex;flex-direction:column;gap:5px;overflow-wrap:anywhere}
 .dropzoneText small{color:#60778c;font-size:11px;font-weight:400}
 .removeFile{align-self:flex-start;background:none;border:0;padding:2px 0;color:#60778c;text-decoration:underline;cursor:pointer;font:inherit;font-size:11px}
+.moduleSelect{min-width:0;max-width:100%;padding:10px;border:1px solid #dce8ee;border-radius:9px;background:#fff;color:#142d45;font:inherit}

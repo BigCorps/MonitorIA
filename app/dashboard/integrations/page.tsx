@@ -12,6 +12,8 @@ import { PdvLegalPilotCard } from "./pdv-legal-pilot-card";
 import { PdvOfficialBranchCard } from "./pdv-official-branch-card";
 import { IntegrationInstallerBanner } from "../integration-installer-banner";
 import { SalesFileDiagnostic } from "./sales-file-diagnostic";
+import { SalesFileDailyUpload } from "./sales-file-daily-upload";
+import { loadDailyFileUploadModules } from "@/src/lib/sales-file-upload-data";
 
 export const metadata = { title: "Integrações" };
 export const dynamic = "force-dynamic";
@@ -34,7 +36,9 @@ export default async function IntegrationsPage() {
     ? cameras.data.map(c=>String(c.id)) : [];
   const local = await loadLocalPdvBindings({organizationId:organization.id,cameraIds});
   const connected = legal.connected || local.length>0;
-  const csvRequests = !connected && canManage ? await admin.from("integration_requests")
+  const fileUpload = await loadDailyFileUploadModules({actorId:user.id,organizationId:organization.id,role:organization.role});
+  const fileConfigured = fileUpload.configured || fileUpload.state==="unavailable";
+  const csvRequests = !connected && !fileConfigured && canManage ? await admin.from("integration_requests")
     .select("id,status,created_at,other_system").eq("organization_id",organization.id)
     .eq("version_notes","csv_sales_diagnostic/v1").order("created_at",{ascending:false}).limit(1) : null;
   const csvRequest = csvRequests && !csvRequests.error ? csvRequests.data?.[0] : null;
@@ -77,8 +81,13 @@ export default async function IntegrationsPage() {
         <PdvLegalPilotCard organizationId={organization.id} userId={user.id} canManage={canManage} />
         <PdvOfficialBranchCard organizationId={organization.id} userId={user.id} />
 
-        {!connected && canManage && <SalesFileDiagnostic previous={csvRequest ? {status:String(csvRequest.status),provider:String(csvRequest.other_system??""),createdAt:String(csvRequest.created_at)} : null} />}
-        {!connected && <details className={styles.integrationDetails}>
+        {fileUpload.modules.length>0 && <SalesFileDailyUpload modules={fileUpload.modules} />}
+        {fileConfigured && !fileUpload.modules.length && canManage && <section className={styles.pdvPilot}>
+          <h2>Carregamento diário de vendas</h2>
+          <p>{fileUpload.state==="unavailable"?"Não foi possível verificar a configuração da integração. Tente novamente mais tarde.":"Aguardando liberação do carregamento diário para sua integração."}</p>
+        </section>}
+        {!connected && !fileConfigured && canManage && <SalesFileDiagnostic previous={csvRequest ? {status:String(csvRequest.status),provider:String(csvRequest.other_system??""),createdAt:String(csvRequest.created_at)} : null} />}
+        {!connected && !fileConfigured && <details className={styles.integrationDetails}>
           <summary>Solicitar avaliação de outro sistema (API, PDV, ERP ou delivery)</summary>
           <IntegrationRequestForm />
         </details>}

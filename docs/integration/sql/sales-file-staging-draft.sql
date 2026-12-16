@@ -7,6 +7,8 @@ create table public.sales_file_modules (
  enabled boolean not null default false,
  paused boolean not null default true,
  approved boolean not null default false,
+ -- Separate gate for customer uploads; leave false throughout lab qualification.
+ daily_upload_ready boolean not null default false,
  revision bigint not null default 1 check (revision between 1 and 9007199254740991),
  profile jsonb not null check (jsonb_typeof(profile)='object'),
  grants jsonb not null check (jsonb_typeof(grants)='array' and jsonb_array_length(grants) between 1 and 100),
@@ -89,7 +91,7 @@ begin
  if n<>jsonb_array_length(m.grants) then return null; end if;
  select count(distinct (x->>'cameraId',x->>'zoneId')) into n from jsonb_array_elements(m.grants) x;
  if n<>jsonb_array_length(m.grants) then return null; end if;
- return jsonb_build_object('actorId',p_actor,'organizationId',p_org,'moduleId',p_module,'provider','csv','enabled',m.enabled,'paused',m.paused,'approved',m.approved,'moduleRevision',m.revision,'profile',m.profile,'grants',m.grants);
+ return jsonb_build_object('actorId',p_actor,'organizationId',p_org,'moduleId',p_module,'provider','csv','enabled',m.enabled,'paused',m.paused,'approved',m.approved,'dailyUploadReady',m.daily_upload_ready,'moduleRevision',m.revision,'profile',m.profile,'grants',m.grants);
 end; $$;
 
 create function public.sales_file_commit_batch(p_actor uuid,p_org uuid,p_module uuid,p_module_revision bigint,p_profile_revision bigint,p_receipts jsonb) returns jsonb

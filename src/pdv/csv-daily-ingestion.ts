@@ -11,7 +11,7 @@ import {readSalesXlsxRows} from "./xlsx-sales-diagnostic";
 type Scope={actorId:string;organizationId:string;moduleId:string};
 type Grant={branchCode:string;terminalId:string;cameraId:string;zoneId:string;siteId:string};
 export type CsvImportContext=Scope & {
- provider:"csv"; enabled:boolean; paused:boolean; approved:boolean;
+ provider:"csv"; enabled:boolean; paused:boolean; approved:boolean; dailyUploadReady?:boolean;
  moduleRevision:number; profile:DailyCsvProfile; grants:readonly Grant[];
 };
 type PlannedReceipt={

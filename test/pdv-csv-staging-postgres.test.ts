@@ -5,6 +5,7 @@ import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 import {loadFileReceiptProjectionPage} from "../src/pdv/file-receipt-read";
 import {createCsvRpcRepository} from "../src/pdv/csv-daily-rpc-repository";
+import {gatedFileUploadRepository} from "../src/pdv/file-upload-boundary";
 import {importAuthorizedDailyCsv,type CsvImportContext} from "../src/pdv/csv-daily-ingestion";
 const id=(n:number)=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const scope={actorId:id(1),organizationId:id(2),moduleId:id(3)};
@@ -48,8 +49,12 @@ test("staging SQL scopes grants, stores unpaid without payment, deduplicates and
   }catch(error){return {data:null,error};}});
   await assert.rejects(importAuthorizedDailyCsv(file(row(1)),{...scope,actorId:id(8)},repo));
   const original=file(row(1),row(2,1,"unpaid"));
-  assert.equal((await importAuthorizedDailyCsv(original,scope,repo)).inserted,2);
-  assert.equal((await importAuthorizedDailyCsv(original,scope,repo)).duplicates,2);
+  assert.equal((await repo.loadAuthorizedContext(scope))?.dailyUploadReady,false);
+  await assert.rejects(importAuthorizedDailyCsv(original,scope,gatedFileUploadRepository(repo,"csv")),/not_authorized/);
+  await db.query("update sales_file_modules set daily_upload_ready=true,revision=2 where id=$1",[scope.moduleId]);
+  assert.equal((await repo.loadAuthorizedContext(scope))?.dailyUploadReady,true);
+  assert.equal((await importAuthorizedDailyCsv(original,scope,gatedFileUploadRepository(repo,"csv"))).inserted,2);
+  assert.equal((await importAuthorizedDailyCsv(original,scope,gatedFileUploadRepository(repo,"csv"))).duplicates,2);
   const conflict=await importAuthorizedDailyCsv(file(row(1,9),row(3)),scope,repo);assert.equal(conflict.conflicts,1);assert.equal(conflict.blocked,1);
   assert.equal((await db.query<{n:number}>("select count(*)::int n from sales_file_receipts")).rows[0].n,2);
   assert.equal((await db.query<{paid:string|null}>("select receipt->>'receivedAt' paid from sales_file_receipts where state='unpaid'")).rows[0].paid,null);
@@ -73,9 +78,17 @@ test("staging SQL scopes grants, stores unpaid without payment, deduplicates and
   assert.equal(page.sales.length+second.sales.length,1);
   assert.equal(page.nonPaymentReview.length+second.nonPaymentReview.length,1);
   assert.equal([...page.sales,...second.sales][0].sale.registeredUnits,"1.000");
-  await db.query("update sales_file_modules set revision=2 where id=$1",[scope.moduleId]);
+  // Revoking the customer upload gate between admission and commit changes
+  // revision; the stale batch cannot insert even if the internal staging
+  // module itself remains authorized.
+  const gated=gatedFileUploadRepository(repo,"csv");
+  await assert.rejects(importAuthorizedDailyCsv(file(row(3)),scope,{...gated,commitIfCurrent:async batch=>{
+   await db.query("update sales_file_modules set daily_upload_ready=false,revision=3 where id=$1",[scope.moduleId]);
+   return gated.commitIfCurrent(batch);
+  }}),/file_import_commit_unavailable/);
+  assert.equal((await db.query<{n:number}>("select count(*)::int n from sales_file_receipts")).rows[0].n,2);
   await assert.rejects(loadFileReceiptProjectionPage(input,projectionRpc),/file_projection_unavailable/);
-  await db.query("update sales_file_modules set paused=true,revision=3 where id=$1",[scope.moduleId]);
+  await db.query("update sales_file_modules set paused=true,daily_upload_ready=false,revision=4 where id=$1",[scope.moduleId]);
   await assert.rejects(importAuthorizedDailyCsv(file(row(3)),scope,repo));
   assert.equal(await loadFileReceiptProjectionPage(input,projectionRpc),null);
   await db.exec("reset role");

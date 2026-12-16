@@ -61,3 +61,24 @@ test("approved XLSX profiles use the same receipt normalization, timestamp and g
  assert.throws(()=>prepareAuthorizedCsvImport(fixture(),scope,legacy));
  assert.throws(()=>prepareAuthorizedCsvImport(fixture(),scope,{...ctx,paused:true}));
 });
+
+test("multipart XLSX succeeds with ready approved profile and malformed XLSX never commits",async()=>{
+ const {handleDailyFileUpload}=await import("../src/pdv/file-upload-boundary");
+ const actorId="30000000-0000-4000-8000-000000000001", actor={actorId,organizationId:scope.organizationId,role:"admin"};
+ const url="https://monitoria.example/api/integrations/sales-file-import";
+ let committed=0;
+ const deps={enabled:true,authenticate:async()=>actor,repository:()=>({
+  loadAuthorizedContext:async()=>({...ctx,actorId,dailyUploadReady:true}),
+  commitIfCurrent:async(batch:import("../src/pdv/csv-daily-ingestion").CsvImportBatch)=>{
+   committed++;assert.equal(batch.receipts[0].candidate.receipt.registeredUnits,"2.000");
+   return {inserted:1,duplicates:0,conflicts:0,blocked:0};
+  }
+ })};
+ async function upload(bytes:Uint8Array){
+  const form=new FormData();form.set("moduleId",scope.moduleId);form.set("file",new Blob([new Uint8Array(bytes)]),"sales.xlsx");
+  const prepared=new Request(url,{method:"POST",body:form}),body=await prepared.arrayBuffer();
+  return handleDailyFileUpload(new Request(url,{method:"POST",headers:{origin:new URL(url).origin,"content-type":prepared.headers.get("content-type")!,"content-length":String(body.byteLength)},body}),deps);
+ }
+ const res=await upload(fixture());assert.equal(res.status,200);assert.equal((await res.json()).inserted,1);
+ assert.equal((await upload(new TextEncoder().encode("not xlsx"))).status,422);assert.equal(committed,1);
+});
