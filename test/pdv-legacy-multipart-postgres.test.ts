@@ -119,3 +119,28 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
 
  }finally{await db.close();}
 });
+
+
+test("snapshot batches terminal results rather than getting stuck behind forty pending parts",async()=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`
+ create role anon; create role authenticated; create role service_role bypassrls;
+ create table public.pdv_sale_clips(id uuid,organization_id uuid,camera_id uuid,zone_id uuid,branch_code text,terminal_id text,local_module_id uuid,sale_id text,analysis_summary text,analysis_probable_items int,status text,visual_submitted boolean,analysis_saved_at timestamptz,expires_at timestamptz,created_at timestamptz);
+ create table public.pdv_temporal_sessions(organization_id uuid,session_id uuid,camera_id uuid,state text);
+ insert into public.pdv_sale_clips
+ select ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002',null,'1','1',null,n::text,null,null,'ready',true,null,now()+interval '1 day',now()+n*interval '1 second'
+ from generate_series(1,48) n;
+ update public.pdv_sale_clips set analysis_saved_at=now() where sale_id='44';
+ update public.pdv_sale_clips set expires_at=now()-interval '1 day' where sale_id='45';
+ update public.pdv_sale_clips set visual_submitted=false where sale_id='46';
+ update public.pdv_sale_clips set organization_id='10000000-0000-4000-8000-000000000009' where sale_id='48';
+ insert into public.pdv_temporal_sessions select organization_id,id,case when sale_id='47' then '10000000-0000-4000-8000-000000000099'::uuid else camera_id end,case when sale_id::int<=40 then 'pending' when sale_id='42' then 'exhausted' else 'done' end from public.pdv_sale_clips;
+ `);
+ await db.exec(readFileSync("supabase/migrations/20261216124700_pdv_snapshot_ready_queue.sql","utf8"));
+ const rows=await db.query<{sale_id:string}>("select sale_id from public.pdv_sale_snapshot_ready_v1($1)",["10000000-0000-4000-8000-000000000001"]);
+ assert.deepEqual(rows.rows.map(r=>r.sale_id),["41","42","43"]);
+ const grants=await db.query<{anon_ok:boolean,auth_ok:boolean,service_ok:boolean}>(`select has_function_privilege('anon','public.pdv_sale_snapshot_ready_v1(uuid)','EXECUTE') anon_ok,has_function_privilege('authenticated','public.pdv_sale_snapshot_ready_v1(uuid)','EXECUTE') auth_ok,has_function_privilege('service_role','public.pdv_sale_snapshot_ready_v1(uuid)','EXECUTE') service_ok`);
+ assert.deepEqual(grants.rows[0],{anon_ok:false,auth_ok:false,service_ok:true});
+ }finally{await db.close();}
+});
