@@ -34,3 +34,24 @@ test("duplicate header is a structural blocker even if unrelated to fiscal field
  const d=diagnose("ID Venda;Data hora;Quantidade;Status;Extra;Extra\n1;14/12/2026 08:00;2;Pago;a;b");
  assert.ok(d.blocking.includes("Cabeçalhos únicos"));
 });
+
+test("Onii transaction report identifies amount and modality without claiming payment or quantities",()=>{
+ const d=diagnose("Data / Hora (GMT -3);ID Transação;Status;Loja;Total Carrinho;Total Pago;Modalidade;Formato Transação;E-mail\n2026-12-15 08:00:03.123;t1;Sucesso;Loja A;10.50;10.50;pix;ecommerce;redacted@example.invalid\n2026-12-15 08:05:05.123;t2;Recusada;Loja A;6.30;6.30;;tef;redacted@example.invalid");
+ assert.equal(d.fields.find(f=>f.key==="receivedAt")?.state,"review");
+ assert.equal(d.fields.find(f=>f.key==="total")?.state,"found");
+ assert.equal(d.fields.find(f=>f.key==="payment")?.state,"review");
+ assert.deepEqual(d.blocking,["Conclusão da venda","Quantidade de produtos"]);
+ assert.ok(d.warnings.some(w=>w.includes("recusadas")));
+ assert.ok(!JSON.stringify(d).includes("redacted@example.invalid"));
+});
+test("generic Modalidade header is not a confirmed payment method",()=>{
+ const d=diagnose("ID Venda;Data hora;Quantidade;Status;Modalidade\n1;2026-12-15 08:00;1;Pago;online");
+ assert.equal(d.fields.find(f=>f.key==="payment")?.state,"missing");
+});
+
+test("Onii item export maps products and barcode but keeps transaction time unverified",()=>{
+ const d=diagnose("Data / Hora (GMT -3);ID Transação;Status;Loja;Item;Cód. de Barras;Qtd;Preço Un.;Total Item;Total Carrinho;Total Pago;Modalidade;Formato Transação\n2026-12-15 08:00:03;id1;Sucesso;Loja;Arroz;789001;2;5;10;10;10;pix;tef");
+ for(const key of ["product","sku","quantity","unitPrice","itemTotal"])assert.equal(d.fields.find(f=>f.key===key)?.state,"found");
+ assert.equal(d.fields.find(f=>f.key==="receivedAt")?.state,"review");
+ assert.ok(d.blocking.includes("Conclusão da venda"));
+});

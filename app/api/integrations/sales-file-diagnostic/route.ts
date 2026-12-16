@@ -5,6 +5,9 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 import {notifyIntegrationRequest} from "@/src/lib/integration-request-notification";
 import {diagnoseSalesCsv,MAX_CSV_BYTES} from "@/src/pdv/csv-sales-diagnostic";
 
+import {diagnoseSalesXlsx} from "@/src/pdv/xlsx-sales-diagnostic";
+
+export const runtime="nodejs";
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 export async function POST(request:Request){
  try{
@@ -17,11 +20,13 @@ export async function POST(request:Request){
   const size=Number(request.headers.get("content-length"));
   if(!Number.isSafeInteger(size)||size<=0||size>MAX_CSV_BYTES+16000)return reply({message:"O arquivo excede o limite de 750 KB."},413);
   const form=await request.formData();
-  const provider=form.get("provider"),file=form.get("file");
-  if(typeof provider!=="string"||!provider.trim()||provider.trim().length>120||!(file instanceof File)||!file.size||file.size>MAX_CSV_BYTES||!/\.csv$/i.test(file.name))return reply({message:"Informe o sistema e um CSV válido de até 750 KB."},400);
+  const provider=form.get("provider"),file=form.get("file"),action=form.get("action");
+  if(action!==null&&action!=="preview"&&action!=="submit")return reply({message:"Operação inválida."},400);
+  if(typeof provider!=="string"||!provider.trim()||provider.trim().length>120||!(file instanceof File)||!file.size||file.size>MAX_CSV_BYTES||!/\.(csv|xlsx)$/i.test(file.name))return reply({message:"Informe o sistema e um CSV ou Excel (.xlsx) válido de até 750 KB."},400);
   let report:ReturnType<typeof diagnoseSalesCsv>;
-  try{report=diagnoseSalesCsv(new Uint8Array(await file.arrayBuffer()));}
-  catch(e){return reply({message:e instanceof Error?e.message:"CSV inválido."},400);}
+  try{const bytes=new Uint8Array(await file.arrayBuffer());report=/\.xlsx$/i.test(file.name)?diagnoseSalesXlsx(bytes):diagnoseSalesCsv(bytes);}
+  catch(e){return reply({message:e instanceof Error?e.message:"Arquivo inválido."},400);}
+  if(action==="preview")return reply({report});
   // Persist only the structural diagnostic; no rows, filenames, card/customer data or raw CSV.
   const details=JSON.stringify({version:1,kind:"csv_sales_diagnostic",encoding:report.encoding,delimiter:report.delimiter,headerRow:report.headerRow,rows:report.rows,columns:report.columns,fields:report.fields.map(f=>({key:f.key,state:f.state,nonEmpty:f.nonEmpty,columns:f.columns})),blocking:report.blocking,warnings:report.warnings});
   const admin=createAdminClient();
@@ -36,9 +41,9 @@ export async function POST(request:Request){
   if(error||!data)return reply({message:"Não foi possível registrar o diagnóstico. Tente novamente."},503);
   const notification=await notifyIntegrationRequest({
     requestId:String(data.id),organizationName:org.name,organizationId:org.id,
-    requesterEmail:user.email??null,contactPhone:null,systems:["CSV de vendas"],
+    requesterEmail:user.email??null,contactPhone:null,systems:["Arquivo de vendas"],
     useCases:["Conferência fiscal e evidências"],businessType:"Não informado",
-    locationsCount:1,camerasCount:1,versionNotes:"Diagnóstico estrutural de CSV",
+    locationsCount:1,camerasCount:1,versionNotes:"Diagnóstico estrutural de arquivo de vendas",
     integrationAccess:"Exportação de arquivo",supplierContact:null,otherSystem:provider.trim(),
     details:"Campos essenciais pendentes: "+(report.blocking.join(", ")||"Nenhum estrutural. Semântica e vínculos ainda precisam ser validados.")
   });

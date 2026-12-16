@@ -1,5 +1,6 @@
 export const MAX_CSV_BYTES = 750_000;
-const MAX_ROWS = 10_001, MAX_COLS = 100;
+export const MAX_SALES_ROWS = 10_001, MAX_SALES_COLS = 100;
+const MAX_ROWS = MAX_SALES_ROWS, MAX_COLS = MAX_SALES_COLS;
 const fields = [
  ["saleId","Identificador da venda",true,["id venda","venda id","id da venda","codigo venda","numero venda","numero cupom","cupom","sale id","transaction id","id transacao","id pedido","numero pedido"]],
  ["date","Data da venda",false,["data","data venda","data da venda","sale date","data transacao"]],
@@ -13,7 +14,7 @@ const fields = [
  ["sku","Código do produto",false,["sku","ean","codigo barras","codigo de barras","codigo produto","id produto","product id","product code"]],
  ["unit","Unidade de medida",false,["unidade medida","unidade de medida","um","unit","unit of measure"]],
  ["itemId","Identificador do item",false,["id item","id linha","numero item","line id","item id"]],
- ["total","Valor total",false,["valor total","total venda","valor venda","total","valor pago","sale total","total amount"]],
+ ["total","Valor total",false,["valor total","total venda","valor venda","total","valor pago","total pago","sale total","total amount"]],
  ["unitPrice","Valor unitário",false,["valor unitario","preco unitario","unit price"]],
  ["itemTotal","Valor do item",false,["valor item","total item","item total","line total"]],
  ["payment","Meio de pagamento",false,["forma pagamento","forma de pagamento","meio pagamento","meio de pagamento","tipo pagamento","payment method"]],
@@ -51,13 +52,17 @@ export function diagnoseSalesCsv(bytes:Uint8Array):CsvDiagnostic{
  try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);}catch{text=new TextDecoder("windows-1252").decode(bytes);encoding="Windows-1252";}
  text=text.replace(/^\uFEFF/,"");
  if(text.includes("\u0000")||!text.trim())throw Error("Arquivo inválido ou vazio. Exporte novamente em CSV.");
+ return diagnoseSalesTables([";",",","\t","|"].flatMap(delimiter=>{
+  try{return [{delimiter,rows:parseSalesCsvRows(text,delimiter)}];}catch{return [];}
+ }),encoding);
+}
+export function diagnoseSalesTables(tables:{delimiter:string;rows:string[][]}[],encoding:string):CsvDiagnostic{
  const candidates:{delimiter:string;rows:string[][];index:number;score:number}[]=[];
- for(const delimiter of [";",",","\t","|"]){
-  let rows:string[][];try{rows=parseSalesCsvRows(text,delimiter);}catch{continue;}
+ for(const {delimiter,rows} of tables){
   for(let index=0;index<Math.min(10,rows.length-1);index++){
    const h=rows[index];if(h.length<2||h.some(v=>!v||v.length>120))continue;
    const normalized=h.map(norm);
-   const hits=aliases.filter(a=>normalized.some(n=>a.has(n))).length;
+   const hits=aliases.filter(a=>normalized.some(n=>a.has(n))).length+(h.includes("Data / Hora (GMT -3)")?1:0);
    const sample=rows.slice(index+1,index+21);const consistent=sample.filter(r=>r.length===h.length).length;
    if(consistent===0)continue;
    candidates.push({delimiter,rows,index,score:hits*100+consistent-Math.min(index,9)});
@@ -65,18 +70,23 @@ export function diagnoseSalesCsv(bytes:Uint8Array):CsvDiagnostic{
  }
  candidates.sort((a,b)=>b.score-a.score);
  const best=candidates[0];if(!best||best.score<100)throw Error("Não foi possível identificar o cabeçalho de vendas. Exporte um relatório com nomes de colunas.");
- if(candidates[1]?.score===best.score)throw Error("Estrutura ambígua. Exporte um CSV com apenas uma tabela de vendas.");
+ if(candidates[1]?.score===best.score)throw Error("Estrutura ambígua. Exporte um arquivo com apenas uma tabela de vendas.");
  const header=best.rows[best.index],data=best.rows.slice(best.index+1),normalized=header.map(norm);
- if(!data.length||data.some(r=>r.length!==header.length))throw Error("O CSV contém linhas com número de colunas diferente do cabeçalho. Verifique totais, rodapés e tabelas adicionais.");
+ if(!data.length||data.some(r=>r.length!==header.length))throw Error("O arquivo contém linhas com número de colunas diferente do cabeçalho. Verifique totais, rodapés e tabelas adicionais.");
+ // Onii transaction export: "Modalidade" is the payment method only
+ // with the corroborating transaction-export headers. Do not infer it in
+ // unrelated ERP layouts or treat transaction time as paidAt.
+ const oniiTransactionReport=header.includes("Data / Hora (GMT -3)")&&["id transacao","status","loja","total carrinho","total pago","modalidade","formato transacao"].every(h=>normalized.includes(h));
  const used=new Set<number>();
  const detected:CsvField[]=fields.map((f,i)=>{
-  const indexes=normalized.flatMap((n,j)=>aliases[i].has(n)?[j]:[]);
+  const indexes=normalized.flatMap((n,j)=>(aliases[i].has(n)||(f[0]==="receivedAt"&&header[j]==="Data / Hora (GMT -3)")||(oniiTransactionReport&&f[0]==="payment"&&n==="modalidade")||(oniiTransactionReport&&f[0]==="product"&&n==="item")||(oniiTransactionReport&&f[0]==="sku"&&n==="cod de barras")||(oniiTransactionReport&&f[0]==="unitPrice"&&n==="preco un"))?[j]:[]);
   indexes.forEach(j=>used.add(j));
   const values=indexes.length===1?data.map(r=>r[indexes[0]]).filter(Boolean):[];
   let state:CsvField["state"]=indexes.length===0?"missing":indexes.length>1?"ambiguous":values.length!==data.length?"review":"found";
   if(state==="found"&&f[0]==="quantity"&&!values.every(v=>/^\d+(?:[.,]\d+)?$/.test(v)))state="review";
   if(state==="found"&&f[0]==="receivedAt"&&!values.every(v=>/\d{1,2}:\d{2}/.test(v)))state="review";
   if(state==="found"&&f[0]==="date"&&!values.every(v=>/\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}/.test(v)))state="review";
+  if(f[0]==="receivedAt"&&indexes.some(j=>header[j]==="Data / Hora (GMT -3)")&&state==="found")state="review";
   return {key:f[0],label:f[1],required:f[2],state,columns:indexes.map(j=>header[j]),nonEmpty:values.length};
  });
  const required=detected.filter(f=>f.required&&f.state!=="found").map(f=>f.label);
@@ -85,6 +95,10 @@ export function diagnoseSalesCsv(bytes:Uint8Array):CsvDiagnostic{
  const timeIndex=header.indexOf(received.columns[0]??"");
  if(received.state==="found"&&timeIndex>=0&&!data.every(r=>/\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}/.test(r[timeIndex]))&&date.state!=="found")required.push("Data da venda");
  const warnings=["A identificação é preliminar: confirme significado, fuso horário, situação de pagamento, cancelamentos e granularidade das linhas antes de integrar.","Loja e terminal são obrigatórios quando houver múltiplos locais ou caixas; em operação única, o vínculo deve ser confirmado."];
+ if(oniiTransactionReport){
+  warnings.push("Relatório de transações Onii: Data / Hora (GMT -3) informa o horário da transação, ainda não homologado como horário de conclusão. Total Pago pode estar preenchido em transações canceladas ou recusadas; não confirma pagamento sem validar o Status.");
+  warnings.push("Confirme os itens por transação e os horários de registro e cancelamento. Não use o valor do carrinho ou o número de linhas como quantidade de produtos.");
+ }
  if(best.index)warnings.push("Foram ignoradas linhas iniciais antes do cabeçalho.");
  if(new Set(normalized).size!==normalized.length){warnings.push("Existem cabeçalhos repetidos. Revise o mapeamento.");required.push("Cabeçalhos únicos");}
  const sale=detected.find(f=>f.key==="saleId")!;
