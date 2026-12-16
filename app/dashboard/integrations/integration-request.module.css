@@ -415,3 +415,10 @@
 .pdvPilotForm button:disabled { opacity: .5; }
 .pdvPilotNote { color: #637b81; font-size: 10px; line-height: 1.5; }
 @media (max-width:650px) { .pdvPilot { padding: 15px; } .pdvPilotForm button { width: 100%; } }
+
+.integrationDetails { margin-top: 18px; padding: 14px 16px; border: 1px solid #dfe6ee; border-radius: 13px; color: #233d54; background: #fff; }
+.integrationDetails > summary { cursor: pointer; font-size: 12px; font-weight: 750; }
+.integrationDetails[open] > summary { margin-bottom: 12px; }
+.connectedStatus { border: 1px solid #a3d9cc; border-radius: 999px; padding: 6px 10px; background: #e8faf5; color: #146954; font-size: 11px; font-weight: 800; }
+.integrationLink { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 9px; background: #174d49; color: #fff; font-size: 11px; font-weight: 800; text-decoration: none; }
+
