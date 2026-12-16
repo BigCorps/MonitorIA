@@ -1,4 +1,4 @@
-import { captureNewWorkspaceReferral } from "@/src/partners/monitoria-partner";
+import { insertReferralAwareWorkspace } from "@/src/partners/referral-outbox";
 import {
   getCurrentOrganization,
   getOrganizationSites,
@@ -43,15 +43,11 @@ export async function completeGuidedOnboarding(
               .slice(2, 6)}`;
 
       const { data, error } =
-        await supabase
-          .from("organizations")
-          .insert({
+        await insertReferralAwareWorkspace(supabase, {
             name: intake.organizationName,
             slug: `${baseSlug}${suffix}`,
             created_by: user.id,
-          })
-          .select("id")
-          .single();
+          });
 
       if (!error && data) {
         organizationId =
@@ -73,7 +69,6 @@ export async function completeGuidedOnboarding(
         `Não foi possível criar a empresa: ${lastError}`,
       );
     }
-    await captureNewWorkspaceReferral(organizationId, user.id);
   }
 
   const currentSites =

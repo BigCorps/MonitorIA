@@ -110,5 +110,8 @@ test("real shared hub migration + candidate: controlled applications, isolation,
     await run("SELECT partner_set_membership_status($1,'paused')",[uuid(20)]);
     assert.equal((await get(30)).d,null);
     assert.equal((await one("SELECT monitoria_partner_link('parceiro-a') code")).code,null);
+    assert.equal((await capture(codeA,50,33)).id,ref); // committed before lost acknowledgement and pause
+    assert.equal((await capture(otherCode,50,33)).id,null); // no cross-product lookup
+    assert.equal((await capture(codeA,51,33)).id,null); // no new referral while paused
   } finally { await db.close(); }
 });

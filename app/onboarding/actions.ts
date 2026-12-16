@@ -1,6 +1,6 @@
 "use server";
 
-import { captureNewWorkspaceReferral } from "@/src/partners/monitoria-partner";
+import { insertReferralAwareWorkspace } from "@/src/partners/referral-outbox";
 
 import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
 import { protectEntryDestination } from "@/src/protect/entry";
@@ -115,15 +115,11 @@ export async function createWorkspace(
             .slice(2, 6)}`;
 
     const { data, error } =
-      await supabase
-        .from("organizations")
-        .insert({
+      await insertReferralAwareWorkspace(supabase, {
           name: organizationName,
           slug: `${baseSlug}${suffix}`,
           created_by: user.id,
-        })
-        .select("id")
-        .single();
+        });
 
     if (!error && data) {
       organization = {
@@ -150,8 +146,6 @@ export async function createWorkspace(
       "Não foi possível criar a empresa. Tente novamente.",
     );
   }
-
-  await captureNewWorkspaceReferral(organization.id, user.id);
 
   const { error: siteError } =
     await supabase.from("sites").insert({

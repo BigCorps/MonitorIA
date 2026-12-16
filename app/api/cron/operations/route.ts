@@ -1,3 +1,5 @@
+import { drainReferralOutbox } from "@/src/partners/referral-outbox";
+import { referralAttributionEnabled } from "@/src/partners/partner-gate";
 import { recommendedDesktopVersion } from "@/src/lib/installer-data";
 import { drainVipMosaicOperationalDelivery } from "@/src/lib/vip-mosaic-operational-server";
 import { after, NextResponse, type NextRequest } from "next/server";
@@ -25,6 +27,9 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = createAdminClient();
+  if (referralAttributionEnabled()) {
+    after(() => drainReferralOutbox(supabase));
+  }
   if (process.env.MONITORIA_VIP_MOSAIC_PUBLICATION_ENABLED === "true") {
     after(() => drainVipMosaicOperationalDelivery(supabase));
   }
@@ -120,3 +125,4 @@ export async function GET(request: NextRequest) {
     { headers: { "Cache-Control": "no-store" } },
   );
 }
+

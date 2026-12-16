@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import { getPartnerOwner, listPartnerApplications, listPartnerMemberships } from "@/src/partners/monitoria-partner";
-import { referralWritesEnabled } from "@/src/partners/partner-gate";
+import { getReferralOutboxOverview } from "@/src/partners/referral-outbox";
+import { referralWritesEnabled, referralAttributionEnabled } from "@/src/partners/partner-gate";
 import { formatBrl } from "@/src/billing/pricing";
 import { AdminShell } from "../admin-shell";
 import styles from "../../indicacao/indicacao.module.css";
-import { linkPartnerAccount, saveCommissionAgreement, declinePartnerApplication } from "./actions";
+import { linkPartnerAccount, saveCommissionAgreement, declinePartnerApplication, reviewReferralDelivery } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Administração de indicações", robots: { index: false, follow: false } };
@@ -13,8 +14,8 @@ export default async function PartnerAdminPage({ searchParams }: { searchParams:
   const owner = await getPartnerOwner();
   if (!owner) notFound();
   const params = await searchParams;
-  const [members, applications] = await Promise.all([
-    listPartnerMemberships().catch(() => null), listPartnerApplications().catch(() => null),
+  const [members, applications, outbox] = await Promise.all([
+    listPartnerMemberships().catch(() => null), listPartnerApplications().catch(() => null), getReferralOutboxOverview().catch(() => null),
   ]);
   const linked = members?.filter(member => member.linkedUser) ?? [];
   const unlinked = members?.filter(member => !member.linkedUser) ?? [];
@@ -23,6 +24,23 @@ export default async function PartnerAdminPage({ searchParams }: { searchParams:
     <div className={styles.page}>
       {(params.salvo === "1" || params.vinculado === "1" || params.recusado === "1") && <p className={styles.notice} role="status">Operação concluída.</p>}
       {params.erro && <p className={styles.notice} role="status">A operação não foi concluída. Confira a conta, o parceiro e as condições.</p>}
+      {referralAttributionEnabled() && <section className={styles.panel}>
+        <h2>Recuperação de indicações</h2>
+        {outbox ? <>
+          <p>{outbox.delivered} entregues · {outbox.queued} aguardando nova tentativa · {outbox.review} para conferência manual</p>
+          {outbox.items.length > 0 && <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>Empresa</th><th>Cadastro</th><th>Motivo</th></tr></thead><tbody>
+            {outbox.items.map(item=><tr key={item.organization_id}><td>{item.organizations?.name??"Empresa indisponível"}</td><td>{new Date(item.created_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</td><td>{item.last_error==="link_unverified"?"Link não confirmado: "+item.referral_reference.slice(8):"Vínculo não aceito pelo hub"}</td></tr>)}
+          </tbody></table></div>}
+          {outbox.review>outbox.items.length && <p>Mostrando as {outbox.items.length} solicitações mais antigas.</p>}
+          {outbox.review>0 && <p>Indicações não confirmadas ficam preservadas para conferência; não geram crédito automaticamente. Só autorize nova tentativa após verificar a origem da indicação com o cliente.</p>}
+          {outbox.items.length>0 && writable && <form className={styles.form} action={reviewReferralDelivery}>
+            <label>Indicação<select name="organization" required defaultValue=""><option value="" disabled>Selecione</option>{outbox.items.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organizations?.name??"Empresa indisponível"} · {new Date(item.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"})}</option>)}</select></label>
+            <label>Decisão<select name="decision" required defaultValue=""><option value="" disabled>Selecione</option><option value="retry">Autorizar nova tentativa após conferência</option><option value="dismiss">Encerrar sem atribuição</option></select></label>
+            <label>Justificativa<textarea name="reason" required minLength={10} maxLength={500}/></label>
+            <button type="submit" className="panel-primary-action">Registrar conferência</button>
+          </form>}
+        </> : <p>Fila indisponível. Nenhum registro foi alterado.</p>}
+      </section>}
       {members === null || applications === null ? <p className={styles.notice} role="status">O hub de parceiros está indisponível. Nenhuma alteração foi realizada.</p> : <>
         <section className={styles.panel}>
           <h2>Solicitações pendentes ({applications.length}{applications.length === 200 ? "+" : ""})</h2>

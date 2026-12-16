@@ -1,10 +1,9 @@
 import "server-only";
-import { referralsEnabled, referralWritesEnabled, referralAttributionEnabled, partnerCookie, partnerCodePattern, validatePartnerHubOrigin, referralRoleAllowed } from "./partner-gate";
+import { referralsEnabled, referralWritesEnabled, validatePartnerHubOrigin, referralRoleAllowed } from "./partner-gate";
 
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { partnerSnapshot, partnerApplication, adminMembership } from "./partner-contract";
-import { cookies } from "next/headers";
 import { getAuthenticatedUser, type AuthenticatedUser } from "@/src/lib/auth";
 import { createClient as sessionClient } from "@/src/lib/supabase/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -40,28 +39,6 @@ export async function getPartnerOwner() {
     verified.data.user?.id === user.id && verified.data.user.email_confirmed_at &&
     isInternalOperatorEmail(verified.data.user.email) ? user : null;
 }
-
-/** Consume first-touch only on creation of a new MonitorIA workspace. */
-export async function captureNewWorkspaceReferral(organizationId: string, ownerId: string) {
-  if (!referralAttributionEnabled()) return;
-  try {
-    const jar = await cookies();
-    const code = jar.get(partnerCookie)?.value;
-    if (!code || !partnerCodePattern.test(code)) return;
-    const { data: verified, error: verificationError } = await (await sessionClient()).auth.getUser();
-    if (verificationError || verified.user?.id !== ownerId || !verified.user.email_confirmed_at) return;
-    const hub = partnerHub();
-    if (!hub) return;
-    const { data, error } = await hub.rpc("monitoria_capture_partner_referral", {
-      p_code: code, p_organization: organizationId, p_owner: ownerId,
-    }).abortSignal(AbortSignal.timeout(2500));
-    if (error) throw error;
-    if (data) jar.delete(partnerCookie);
-  } catch {
-    console.info(JSON.stringify({ code: "partner_workspace_attribution_unavailable" }));
-  }
-}
-
 
 /** Current account + selected organization, never an id supplied by the browser. */
 export async function getReferralApplicant() {

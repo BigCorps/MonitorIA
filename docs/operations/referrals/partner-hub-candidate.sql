@@ -116,9 +116,18 @@ $$;
 
 CREATE FUNCTION public.monitoria_capture_partner_referral(p_code text,p_organization uuid,p_owner uuid) RETURNS uuid
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
-DECLARE target_membership uuid;
+DECLARE target_membership uuid; existing_referral uuid;
 BEGIN
-    IF p_code !~ '^[a-f0-9]{24}$' OR p_organization IS NULL OR p_owner IS NULL THEN RETURN NULL; END IF;
+    IF p_code IS NULL OR p_code !~ '^[a-f0-9]{24}$' OR p_organization IS NULL OR p_owner IS NULL THEN RETURN NULL; END IF;
+    -- A lost acknowledgement must not invalidate a previously committed
+    -- first-touch referral even if the original partner has since paused.
+    SELECT r.id INTO existing_referral FROM public.partner_referrals r
+      JOIN public.partner_programs p ON p.id=r.program_id
+      WHERE p.product='monitoria_vip' AND r.referred_reference='monitoria:organization:'||p_organization::text;
+    IF FOUND THEN
+      IF EXISTS (SELECT 1 FROM public.partner_links l JOIN public.partner_programs p ON p.id=l.program_id WHERE l.code=p_code AND p.product='monitoria_vip') THEN RETURN existing_referral; END IF;
+      RETURN NULL;
+    END IF;
     SELECT l.membership_id INTO target_membership
       FROM public.partner_links l
       JOIN public.partner_memberships m ON (m.id,m.program_id)=(l.membership_id,l.program_id)

@@ -4,6 +4,9 @@ export const productionHubHost = "qyonozbroekuqlotqcbm.supabase.co";
 export const partnerCookie = "monitoria_partner";
 export const partnerSlugPattern = /^[a-z0-9][a-z0-9-]{2,63}$/;
 export const partnerCodePattern = /^[a-f0-9]{24}$/;
+export function isReferralReference(value: string) {
+  return partnerCodePattern.test(value) || (value.startsWith("pending:") && partnerSlugPattern.test(value.slice(8)));
+}
 
 export function referralsEnabled(env: PartnerEnvironment = process.env) {
   return env.MONITORIA_REFERRALS_ENABLED === "true";

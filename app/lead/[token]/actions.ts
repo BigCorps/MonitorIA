@@ -1,6 +1,6 @@
 "use server";
 
-import { captureNewWorkspaceReferral } from "@/src/partners/monitoria-partner";
+import { insertReferralAwareWorkspace } from "@/src/partners/referral-outbox";
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -236,15 +236,11 @@ export async function createLeadWorkspaceAction(formData: FormData) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const suffix =
       attempt === 0 ? "" : `-${Math.random().toString(36).slice(2, 6)}`;
-    const { data, error } = await supabase
-      .from("organizations")
-      .insert({
+    const { data, error } = await insertReferralAwareWorkspace(supabase, {
         name: organizationName,
         slug: `${baseSlug}${suffix}`,
         created_by: user.id,
-      })
-      .select("id")
-      .single();
+      });
 
     if (!error && data) {
       organization = { id: String(data.id) };
@@ -256,8 +252,6 @@ export async function createLeadWorkspaceAction(formData: FormData) {
   if (!organization) {
     leadRedirect(token, "error", "Não foi possível criar a empresa.");
   }
-
-  await captureNewWorkspaceReferral(organization.id, user.id);
 
   const { error: siteError } = await supabase.from("sites").insert({
     organization_id: organization.id,
