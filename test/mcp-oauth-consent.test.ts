@@ -19,7 +19,8 @@ test("OAuth consent jamais consome autorização durante Server Component render
 test("se autorização foi consumida, a interface não tenta recriar código nem liberar token", async () => {
   const source = await read("app/oauth/consent/oauth-consent-client.tsx");
   assert.match(source, /state === "unavailable"/);
-  assert.match(source, /Volte ao ChatGPT/);
+  assert.match(source, /Volte ao aplicativo em\s+que iniciou a conexão/);
+  assert.doesNotMatch(source, /(?:Volte ao|continuar no) ChatGPT/);
   assert.doesNotMatch(source, /service_role|MCP_STATIC_TEST_TOKEN/);
 });
 

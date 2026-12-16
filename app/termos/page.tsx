@@ -18,7 +18,7 @@ export default function TermosPage() {
       <ContentSection label="Termos" title="Regras gerais do serviço.">
         <Prose>
           <h2>1. Identificação do fornecedor</h2>
-          <p>A MonitorIA.cam é fornecido por {appConfig.legal.legalName}, nome fantasia {appConfig.legal.tradeName}, CNPJ {appConfig.legal.taxId}, com endereço em {appConfig.legal.address}. O representante legal é {appConfig.legal.legalRepresentative.name}, {appConfig.legal.legalRepresentative.role}. O contato institucional é <a href={`mailto:${appConfig.legal.legalEmail}`}>{appConfig.legal.legalEmail}</a> ou <a href={appConfig.legal.institutionalPhoneHref}>{appConfig.legal.institutionalPhone}</a>.</p>
+          <p>A MonitorIA.cam é fornecida por {appConfig.legal.legalName}, nome fantasia {appConfig.legal.tradeName}, CNPJ {appConfig.legal.taxId}, com endereço em {appConfig.legal.address}. O representante legal é {appConfig.legal.legalRepresentative.name}, {appConfig.legal.legalRepresentative.role}. O contato institucional é <a href={`mailto:${appConfig.legal.legalEmail}`}>{appConfig.legal.legalEmail}</a> ou <a href={appConfig.legal.institutionalPhoneHref}>{appConfig.legal.institutionalPhone}</a>.</p>
 
           <h2>2. Serviço</h2>
           <p>A MonitorIA.cam oferece uma camada de análise e pesquisa sobre câmeras compatíveis. O serviço pode incluir Agent local, painel, análise visual, armazenamento de metadados, relatórios e assistente.</p>
