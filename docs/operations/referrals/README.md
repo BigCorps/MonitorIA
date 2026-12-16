@@ -20,8 +20,10 @@ antes de fechá-las; não apagar seus outros trabalhos.
   Todos os acessos e decisões são vinculados ao par usuário/empresa, com
   exclusividade por empresa; trocar de empresa não mostra a parceria anterior.
 - Comissão individual de 5–40%, registro de vigência (hoje/futura), sem
-  progressão. 100% da instalação guiada somente quando realizada pelo parceiro
-  autorizado e o recebimento for confirmado. Nenhum desconto do cliente final
+  progressão. A condição comercial prevista de 100% da instalação guiada depende
+  de realização pelo parceiro autorizado e recebimento confirmado. O registro
+  de instalação está bloqueado no contrato candidato e na tabela financeira
+  até comprovação independente de autoria do serviço e origem do pagamento. Nenhum desconto do cliente final
   é alterado.
 - Dashboard mostra cadastros e estados de indicação sem IDs de cliente/câmera,
   valores efetivamente registrados, histórico e indicadores indisponíveis como
@@ -34,9 +36,16 @@ antes de fechá-las; não apagar seus outros trabalhos.
   do vendedor continua funcionando e não substitui a primeira indicação válida. Se o hub estiver indisponível no clique,
   preserva o slug não confirmado para revisão humana, sem gerar crédito.
   Não concede direito, desconto ou teste; a criação de empresa genuinamente
-  nova nos três caminhos existentes (onboarding, guiado, convite) grava a
-  referência e o cadastro na mesma transação, conservando RLS/gatilhos de
-  organizações. Não há captura retroativa de clientes existentes.
+  nova nos três caminhos existentes (onboarding, guiado, convite) reserva a referência antes de criar a empresa, com UUID único pré-alocado.
+  A criação usa o INSERT autenticado original, com esse UUID, conservando
+  RLS/gatilhos existentes e sem depender de RPC ou tabela da fila de entrega.
+  O cron materializa a reserva durável na fila apenas quando encontra o
+  UUID e owner exatos, criados após a reserva e antes da expiração.
+  Conflitos ficam explícitos no admin; não atribuir outra empresa. A referência
+  confirmada é imutável e pendências ainda não vinculadas podem ser confirmadas
+  antes de criar a organização. Reservas órfãs vencidas podem expirar sem apagar
+  histórico, permitindo nova tentativa. Se a reserva independente também
+  estiver indisponível, não descartar silenciosamente uma indicação válida. Não há captura retroativa de clientes existentes.
 - Antes de atribuir no hub, todas as novas referências ficam pendentes de
   conferência independente da identidade empresarial pelo admin autorizado.
   O cadastro não exige CNPJ verificado, e tax_id editável não comprova
@@ -46,8 +55,8 @@ antes de fechá-las; não apagar seus outros trabalhos.
   identidade para evitar autocadastro e atribuição duplicada por outra conta
   ou UUID. A decisão tem ator, data e justificativa; nenhum crédito é
   automático. Um código já validado não pode ser substituído na revisão.
-- Fila persistente no banco MonitorIA: lote máximo de 5 a cada execução do
-  cron operacional existente (trabalho pós-resposta, flags OFF = nenhum acesso
+- Fila persistente no banco MonitorIA: materialização de até 10 reservas
+  e entrega de até 5 indicações a cada execução do cron operacional existente (trabalho pós-resposta, flags OFF = nenhum acesso
   à fila). Lease de 2 min, backoff de 5–60 min e replay idempotente do hub.
   Links não confirmados ou recusados ficam para revisão do proprietário com
   MFA; decisão de retentar ou encerrar exige justificativa auditada. O hub
@@ -95,15 +104,31 @@ e VIP é na UI e nas regras MonitorIA; verificar a política do hub antes de ati
    incluindo os três fluxos reais de signup, queda antes/depois do commit,
    reexecução do cron, bloqueio da atribuição retroativa, aprovação/rejeição
    de links não confirmados e comportamento de login por outro dispositivo.
-   O cadastro indicado e a referência são atômicos no banco local; se o
-   banco local ou a migration falhar, não criar a empresa sem a referência.
+   A reserva é durável antes do cadastro; simular indisponibilidade da RPC/
+   tabela da fila e confirmar que o cadastro e resgate do convite continuam,
+   além da recuperação pelo UUID original. Se a própria reserva falhar,
+   não criar sem referência confirmada. Testar resposta de INSERT perdida,
+   concorrência, expiração e recuperação em outro browser autenticado.
    Um clique sozinho não comprova captura (cookie pode expirar ou ser
    apagado). Validar fluxo VIP cross-domain e conflitos com links do vendedor.
    Mantê-lo OFF até completar esta homologação.
-5. Sincronizar os indicadores reais de teste, conversão e câmeras com dados
-   confirmados e o ledger com recebimentos elegíveis, estornos e instalação
-   efetivamente realizada; validar regras de repasse manual. Não apresentar
-   os totais registrados como previsão de pagamentos. Nenhum repasse automático.
+5. Indicadores: o hub fornece o escopo exato de referências verificadas
+   (somente server-side, até 500, sem UUIDs no browser); o banco MonitorIA
+   valida todos os pares organização/referral contra a outbox entregue e
+   calcula agregados atuais de trial_runs, billing_invoices/items,
+   camera_subscriptions e vip_contracts. Teste gerenciado requer o estado e
+   datas confirmadas de managedAssistedSetup. Contratos gerenciados com
+   recebimentos diretos ainda não têm origem de pagamento homologada: retornar
+   NULL nos totais relevantes, nunca assumir pagamento a partir de status
+   ativo ou mera configuração. Homologar as regras de períodos, pacotes e
+   cobrança gerenciada com fontes reais antes de mostrar indicadores.
+   O registro customer_service_installations tem modo, completed_by e
+   completed_at, mas não prova que o parceiro efetivamente executou o serviço.
+   Portanto guided_installation é rejeitado na RPC e CHECK do ledger até
+   definir uma evidência independente e conectar a origem de recebimento.
+   Recorrência permanece contrato candidato; a ligação ao recebimento real,
+   estorno e aprovação manual precisa de homologação financeira separada.
+   Nenhum repasse automático.
 6. Somente após revisão independente, testes, homologação e autorização expressa,
    aplicar SQL revisado ao hub real por migration versionada da minhAi e ao
    banco MonitorIA por migration versionada separada, conforme escopo.
@@ -125,7 +150,7 @@ e VIP é na UI e nas regras MonitorIA; verificar a política do hub antes de ati
 - negação anon/authenticated, solicitação idempotente, aprovação única, recusas,
   isolamento por produto/parceiro, bloqueio de autoindicação, first touch,
   projeção Zod, registro sintético de comissões e estorno após repasse.
-- outbox atômica simulada com RLS, sessão, triggers existentes representados
+- reserva durável e outbox simuladas com RLS, sessão, triggers existentes representados
   por bootstrap e marcador sintético, colisão de slug e rollback, negação
   de roles, conta não verificada, organização pré-existente, fila indisponível,
   lease, backoff, repetição do mesmo ID no hub mesmo após pausa, revisão
@@ -137,13 +162,27 @@ e VIP é na UI e nas regras MonitorIA; verificar a política do hub antes de ati
   bloqueios: cookie host-only cross-domain, consulta por usuário sem empresa
   e confirmação positiva de uma reentrega divergente. Estes são o escopo da
   presente revisão. A homologação completa precisa ser repetida.
-- Revisão atual: seis testes focados (Node 24 local) incluem SQL real da
+- Revisão 3: seis testes focados (Node 24 local) incluem SQL real da
   fixture e candidatos, dois vínculos da mesma conta, rejeição de reentrega
   divergente e duplicação/autocadastro por raiz de CNPJ, revisão auditada,
   HMAC e expiração, cookie cross-domain e parâmetros de marketing. Validação
   HTTPS local com a rota real, hub fictício e cookie jar HTTP confirma os dois
   sentidos, preservação da primeira referência e recuperação após indisponibilidade.
   Sem acesso a dados reais, sem migrations aplicadas.
+- Auditoria independente de 8c5c9d4 (Node 22): 70 direcionados, ampla
+  2.123/27/4 vs main 2.117/27/4 (falhas coincidentes), porém TS7022 na
+  variável received do teste bloqueou build. Chromium HTTPS, dois bancos
+  PG17, três cadastros, gatilhos, primeira atribuição e replay confirmados.
+  Novos bloqueios: dependência da fila para criação, parser de cookies,
+  fbclid longo e procedência dos indicadores/instalação.
+- Revisão 4: sete testes focados e tipagem focada incluindo os três testes
+  passaram localmente. O teste simula a tabela da fila ausente, cadastro com
+  UUID reservado e recuperação após retorno, rejeição de duplicatas no
+  cabeçalho original mesmo com o parser Next colapsando valores, fbclid de
+  512 caracteres, escopo exato de empresas no hub, totais SQL por fontes
+  sintéticas e bloqueio da comissão de instalação sem evidência. Build
+  integral Node 22, Chromium e integração de verdade dos três cadastros e
+  resgate continuam exigindo nova auditoria. Nenhuma migration aplicada.
 - Tipagem focada contra tipos SDK/Next/React instalados, com declarações dos
   módulos ausentes do checkout parcial. Build, suite ampla Node 22 e
   homologação dos três cadastros, cron, triggers e browser reais ainda

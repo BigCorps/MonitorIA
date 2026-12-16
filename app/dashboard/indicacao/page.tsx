@@ -40,7 +40,7 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
           <p>Apresente a MonitorIA a outras empresas e receba comissões sobre os recebimentos elegíveis, conforme a condição individual aprovada.</p>
           <div className={styles.benefits}>
             <article><h3>Renda recorrente</h3><p>Acompanhe as indicações convertidas e as comissões confirmadas.</p></article>
-            <article><h3>Instalação guiada</h3><p>Receba 100% do valor da instalação guiada contratada quando você for o parceiro autorizado a realizá-la e concluir o serviço.</p></article>
+            <article><h3>Instalação guiada</h3><p>A condição prevista é 100% do valor da instalação guiada realizada pelo parceiro autorizado, após comprovação e confirmação do recebimento. A apuração dessa comissão ainda não está habilitada.</p></article>
             <article><h3>Link exclusivo</h3><p>Compartilhe seu link e acompanhe as indicações pelo painel após a aprovação.</p></article>
           </div>
           {application?.status === "pending" ? <p className={styles.notice} role="status">Solicitação em análise desde {time.format(new Date(application.requested_at))}. A equipe entrará em contato.</p> :
@@ -58,12 +58,12 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
               <p className={styles.notice}>O compartilhamento do link ainda não foi liberado.</p>}
             <dl className={styles.metrics}>
               <div><dt>Cadastros atribuídos</dt><dd>{data.referred}</dd></div>
-              <div><dt>Clientes em teste</dt><dd>{data.trial ?? "—"}</dd></div>
-              <div><dt>Clientes pagantes</dt><dd>{data.paidCustomers ?? "—"}</dd></div>
-              <div><dt>Câmeras contratadas</dt><dd>{data.contractedCameras ?? "—"}</dd></div>
+              <div><dt>Clientes em teste ativo</dt><dd>{data.trial ?? "—"}</dd></div>
+              <div><dt>Clientes com período pago vigente</dt><dd>{data.paidCustomers ?? "—"}</dd></div>
+              <div><dt>Câmeras com contratação vigente</dt><dd>{data.contractedCameras ?? "—"}</dd></div>
               <div><dt>Comissão vigente</dt><dd>{data.commissionBasisPoints === null ? "Em negociação" : percent(data.commissionBasisPoints)}</dd></div>
             </dl>
-            {(data.trial === null || data.paidCustomers === null || data.contractedCameras === null) && <p className={styles.disclosure}>Indicadores sem sincronização aparecem como —.</p>}
+            {(data.trial === null || data.paidCustomers === null || data.contractedCameras === null) && <p className={styles.disclosure}>Indicadores sem fonte confirmada aparecem como —. Os totais refletem períodos atualmente vigentes.</p>}
           </section>
           <section className={styles.panel}>
             <h2>Indicações recentes</h2>

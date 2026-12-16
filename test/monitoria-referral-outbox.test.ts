@@ -10,7 +10,7 @@ test("unknown click is preserved for review but never accepted as a confirmed co
  for (const x of ["pending:","pending:../foo","pending:abc?x=y","A".repeat(24),"random","pending:"+"a".repeat(65)]) assert.equal(isReferralReference(x),false);
 });
 
-test("transactional first workspace, original RLS, durable attempts and stale lease isolation",async()=>{
+test("durable first workspace intent, queue outage, original RLS, retries and stale lease isolation",async()=>{
  const db=new PGlite();
  const uid=(n:number)=>"00000000-0000-0000-0000-"+n.toString().padStart(12,"0");
  const code="a".repeat(24);
@@ -18,7 +18,9 @@ test("transactional first workspace, original RLS, durable attempts and stale le
  const one=async(sql:string,args:unknown[]=[])=>(await query(sql,args))[0];
  const asUser=async(n:number)=>{await db.exec("RESET ROLE; SET ROLE authenticated;");await query("select set_config('request.jwt.claim.sub',$1,false)",[uid(n)]);};
  const admin=async()=>db.exec("RESET ROLE; SET ROLE service_role;");
- const newWorkspace=(slug:string,reference=code,source="direct")=>one("select * from monitoria_create_referred_workspace('Empresa',$1,$2,$3)",[slug,reference,source]);
+ const reserve=(n:number,reference=code,source="direct")=>one("insert into monitoria_referral_intents(organization_id,owner_id,referral_reference,source,expires_at) values($1,$2,$3,$4,now()+interval '29 days') returning organization_id",[uid(n+100),uid(n),reference,source]);
+ const newWorkspace=(n:number,slug:string)=>one("insert into organizations(id,name,slug,created_by) values($1,'Empresa',$2,$3) returning id",[uid(n+100),slug,uid(n)]);
+ const materialize=()=>one("select monitoria_materialize_referral_intents(10) processed");
  try {
   // Match the live org INSERT/SELECT RLS and ordinary bootstrap execution
   // surface; other production triggers represented by a synthetic marker.
@@ -29,15 +31,23 @@ test("transactional first workspace, original RLS, durable attempts and stale le
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
   GRANT USAGE ON SCHEMA auth TO authenticated,service_role;
   GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated,service_role;
-  CREATE TABLE public.organizations(id uuid primary key default gen_random_uuid(),name text not null,slug text unique not null,created_by uuid not null);
+  CREATE TABLE public.organizations(id uuid primary key default gen_random_uuid(),name text not null,slug text unique not null,created_by uuid not null,created_at timestamptz not null default now());
   CREATE TABLE public.organization_members(organization_id uuid references organizations(id),user_id uuid);
   CREATE TABLE public.existing_bootstrap_marker(organization_id uuid primary key references organizations(id));
+  CREATE TABLE public.trial_runs(organization_id uuid,status text,capture_started_at timestamptz,capture_ends_at timestamptz);
+  CREATE TABLE public.billing_accounts(organization_id uuid primary key,status text,metadata jsonb);
+  CREATE TABLE public.billing_invoices(id uuid primary key,organization_id uuid,status text,paid_at timestamptz,total_cents integer,service_period_start timestamptz,service_period_end timestamptz);
+  CREATE TABLE public.billing_invoice_items(invoice_id uuid,organization_id uuid,camera_id uuid,item_type text,service_start timestamptz,service_end timestamptz);
+  CREATE TABLE public.camera_subscriptions(camera_id uuid primary key,organization_id uuid,status text,current_period_start timestamptz,current_period_end timestamptz);
+  CREATE TABLE public.vip_contracts(organization_id uuid,status text,paid_at timestamptz,base_period_start timestamptz,base_period_end timestamptz,contracted_camera_count integer);
+  GRANT SELECT ON trial_runs,billing_accounts,billing_invoices,billing_invoice_items,camera_subscriptions,vip_contracts TO service_role;
   ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.organization_members ENABLE ROW LEVEL SECURITY;
   CREATE POLICY organizations_insert_self ON organizations FOR INSERT TO authenticated WITH CHECK(created_by=auth.uid());
   CREATE POLICY organizations_select_member ON organizations FOR SELECT TO authenticated USING(created_by=auth.uid());
   CREATE POLICY members_select_self ON organization_members FOR SELECT TO authenticated USING(user_id=auth.uid());
   GRANT SELECT,INSERT ON organizations TO authenticated;
+  GRANT SELECT ON organizations,organization_members TO service_role;
   GRANT SELECT ON organization_members TO authenticated;
   CREATE FUNCTION private.bootstrap_test() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
    BEGIN INSERT INTO public.organization_members VALUES(NEW.id,NEW.created_by);
@@ -47,25 +57,36 @@ test("transactional first workspace, original RLS, durable attempts and stale le
   await db.exec(fs.readFileSync(new URL("../docs/operations/referrals/monitoria-outbox-candidate.sql",import.meta.url),"utf8"));
   for(let n=1;n<=7;n++) await query("insert into auth.users values($1,$2)",[uid(n),n===4?null:"2026-12-16T00:00:00Z"]);
   await db.exec("SET ROLE anon;");
-  await assert.rejects(newWorkspace("anon"),{code:"42501"});
+  await assert.rejects(reserve(1),{code:"42501"});
   await assert.rejects(query("select * from monitoria_referral_outbox"),{code:"42501"});
   await asUser(1);
-  const a=await newWorkspace("a");
+  await assert.rejects(reserve(1),{code:"42501"});
+  await assert.rejects(materialize(),{code:"42501"});
+  await admin();
+  await reserve(1);
+  await reserve(2,"pending:parceiro-b","seller_invite");
+  await assert.rejects(reserve(4),{code:"42501"}); // unverified
+  await assert.rejects(reserve(5,"invalid_ref"),{code:"23514"});
+  await assert.rejects(reserve(1,"b".repeat(24)),{code:"23505"}); // no overwrite
+  await asUser(1);
+  const a=await newWorkspace(1,"a");
   assert.ok(a.id);
+  await assert.rejects(query("select * from monitoria_referral_intents"),{code:"42501"});
   await assert.rejects(query("select * from monitoria_referral_outbox"),{code:"42501"});
   await assert.rejects(query("select * from monitoria_claim_referral_outbox(5)"),{code:"42501"});
   await assert.rejects(query("select monitoria_review_referral_outbox($1,$2,$3,$4,$5)",[a.id,uid(1),code,code,"Teste de negação"]),{code:"42501"});
-  await assert.rejects(newWorkspace("a-second"),{code:"42501"});
+  // Simulate queue unavailable (not just hub unavailable): ordinary signup still works.
+  await db.exec("RESET ROLE; ALTER TABLE monitoria_referral_outbox RENAME TO queue_offline;");
   await asUser(2);
-  await assert.rejects(newWorkspace("a"),{code:"23505"}); // slug collision, atomic rollback
-  const b=await newWorkspace("b","pending:parceiro-b","seller_invite");
+  await assert.rejects(newWorkspace(2,"a"),{code:"23505"}); // reserved UUID survives slug collision
+  const b=await newWorkspace(2,"b");
   await asUser(3);
   const ordinary=await one("insert into organizations(name,slug,created_by) values('Normal','normal',$1) returning id",[uid(3)]);
-  await assert.rejects(newWorkspace("normal-retro"),{code:"42501"});
-  await asUser(4);
-  await assert.rejects(newWorkspace("unverified"),{code:"42501"});
-  await asUser(5);
-  await assert.rejects(newWorkspace("bad","invalid_ref"),{code:"42501"});
+  await db.exec("RESET ROLE; ALTER TABLE queue_offline RENAME TO monitoria_referral_outbox;");
+  await admin();
+  await assert.rejects(reserve(3),{code:"42501"}); // no retroactive
+  assert.equal((await materialize()).processed,2);
+  assert.equal((await materialize()).processed,0);
   await db.exec("RESET ROLE;");
   assert.equal((await one("select count(*)::int n from organizations")).n,3);
   assert.equal((await one("select count(*)::int n from existing_bootstrap_marker")).n,3);
@@ -96,9 +117,38 @@ test("transactional first workspace, original RLS, durable attempts and stale le
   const stored=await one("select state,attempts,hub_referral_id from monitoria_referral_outbox where organization_id=$1",[a.id]);
   assert.deepEqual(stored,{state:"delivered",attempts:3,hub_referral_id:uid(91)});
   assert.equal((await query("select * from monitoria_claim_referral_outbox(5)")).length,0);
-  await asUser(6);
-  const c=await newWorkspace("c");
+  const metrics=(scope:unknown)=>one("SELECT monitoria_referral_business_metrics($1::jsonb) m",[JSON.stringify(scope)]);
+  const scope=[{organization_id:a.id,referral_id:uid(91)}];
+  assert.equal((await metrics([{organization_id:a.id,referral_id:uid(92)}])).m,null);
+  assert.equal((await metrics([...scope,...scope])).m,null);
+  assert.deepEqual((await metrics([])).m,{trial:0,paidCustomers:0,contractedCameras:0});
+  await db.exec("RESET ROLE;");
+  await query("INSERT INTO trial_runs VALUES($1,'running',now()-interval '1 hour',now()+interval '1 hour')",[a.id]);
+  await query("INSERT INTO camera_subscriptions VALUES($1,$2,'active',now()-interval '1 day',now()+interval '1 day')",[uid(200),a.id]);
   await admin();
+  assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:null,contractedCameras:null}); // no confirmed receipt
+  await db.exec("RESET ROLE;");
+  await query("INSERT INTO billing_invoices VALUES($1,$2,'paid',now()-interval '1 day',3990,now()-interval '1 day',now()+interval '1 day')",[uid(201),a.id]);
+  await query("INSERT INTO billing_invoice_items VALUES($1,$2,$3,'camera_subscription',null,null)",[uid(201),a.id,uid(200)]);
+  await admin();
+  assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:1,contractedCameras:1});
+  await db.exec("RESET ROLE;");
+  await query("DELETE FROM camera_subscriptions");
+  await query("INSERT INTO vip_contracts VALUES($1,'active',now()-interval '1 day',now()-interval '1 day',now()+interval '1 day',10)",[a.id]);
+  await admin();
+  assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:1,contractedCameras:10});
+  await db.exec("RESET ROLE;");
+  await query("INSERT INTO billing_accounts VALUES($1,'active',$2::jsonb)",[a.id,JSON.stringify({managedMonthly:{version:1,cameraCount:10}})]);
+  await admin();
+  assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:null,contractedCameras:null}); // generic invoice not managed proof
+  await asUser(1);
+  await assert.rejects(metrics(scope),{code:"42501"});
+  await admin();
+  await reserve(6);
+  await asUser(6);
+  const c=await newWorkspace(6,"c");
+  await admin();
+  assert.equal((await materialize()).processed,1);
   assert.equal((await review(c.id,code,code,"00000051")).ok,true);
   const claim=await one("select * from monitoria_claim_referral_outbox(5)");
   assert.equal(claim.organization_id,c.id);

@@ -83,7 +83,8 @@ CREATE TABLE public.monitoria_partner_payment_entries (
     payout_id uuid,
     paid_cents bigint CHECK (paid_cents>=0),
     CHECK ((state='paid') = (payout_id IS NOT NULL AND paid_cents IS NOT NULL)),
-    CHECK (kind <> 'guided_installation' OR basis_points=10000)
+    -- BLOCKED until the installation evidence contract is homologated.
+    CHECK (kind <> 'guided_installation')
 );
 CREATE TABLE public.monitoria_partner_refund_entries (
     refund_id uuid PRIMARY KEY,
@@ -91,22 +92,14 @@ CREATE TABLE public.monitoria_partner_refund_entries (
     cents bigint NOT NULL CHECK (cents>0),
     recorded_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE TABLE public.monitoria_partner_business_rollups (
-    membership_id uuid PRIMARY KEY REFERENCES public.partner_memberships(id),
-    trial integer NOT NULL CHECK (trial>=0),
-    paid_clients integer NOT NULL CHECK (paid_clients>=0),
-    contracted_cameras integer NOT NULL CHECK (contracted_cameras>=0),
-    measured_at timestamptz NOT NULL
-);
 ALTER TABLE public.monitoria_partner_principals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.monitoria_partner_agreements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.monitoria_partner_payment_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.monitoria_partner_refund_entries ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.monitoria_partner_business_rollups ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.monitoria_partner_principals, public.monitoria_partner_agreements, public.monitoria_partner_payment_entries,
-  public.monitoria_partner_refund_entries, public.monitoria_partner_business_rollups FROM PUBLIC, anon, authenticated;
+  public.monitoria_partner_refund_entries FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.monitoria_partner_principals, public.monitoria_partner_agreements, public.monitoria_partner_payment_entries,
-  public.monitoria_partner_refund_entries, public.monitoria_partner_business_rollups TO service_role;
+  public.monitoria_partner_refund_entries TO service_role;
 GRANT INSERT ON public.monitoria_partner_principals, public.monitoria_partner_agreements, public.monitoria_partner_payment_entries, public.monitoria_partner_refund_entries TO service_role;
 GRANT UPDATE (refunded_cents, state, payout_id, paid_cents) ON public.monitoria_partner_payment_entries TO service_role;
 
@@ -272,7 +265,10 @@ BEGIN
       JOIN public.partner_programs p ON p.id=m.program_id
       WHERE r.id=p_referral AND EXISTS(SELECT 1 FROM public.monitoria_partner_referral_identities i WHERE i.referral_id=r.id) AND r.status IN ('qualified','converted') AND m.status='active' AND p.product='monitoria_vip' AND p.status='active';
     IF NOT FOUND THEN RETURN false; END IF;
-    IF p_kind='guided_installation' THEN rate:=10000;
+    -- A completion marked by a client/admin is not proof of execution by the
+    -- authorized partner. Until an independently verified source contract exists,
+    -- this candidate never registers a 100% installation receipt.
+    IF p_kind='guided_installation' THEN RETURN false;
     ELSE SELECT basis_points INTO rate FROM public.monitoria_partner_agreements WHERE membership_id=owner_membership
          AND agreed_at<=p_received_at
          AND starts_at<=(p_received_at AT TIME ZONE 'America/Sao_Paulo')::date ORDER BY starts_at DESC LIMIT 1;
@@ -310,6 +306,26 @@ BEGIN
 END;
 $$;
 
+-- Server-only scoped bridge for current business figures. Never send customer
+-- identifiers to the partner browser. Limit is deliberately 501: the caller
+-- declines partial results above 500.
+CREATE FUNCTION public.monitoria_partner_metric_scope(p_monitoria_user uuid,p_organization uuid)
+RETURNS TABLE(organization_id uuid,referral_id uuid)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT i.organization_id,i.referral_id
+ FROM public.monitoria_partner_principals principal
+ JOIN public.partner_memberships m ON m.id=principal.membership_id AND m.status='active'
+ JOIN public.partner_programs p ON p.id=m.program_id AND p.product='monitoria_vip' AND p.status='active'
+ JOIN public.partner_referrals r ON (r.membership_id,r.program_id)=(m.id,p.id) AND r.status<>'cancelled'
+ JOIN public.monitoria_partner_referral_identities i ON i.referral_id=r.id
+ WHERE principal.monitoria_user=p_monitoria_user AND principal.organization_id=p_organization
+   AND principal.revoked_at IS NULL
+   AND EXISTS (SELECT 1 FROM public.partner_links l WHERE (l.membership_id,l.program_id)=(m.id,p.id) AND l.status='active')
+ ORDER BY i.organization_id LIMIT 501
+$$;
+REVOKE ALL ON FUNCTION public.monitoria_partner_metric_scope(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.monitoria_partner_metric_scope(uuid,uuid) TO service_role;
+
 CREATE FUNCTION public.monitoria_partner_dashboard(p_monitoria_user uuid,p_organization uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
 WITH member AS (
@@ -332,7 +348,7 @@ SELECT jsonb_build_object(
   'status','active','slug',m.slug,'referred',(SELECT count(*) FROM refs WHERE status<>'cancelled'),
   'commissionBasisPoints',(SELECT basis_points FROM public.monitoria_partner_agreements a WHERE a.membership_id=m.id
      AND starts_at <= (now() AT TIME ZONE 'America/Sao_Paulo')::date ORDER BY starts_at DESC LIMIT 1),
-  'trial',b.trial,'paidCustomers',b.paid_clients,'contractedCameras',b.contracted_cameras,
+  'trial',NULL,'paidCustomers',NULL,'contractedCameras',NULL,
   'referrals',(SELECT coalesce(jsonb_agg(jsonb_build_object('status',status,'referredAt',referred_at) ORDER BY referred_at DESC,id),'[]')
     FROM (SELECT * FROM refs ORDER BY referred_at DESC,id LIMIT 50) recent),
   'balances',(SELECT jsonb_build_object('pending',coalesce(sum(amount) FILTER(WHERE state='pending'),0),
@@ -343,7 +359,7 @@ SELECT jsonb_build_object(
     FROM (SELECT * FROM payments ORDER BY received_at DESC LIMIT 50) last),
   'agreements',(SELECT coalesce(jsonb_agg(jsonb_build_object('agreedAt',agreed_at,'effectiveAt',starts_at::timestamp AT TIME ZONE 'America/Sao_Paulo','basisPoints',basis_points) ORDER BY starts_at DESC),'[]') FROM agreements)
 )
-FROM member m LEFT JOIN public.monitoria_partner_business_rollups b ON b.membership_id=m.id;
+FROM member m;
 $$;
 
 REVOKE EXECUTE ON FUNCTION public.monitoria_partner_admin_list(), public.monitoria_approve_partner_principal(uuid,uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;

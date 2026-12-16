@@ -25,7 +25,21 @@ export async function partnerDashboard(account: AuthenticatedUser, organizationI
   if (!hub) throw new Error("partner_hub_unconfigured");
   const { data, error } = await hub.rpc("monitoria_partner_dashboard", { p_monitoria_user: account.id, p_organization: organizationId }).abortSignal(AbortSignal.timeout(4000));
   if (error) throw new Error("partner_dashboard_unavailable");
-  return data === null ? null : partnerSnapshot.parse(data);
+  if(data===null) return null;
+  const snapshot=partnerSnapshot.parse(data);
+  // Never use legacy unsourced rollups or expose local customer UUIDs. If either
+  // database is unavailable, leave only these figures unavailable.
+  const unavailable={...snapshot,trial:null,paidCustomers:null,contractedCameras:null};
+  try {
+    const scope=await hub.rpc("monitoria_partner_metric_scope",{p_monitoria_user:account.id,p_organization:organizationId}).abortSignal(AbortSignal.timeout(4000));
+    if(scope.error) return unavailable;
+    const parsed=z.array(z.object({organization_id:z.string().uuid(),referral_id:z.string().uuid()})).max(500).safeParse(scope.data);
+    if(!parsed.success || parsed.data.length!==snapshot.referred) return unavailable;
+    const metrics=await createAdminClient().rpc("monitoria_referral_business_metrics",{p_scope:parsed.data}).abortSignal(AbortSignal.timeout(4000));
+    if(metrics.error || metrics.data===null) return unavailable;
+    const value=z.object({trial:z.number().int().nonnegative().safe().nullable(),paidCustomers:z.number().int().nonnegative().safe().nullable(),contractedCameras:z.number().int().nonnegative().safe().nullable()}).parse(metrics.data);
+    return {...snapshot,...value};
+  } catch { return unavailable; }
 }
 
 export async function getPartnerOwner() {

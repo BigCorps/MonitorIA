@@ -19,7 +19,7 @@ export function referralLandingTarget(incoming: URL, env: PartnerEnvironment = p
   const target = new URL("/",env.VERCEL_ENV === "production" ? "https://monitoria.cam" : incoming.origin);
   for (const key of ["utm_source","utm_medium","utm_campaign","utm_term","utm_content","utm_id","gclid","fbclid","msclkid"]) {
     const value=incoming.searchParams.get(key);
-    if (value && value.length<=200 && !/[\x00-\x1f\x7f]/.test(value)) target.searchParams.set(key,value);
+    if (value && value.length<=512 && !/[\x00-\x1f\x7f]/.test(value)) target.searchParams.set(key,value);
   }
   return target;
 }

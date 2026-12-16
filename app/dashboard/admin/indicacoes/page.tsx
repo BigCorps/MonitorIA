@@ -28,6 +28,7 @@ export default async function PartnerAdminPage({ searchParams }: { searchParams:
         <h2>Recuperação de indicações</h2>
         {outbox ? <>
           <p>{outbox.delivered} entregues · {outbox.queued} aguardando nova tentativa · {outbox.review} para conferência manual</p>
+          <p>{outbox.reserved} referências reservadas (incluindo cadastros ainda não concluídos) · {outbox.conflicts} conflitos de vínculo para investigação</p>
           {outbox.items.length > 0 && <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>Empresa</th><th>Cadastro</th><th>Motivo</th></tr></thead><tbody>
             {outbox.items.map(item=><tr key={item.organization_id}><td>{item.organizations?.name??"Empresa indisponível"}</td><td>{new Date(item.created_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</td><td>{item.source==="seller_invite"?"Indicação preservada · convite comercial":item.last_error==="link_unverified"?"Link não confirmado: "+item.referral_reference.slice(8):item.last_error==="identity_unverified"?"Identidade empresarial pendente":"Vínculo não aceito pelo hub"}</td></tr>)}
           </tbody></table></div>}

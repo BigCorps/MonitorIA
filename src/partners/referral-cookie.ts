@@ -30,3 +30,18 @@ export function openReferralCookie(value:string|undefined,env:PartnerEnvironment
     return {reference,issuedAt};
   } catch{return null;}
 }
+
+/** Next's parsed Cookie store collapses duplicate names. Inspect the original
+ * header instead. A malformed or ambiguous value must never be attributed. */
+export function referralCookieFromHeader(header: string|null, name: string): string|undefined {
+  if (!header || header.length>16384 || header.includes(",")) return undefined;
+  const matches=header.split(";").flatMap(part=>{
+    const eq=part.indexOf("=");
+    if(eq<0) return part.trim()===name ? [""] : [];
+    return part.slice(0,eq).trim()===name ? [part.slice(eq+1).trim()] : [];
+  });
+  return matches.length===1 && matches[0] ? matches[0] : undefined;
+}
+export function ambiguousReferralCookie(header: string|null,name:string):boolean {
+  return !!header && (header.length>16384 || header.includes(",") || header.split(";").filter(part=>part.split("=",1)[0].trim()===name).length>1);
+}

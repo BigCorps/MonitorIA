@@ -1,33 +1,94 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { cookies,headers } from "next/headers";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { partnerHub, getPartnerOwner } from "./monitoria-partner";
-import { partnerCodePattern, referralCookiePolicy, referralHostAllowed, referralAttributionEnabled } from "./partner-gate";
+import { partnerCodePattern, referralCookiePolicy, referralHostAllowed, referralAttributionEnabled, partnerCookieLifetime } from "./partner-gate";
 
-import { openReferralCookie } from "./referral-cookie";
+import { openReferralCookie,referralCookieFromHeader } from "./referral-cookie";
 
 type Workspace = { name: string; slug: string; created_by: string };
 
-/** The authenticated RPC and the outbox INSERT commit together. An unavailable
- * hub cannot cause the referral to be lost or delay the workspace creation. */
+const intentSchema=z.object({organization_id:z.string().uuid(),owner_id:z.string().uuid(),
+  referral_reference:z.string(),expires_at:z.string().datetime({offset:true}),state:z.enum(["reserved","queued","conflict"])});
+
+/** Preserve first touch durably BEFORE ordinary authenticated workspace INSERT.
+ * A queue/RPC outage cannot block signup or redemption. If even the independent
+ * journal cannot be persisted, fail closed rather than silently lose an indication. */
 export async function insertReferralAwareWorkspace(db: SupabaseClient, workspace: Workspace, source:"direct"|"seller_invite"="direct") {
   const jar = referralAttributionEnabled() ? await cookies() : null;
   const policy=referralCookiePolicy();
-  const host=jar ? (await headers()).get("host")??"" : "";
-  const candidates=jar && referralHostAllowed(host) ? jar.getAll(policy.name) : [];
-  const reference=candidates.length===1 ? openReferralCookie(candidates[0].value)?.reference : undefined;
-  if (!reference) {
-    return db.from("organizations").insert(workspace).select("id").single();
-  }
-  const result = await db.rpc("monitoria_create_referred_workspace", {
-    p_name: workspace.name, p_slug: workspace.slug, p_reference: reference,p_source:source,
-  }).single();
-  if (!result.error && result.data) {
-    try { jar?.set(policy.name,"",{...policy.options,maxAge:0}); } catch { /* Already persisted atomically. */ }
-  }
-  return result as {data:{id:string}|null;error:typeof result.error};
+  const requestHeaders=jar ? await headers() : null;
+  const signed=requestHeaders && referralHostAllowed(requestHeaders.get("host")??"") ?
+    openReferralCookie(referralCookieFromHeader(requestHeaders.get("cookie"),policy.name)) : null;
+  const ordinary=()=>db.from("organizations").insert(workspace).select("id").single();
+  if(!jar || !requestHeaders || !referralHostAllowed(requestHeaders.get("host")??"")) return ordinary();
+  const errorResult=(code:string)=>({data:null,error:{code,message:"referral_intent_unavailable",details:"",hint:""}});
+  // Service role is used only for the private journal, never for workspace creation.
+  const checked=await db.auth.getUser();
+  if(checked.error || checked.data.user?.id!==workspace.created_by || !checked.data.user.email_confirmed_at) return signed ? errorResult("42501") : ordinary();
+  const admin=createAdminClient();
+  const getIntent=()=>admin.from("monitoria_referral_intents")
+    .select("organization_id,owner_id,referral_reference,expires_at,state")
+    .eq("owner_id",workspace.created_by).neq("state","expired").abortSignal(AbortSignal.timeout(4000)).maybeSingle();
+  try {
+    let found=await getIntent();
+    if(found.error) return signed ? errorResult(found.error.code??"referral_intent_unavailable") : ordinary();
+    // Expired reservations with no created workspace must not block a later
+    // fresh registration. The DB trigger independently protects committed ones.
+    if(found.data?.state==="reserved" && Date.parse(found.data.expires_at)<=Date.now()){
+      const prior=await db.from("organizations").select("id").eq("id",found.data.organization_id).eq("created_by",workspace.created_by).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
+      if(prior.error) return errorResult("referral_workspace_unavailable");
+      if(!prior.data){
+        const expired=await admin.from("monitoria_referral_intents").update({state:"expired"})
+          .eq("organization_id",found.data.organization_id).eq("state","reserved").lte("expires_at",new Date().toISOString()).abortSignal(AbortSignal.timeout(4000));
+        if(expired.error) return errorResult("referral_intent_unavailable");
+        found=await getIntent();
+        if(found.error) return errorResult("referral_intent_unavailable");
+      }
+    }
+    if(!found.data){
+      if(!signed) return ordinary();
+      // INSERT only, no update: concurrent/second submissions cannot replace the first reference.
+      const reserved=await admin.from("monitoria_referral_intents").insert({
+        organization_id:randomUUID(),owner_id:workspace.created_by,referral_reference:signed.reference,
+        source,expires_at:new Date((signed.issuedAt+partnerCookieLifetime)*1000).toISOString(),
+      }).abortSignal(AbortSignal.timeout(4000));
+      // Even if the reply was lost, resolve the reservation by its unique owner.
+      found=await getIntent();
+      if(found.error || !found.data) return errorResult(reserved.error?.code??found.error?.code??"referral_intent_unavailable");
+    }
+    const intent=intentSchema.parse(found.data);
+    if(intent.owner_id!==workspace.created_by || intent.state==="conflict") return errorResult("referral_intent_conflict");
+    const existing=()=>db.from("organizations").select("id").eq("id",intent.organization_id)
+      .eq("created_by",workspace.created_by).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
+    const current=await existing();
+    if(current.error) return errorResult(current.error.code??"referral_workspace_unavailable");
+    if(current.data){
+      try { jar?.set(policy.name,"",{...policy.options,maxAge:0}); } catch { /* durable journal */ }
+      return current;
+    }
+    if(intent.state!=="reserved" || Date.parse(intent.expires_at)<=Date.now()) return errorResult("referral_intent_expired");
+    if(intent.referral_reference.startsWith("pending:") && signed && partnerCodePattern.test(signed.reference)){
+      const upgraded=await admin.from("monitoria_referral_intents").update({referral_reference:signed.reference})
+        .eq("organization_id",intent.organization_id).eq("state","reserved").eq("referral_reference",intent.referral_reference).abortSignal(AbortSignal.timeout(4000));
+      if(upgraded.error) return errorResult("referral_intent_unavailable");
+    }
+    const result=await db.from("organizations").insert({...workspace,id:intent.organization_id}).select("id").single();
+    if(result.error){
+      // The response may be lost after commit. Never create a different UUID.
+      const committed=await existing();
+      if(committed.data && !committed.error){
+        try { jar?.set(policy.name,"",{...policy.options,maxAge:0}); } catch { /* durable journal */ }
+        return committed;
+      }
+      return result;
+    }
+    if(result.data) try { jar?.set(policy.name,"",{...policy.options,maxAge:0}); } catch { /* durable journal */ }
+    return result;
+  } catch { return errorResult("referral_intent_unavailable"); }
 }
 
 const claimSchema = z.object({
@@ -41,6 +102,8 @@ const claimSchema = z.object({
 export async function drainReferralOutbox(db: SupabaseClient) {
   if (!referralAttributionEnabled()) return;
   try {
+    const materialized=await db.rpc("monitoria_materialize_referral_intents",{p_limit:10}).abortSignal(AbortSignal.timeout(4000));
+    if(materialized.error) console.info(JSON.stringify({code:"partner_intent_materialization_unavailable"}));
     const hub = partnerHub();
     if (!hub) return;
     const { data, error } = await db.rpc("monitoria_claim_referral_outbox",{p_limit:5}).abortSignal(AbortSignal.timeout(4000));
@@ -76,15 +139,17 @@ export async function drainReferralOutbox(db: SupabaseClient) {
 export async function getReferralOutboxOverview() {
   if (!referralAttributionEnabled() || !await getPartnerOwner()) return null;
   const db = createAdminClient();
-  const [queued,review,delivered,items] = await Promise.all([
+  const [queued,review,delivered,items,reserved,conflicts] = await Promise.all([
     db.from("monitoria_referral_outbox").select("organization_id",{head:true,count:"exact"}).eq("state","queued").abortSignal(AbortSignal.timeout(4000)),
     db.from("monitoria_referral_outbox").select("organization_id",{head:true,count:"exact"}).eq("state","review_required").abortSignal(AbortSignal.timeout(4000)),
     db.from("monitoria_referral_outbox").select("organization_id",{head:true,count:"exact"}).eq("state","delivered").abortSignal(AbortSignal.timeout(4000)),
     db.from("monitoria_referral_outbox").select("organization_id,referral_reference,created_at,attempts,last_error,source,organizations(name)").eq("state","review_required").order("created_at").limit(100).abortSignal(AbortSignal.timeout(4000)),
+    db.from("monitoria_referral_intents").select("organization_id",{head:true,count:"exact"}).eq("state","reserved").abortSignal(AbortSignal.timeout(4000)),
+    db.from("monitoria_referral_intents").select("organization_id",{head:true,count:"exact"}).eq("state","conflict").abortSignal(AbortSignal.timeout(4000)),
   ]);
-  if ([queued,review,delivered,items].some(r=>r.error)) throw new Error("partner_outbox_overview_unavailable");
+  if ([queued,review,delivered,items,reserved,conflicts].some(r=>r.error)) throw new Error("partner_outbox_overview_unavailable");
   const rows=z.array(z.object({organization_id:z.string().uuid(),referral_reference:z.string(),created_at:z.string(),
     source:z.enum(["direct","seller_invite"]),attempts:z.number().int().nonnegative(),last_error:z.enum(["hub_unavailable","hub_declined","link_unverified","identity_unverified","seller_conflict"]).nullable(),
     organizations:z.object({name:z.string()}).nullable()})).max(100).parse(items.data);
-  return {queued:queued.count??0,review:review.count??0,delivered:delivered.count??0,items:rows};
+  return {queued:queued.count??0,review:review.count??0,delivered:delivered.count??0,reserved:reserved.count??0,conflicts:conflicts.count??0,items:rows};
 }

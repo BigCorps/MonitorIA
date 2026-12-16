@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { partnerHub } from "@/src/partners/monitoria-partner";
 import { referralCookiePolicy, referralHostAllowed, referralLandingTarget, partnerCookieLifetime, partnerCodePattern, partnerSlugPattern, referralAttributionEnabled } from "@/src/partners/partner-gate";
-import { openReferralCookie,sealReferralCookie } from "@/src/partners/referral-cookie";
+import { openReferralCookie,sealReferralCookie,referralCookieFromHeader,ambiguousReferralCookie } from "@/src/partners/referral-cookie";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
@@ -12,9 +12,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const {slug}=await params;
   const policy=referralCookiePolicy();
   const now=Math.floor(Date.now()/1000);
-  const candidates=request.cookies.getAll(policy.name);
-  if(candidates.length>1) return result; // never choose an ambiguous shadow cookie
-  const previous=openReferralCookie(candidates[0]?.value,process.env,now);
+  const cookieHeader=request.headers.get("cookie");
+  if(ambiguousReferralCookie(cookieHeader,policy.name)) return result; // raw header: parsed cookies collapse duplicates
+  const previous=openReferralCookie(referralCookieFromHeader(cookieHeader,policy.name),process.env,now);
   const reference=previous?.reference??"";
   if(!partnerSlugPattern.test(slug) || partnerCodePattern.test(reference)) return result;
   const unresolved=reference.startsWith("pending:")?reference.slice(8):null;

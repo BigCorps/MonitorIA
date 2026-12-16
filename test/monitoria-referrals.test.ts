@@ -98,6 +98,10 @@ test("real shared hub migration + candidate: controlled applications, isolation,
     assert.equal((await capture(codeB,51,34,"00000050")).id,null); // duplicate legal business across links
     assert.equal((await capture(codeB,51,34,"11111111")).id,null); // self via branch root
     assert.equal((await one("SELECT count(*)::int n FROM monitoria_partner_referral_identities")).n,1);
+    const scope=(user:number,org:number)=>run("SELECT * FROM monitoria_partner_metric_scope($1,$2)",[uuid(user),uuid(org)]);
+    assert.deepEqual(await scope(30,40),[{organization_id:uuid(50),referral_id:ref}]);
+    assert.deepEqual(await scope(30,43),[]);
+    assert.deepEqual(await scope(31,41),[]);
     assert.equal((await get(30)).d.referred,1);
     assert.equal((await get(31)).d.referred,0);
     assert.equal((await get(30)).d.referrals.length,1);
@@ -114,13 +118,13 @@ test("real shared hub migration + candidate: controlled applications, isolation,
     await run("UPDATE partner_referrals SET status='converted',converted_at=now() WHERE id=$1",[ref]); // synthetic confirmation only
     assert.equal((await receipt(70,"recurring",3990)).ok,true);
     assert.equal((await receipt(70,"recurring",3990)).ok,false);
-    assert.equal((await receipt(71,"guided_installation",29990)).ok,true);
+    assert.equal((await receipt(71,"guided_installation",29990)).ok,false); // no execution evidence; 100% blocked
     await run("SELECT monitoria_record_partner_refund($1,$2,1000)",[uuid(80),uuid(70)]);
-    assert.equal(partnerSnapshot.parse((await get(30)).d).balances.pending,30140);
+    assert.equal(partnerSnapshot.parse((await get(30)).d).balances.pending,150);
     assert.equal(partnerSnapshot.parse((await get(30,43)).d).balances.pending,0);
     assert.equal((await get(31)).d.balances.pending,0);
     const adminList = ((await one("SELECT monitoria_partner_admin_list() d")).d as unknown[]).map(value=>adminMembership.parse(value));
-    assert.equal(adminList.find(m=>m.membershipId===uuid(20))?.balances.pending,30140);
+    assert.equal(adminList.find(m=>m.membershipId===uuid(20))?.balances.pending,150);
     assert.equal(adminList.find(m=>m.membershipId===uuid(21))?.balances.pending,0);
     await run("UPDATE monitoria_partner_payment_entries SET state='available' WHERE receipt_line_id=$1",[uuid(70)]);
     await run("SELECT monitoria_confirm_partner_payout($1,$2)",[uuid(70),uuid(81)]);
