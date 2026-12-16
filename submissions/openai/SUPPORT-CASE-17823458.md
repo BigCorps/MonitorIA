@@ -8,19 +8,19 @@ Subject: Case #17823458 — MonitorIA (plugin_asdk_app_6a7212127dd88191990383868
 
 Hello,
 
-Plugin: **MonitorIA** · Developer: **BigCorps Tecnologia** · Plugin ID: `plugin_asdk_app_6a7212127dd881919903838689b8156b` · Package name: `app-6a7212127dd881919903838689b8156b` · Approved version: **1.0.2** · Category: Business & Operations.
+Plugin: **MonitorIA** · Developer: **Bigcorps Tecnologia LTA** · Plugin ID: `plugin_asdk_app_6a7212127dd881919903838689b8156b` · Package name: `app-6a7212127dd881919903838689b8156b` · Approved version: **1.0.2** · Category: Business & Operations.
 
 **What happens**
 
 1. Publishing the approved 1.0.2 fails with: *“Publish Version failed: This package omits the plugin's existing MCP. Restore its MCP declaration and connection before submitting or publishing. Removing the MCP isn't supported.”*
-2. The approved 1.0.2 release ZIP contains only `.codex-plugin/plugin.json` and `assets/monitoria-icon.svg`; it was created by the migration from the previous submission form and has no `.mcp.json`/`mcpServers`.
+2. The approved 1.0.2 release ZIP (SHA-256 `b38bcd68219ff35069bfce74e4b7c5b6738b398d020a13fb2a13cae6f9403d14`) contains only `.codex-plugin/plugin.json` and `assets/monitoria-icon.svg`; it was created by the migration from the previous submission form and has no `.mcp.json`/`mcpServers`.
 3. Uploading a corrected package that declares the same server is rejected with: *“Keep the existing MCP connection. Configure the existing MCP app before updating its plugin ZIP.”* The dashboard offers no control to configure that existing MCP app.
 
 Your team confirmed this is a known issue with configuring and resubmitting migrated plugins.
 
 **What we prepared (not uploaded)**
 
-Version 1.0.3 in the Codex compatibility format, same `name`, same icon, no `.app.json`, hooks, skills, headers or secrets:
+Version 1.0.3 in the Codex compatibility format, built from the approved 1.0.2 release ZIP. The only changes are `version`, `mcpServers` and one added paragraph in `longDescription`. Same `name`, developer, category, prompts, URLs and byte-identical icon, no `.app.json`, hooks, skills, headers or secrets:
 
 ```json
 {
@@ -51,4 +51,4 @@ Server facts (verified 16 Dec 2026): Streamable HTTP; `initialize` and `tools/li
 We will not reconnect, relist, delete or re-upload until you confirm.
 
 Thank you,
-BigCorps Tecnologia — MonitorIA.cam
+Bigcorps Tecnologia LTA — MonitorIA.cam

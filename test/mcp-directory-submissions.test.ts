@@ -27,6 +27,13 @@ function files(dir: string): string[] {
   });
 }
 
+test("cópia do ZIP 1.0.2 aprovado permanece íntegra", () => {
+  const [digest, name] = readFileSync(join(OPENAI, "original/SHA256SUMS"), "utf8").trim().split(/\s+/);
+  const zip = readFileSync(join(OPENAI, "original", name));
+  assert.equal(createHash("sha256").update(zip).digest("hex"), digest);
+  assert.equal(digest, "b38bcd68219ff35069bfce74e4b7c5b6738b398d020a13fb2a13cae6f9403d14");
+});
+
 test("pacote OpenAI preserva a identidade aprovada e restaura um único MCP", () => {
   assert.equal(plugin.name, "app-6a7212127dd881919903838689b8156b");
   const [major, minor, patch] = String(plugin.version).split(".").map(Number);
@@ -54,12 +61,13 @@ test("listagem OpenAI respeita limites e URLs oficiais", () => {
   const i = plugin.interface;
   assert.ok(i.displayName.length <= 30 && i.shortDescription.length <= 30);
   assert.ok(i.longDescription.length <= 4000 && i.developerName.length <= 80);
-  assert.deepEqual(i.capabilities, ["Read"]);
+  assert.deepEqual(i.capabilities, [], "preserva o valor aprovado no 1.0.2");
+  assert.equal(i.developerName, "Bigcorps Tecnologia LTA");
   assert.equal(i.privacyPolicyURL, "https://monitoria.cam/integrations/monitoria-mcp/privacy");
   assert.equal(i.termsOfServiceURL, "https://monitoria.cam/integrations/monitoria-mcp/terms");
   assert.equal(i.supportURL, "https://monitoria.cam/integrations/monitoria-mcp/support");
   assert.ok(i.defaultPrompt.length <= 3 && i.defaultPrompt.every((p: string) => p.length <= 128));
-  assert.match(i.longDescription, /Sua câmera vê, a MonitorIA lembra!/);
+  assert.match(i.longDescription, /informar as pessoas sobre o monitoramento/);
   for (const key of ["apps", "hooks", "skills", "test_credentials", "reviewer_instructions"]) {
     assert.equal(JSON.stringify(plugin).includes(`"${key}"`), false, key);
   }
@@ -80,8 +88,11 @@ test("ZIP OpenAI corresponde ao SHA256SUMS e é reprodutível", () => {
   assert.equal(inventory.sha256, digest);
   let python = true;
   try { execFileSync("python3", ["--version"]); } catch { python = false; }
-  if (python && inventory.provisional && !inventory.review_embedded) {
-    const output = execFileSync("python3", ["-I", join(ROOT, "scripts/build_openai_package.py"), "--check-only"], { encoding: "utf8" });
+  const original = join(OPENAI, "original/app-6a7212127dd881919903838689b8156b-1.0.2.zip");
+  if (python && !inventory.review_embedded) {
+    const args = ["-I", join(ROOT, "scripts/build_openai_package.py"), "--check-only"];
+    if (!inventory.provisional) args.push("--original", original);
+    const output = execFileSync("python3", args, { encoding: "utf8" });
     assert.match(output, new RegExp(`sha256=${digest}`));
   }
 });

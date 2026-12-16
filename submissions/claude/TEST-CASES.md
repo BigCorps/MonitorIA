@@ -1,6 +1,6 @@
 # Casos de teste e demonstração — Claude
 
-Executar como **custom connector** no Claude (Settings → Connectors → Add custom connector → `https://monitoria.cam/mcp`) e no MCP Inspector, com a **organização de demonstração com dados fictícios** (pendente — ver `REVIEW-CHECKLIST.md`). Registrar para cada caso: data/hora, superfície, ferramenta chamada, resumo da saída real e resultado. Não usar organizações de clientes nem imagens reais de terceiros.
+Executar como **custom connector** no Claude (Settings → Connectors → Add custom connector → `https://monitoria.cam/mcp`) e no MCP Inspector, com a **organização de demonstração com dados fictícios** já existente. Registrar para cada caso: data/hora, superfície, ferramenta chamada, resumo da saída real e resultado. Não usar organizações de clientes nem imagens reais de terceiros.
 
 ## 1. Conexão e autenticação
 

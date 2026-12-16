@@ -7,7 +7,7 @@
 - [x] Identidade: mesmo `name`; ícone e `id` preservados automaticamente com `--original`.
 - [x] Sem `.app.json`, hooks, skills, `headers`, segredos ou URLs assinadas.
 - [x] ZIP determinístico + SHA-256 + inventário.
-- [ ] **Rodar o build com o ZIP 1.0.2 original** (anexo não disponível nesta sessão) e conferir `INVENTORY.json`.
+- [x] Build com o ZIP 1.0.2 original: identidade e ícone preservados; diferença restrita a `version`, `mcpServers` e um parágrafo da `longDescription` (`INVENTORY.json`).
 
 ## Problema da plataforma (não resolvível pelo pacote)
 
@@ -20,13 +20,13 @@
 - [ ] **F3**: política MCP declara as categorias realmente retornadas (descritores de aparência, papel provável, padrões da equipe) — a revisão rejeita dados não declarados.
 - [ ] B2 (recomendado): `get_event_details` sem colunas internas.
 - [ ] Domínio: `/.well-known/openai-apps-challenge` responde 200 (verificado em 16/12/2026).
-- [ ] Conta de revisão sem MFA, com dados fictícios, credenciais só no dashboard (nunca no ZIP).
+- [x] Conta de revisão com dados fictícios já cadastrada no portal na submissão inicial (credenciais só no dashboard, nunca no ZIP). Confirmar antes do upload que ela continua sem MFA e com senha válida.
 - [ ] Vídeo de demonstração acessível, se o portal exigir nova revisão completa (`--with-review --demo-url`).
 
 ## Sequência quando a OpenAI liberar
 
 1. Confirmar com o suporte a chave do servidor e o `auth.type` esperados; ajustar `.mcp.json` se necessário e reconstruir.
-2. `python3 -I submissions/scripts/build_openai_package.py --original "<zip 1.0.2>"` → sem erros.
+2. `python3 -I submissions/scripts/build_openai_package.py --original submissions/openai/original/app-6a7212127dd881919903838689b8156b-1.0.2.zip` → sem erros (só necessário se a fonte mudar).
 3. `python3 -I submissions/scripts/probe_mcp_public.py` → sem `[BLOCK]`.
 4. No dashboard: abrir o plugin existente → **Upload plugin to make changes** → enviar `artifacts/monitoria-openai-plugin-1.0.3.zip`. Não criar plugin novo.
 5. Conferir no rascunho: MCP “Configured”, mesma URL, 17 ferramentas, annotations, domínio verificado.

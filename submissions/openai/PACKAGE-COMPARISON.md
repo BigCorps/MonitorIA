@@ -1,22 +1,24 @@
 # Pacote OpenAI — original 1.0.2 × atualizado 1.0.3
 
-## Original aprovado (1.0.2)
+## Original aprovado (1.0.2) — conferido
 
 | Item | Valor |
 |---|---|
 | Plugin ID | `plugin_asdk_app_6a7212127dd881919903838689b8156b` |
-| Nome técnico | `app-6a7212127dd881919903838689b8156b` |
-| Desenvolvedor | BigCorps Tecnologia · categoria Business & Operations |
-| Arquivo | `app-6a7212127dd881919903838689b8156b-1.0.2(1).zip` |
-| Conteúdo relatado | `.codex-plugin/plugin.json`, `assets/monitoria-icon.svg`; **sem `.mcp.json` e sem `mcpServers`** |
+| Arquivo | `original/app-6a7212127dd881919903838689b8156b-1.0.2.zip` (cópia somente leitura, 1.847 bytes) |
+| SHA-256 do ZIP | `b38bcd68219ff35069bfce74e4b7c5b6738b398d020a13fb2a13cae6f9403d14` |
+| Conteúdo | `.codex-plugin/plugin.json` (1.688 bytes) e `assets/monitoria-icon.svg` (1.793 bytes, SHA-256 `dea8f364…aa0d3`) |
+| MCP | **sem `.mcp.json` e sem `mcpServers`** — confirmado |
+| `extensions.com.openai.id` | ausente (nada a preservar) |
+| `name` | `app-6a7212127dd881919903838689b8156b` |
+| `author.name` / `developerName` | `Bigcorps Tecnologia LTA` (coerente com a razão social da Receita, “BIGCORPS TECNOLOGIA LTA”) |
+| `shortDescription` | “Memória visual de câmeras” |
+| `category` | Business & Operations |
+| `capabilities` | `[]` |
+| `defaultPrompt` | “Resumir o que aconteceu”, “Verificar minhas câmeras”, “Encontrar um acontecimento” |
+| URLs | site, suporte, privacidade e termos oficiais |
 
-**O anexo não estava disponível nesta sessão.** SHA-256, conteúdo exato e bytes do ícone **não foram conferidos**. O ZIP gerado é provisório até rodar:
-
-```bash
-python3 -I submissions/scripts/build_openai_package.py --original "/caminho/app-6a7212127dd881919903838689b8156b-1.0.2(1).zip"
-```
-
-O script lê o original sem alterá-lo, calcula o SHA-256, recusa se o `name` diferir, preserva `extensions.com.openai.id` se existir, copia o ícone byte a byte e grava a comparação campo a campo em `artifacts/INVENTORY.json`. Guarde o original fora do repositório (contém metadados do portal) ou commite-o em `openai/original/` somente se o responsável aprovar.
+Os valores aprovados foram mantidos. O ícone vem do original, sem alterar nenhum byte.
 
 ## Formato escolhido: compatibilidade Codex
 
@@ -30,19 +32,17 @@ O script lê o original sem alterá-lo, calcula o SHA-256, recusa se o `name` di
 
 Os formatos não foram misturados: não há `plugin.json` na raiz nem `$schema`.
 
-## Mudanças em relação ao relatado no 1.0.2
+## Mudanças em relação ao 1.0.2 (diferença completa gerada por `--original`)
 
 | Campo | 1.0.2 | 1.0.3 | Motivo |
 |---|---|---|---|
 | `version` | 1.0.2 | 1.0.3 | Atualização exige versão nova |
 | `mcpServers` | ausente | `./.mcp.json` | Erro “This package omits the plugin's existing MCP” |
-| `.mcp.json` | ausente | 1 servidor `monitoria` → `https://monitoria.cam/mcp` | Mesma origem aprovada (troca de origem exige novo plugin) |
-| `auth` | — | `oauth` + DCR (ver abaixo) | Contrato real do servidor |
-| `interface.*` URLs | a conferir | site, suporte, privacidade, termos | Obrigatórios na revisão MCP |
-| `interface.longDescription` | a conferir | inclui slogan, somente leitura, limites e responsabilidade de aviso às pessoas | Transparência (mesma linha da correção Claude) |
-| `publication.release_notes` | — | presente | Recomendado |
-| `review.*` | — | **não incluído por padrão** | Os casos aprovados permanecem no portal; `--with-review --demo-url` embute os 5+3 casos de `review/test-cases.json` se o portal exigir |
-| `extensions.com.openai.id` | a conferir | copiado do original se existir | Preservar ID atribuído |
+| `.mcp.json` | ausente | 1 servidor `monitoria` → `https://monitoria.cam/mcp` | Mesma origem aprovada |
+| `interface.longDescription` | texto aprovado | texto aprovado **+ um parágrafo** (somente leitura, sem identidade/reconhecimento facial, aviso às pessoas, revisão humana) | Transparência; mesma linha da correção Claude |
+| `extensions.com.openai.publication.release_notes` | ausente | presente | Recomendado |
+
+Nenhum outro campo mudou. Não há `review.*` no ZIP: os casos e a conta de demonstração já aprovados continuam no portal; `--with-review --demo-url` embute `review/test-cases.json` só se o portal pedir.
 
 Sem `.app.json`, `apps`, hooks, skills, `headers`, chaves ou segredos.
 

@@ -8,8 +8,8 @@ Esta pasta contém apenas materiais de submissão, scripts de validação e espe
 
 | Entrega | Classificação | O que falta |
 |---|---|---|
-| **OpenAI** — ZIP 1.0.3 | **Pronta, aguardando alteração externa** | (1) OpenAI restaurar a associação do MCP migrado (chamado #17823458); (2) rodar o build com o ZIP 1.0.2 original; (3) F1 suporte e F3 privacidade no frontend |
-| **Claude** — listagem e resposta | **Pendente de conformidade ou decisão do responsável** + **pendente de correção do frontend** | Decidir Opção A (B1) ou B; F1, F2, F3; conta de demonstração; reenviar só com autorização |
+| **OpenAI** — ZIP 1.0.3 (construído a partir do 1.0.2 aprovado) | **Pronta, aguardando alteração externa** | (1) OpenAI restaurar a associação do MCP migrado (chamado #17823458); (2) F1 suporte e F3 privacidade no frontend |
+| **Claude** — listagem e pedido de esclarecimento | **Pendente de correção do frontend** e **de resposta da Anthropic** | F1, F2, F3; enviar o pedido de esclarecimento (Opção B: o responsável não pretende implementar B1 agora) e reenviar a listagem só com autorização |
 
 ## Estrutura
 
@@ -22,6 +22,7 @@ submissions/
 │   ├── FRONTEND-CHANGES-REQUIRED.md   F1–F6 para o agente de frontend
 │   └── BACKEND-CHANGES-REQUIRED.md    B1–B5 propostas (não implementadas)
 ├── openai/
+│   ├── original/                      ZIP 1.0.2 aprovado (somente leitura) + SHA256SUMS
 │   ├── source/                        .codex-plugin/plugin.json, .mcp.json, assets/
 │   ├── review/test-cases.json         5 positivos + 3 negativos
 │   ├── artifacts/                     ZIP, SHA256SUMS, INVENTORY.json

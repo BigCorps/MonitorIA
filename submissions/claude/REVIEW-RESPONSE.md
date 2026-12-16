@@ -30,6 +30,8 @@ What we changed in the listing:
 - It now states that the organization operating the cameras is the data controller and must inform employees, customers and visitors, and obtain consent where the law requires it. It links our printable signage template (https://monitoria.cam/aviso-de-monitoramento).
 - It prohibits covert surveillance, stalking, tracking a specific person, identification and automated employment decisions, and requires human review of probabilistic results.
 
+Our own data-protection program: MonitorIA acts as processor for its customers under a data processing agreement (https://monitoria.cam/dpa), with published privacy, retention and subprocessor policies, and Brazilian data protection law (LGPD) controls. There is no facial recognition or biometric template anywhere in the product.
+
 What we cannot claim yet:
 
 - Our terms contractually require customers to post notices, and we provide signage and staff-notice templates. We do not have verified evidence that every customer has done so, and people on camera do not individually consent.
@@ -39,7 +41,7 @@ Our question: is it acceptable for a directory connector to return probable shor
 Policy and terms: https://monitoria.cam/integrations/monitoria-mcp/privacy · https://monitoria.cam/integrations/monitoria-mcp/terms
 
 Thank you,
-BigCorps Tecnologia — MonitorIA.cam
+Bigcorps Tecnologia LTA — MonitorIA.cam
 
 ---
 
@@ -62,4 +64,4 @@ Remaining limitation we want to be clear about: MonitorIA cannot independently i
 
 We kindly request a new review of the submission.
 
-BigCorps Tecnologia — MonitorIA.cam
+Bigcorps Tecnologia LTA — MonitorIA.cam

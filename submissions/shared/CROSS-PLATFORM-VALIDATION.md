@@ -8,7 +8,7 @@ Data: 16/12/2026 · Base `827666a4` · Mesmo servidor `https://monitoria.cam/mcp
 node --import tsx --test test/mcp-*.test.ts test/assistant-mcp-guidance.test.ts
 ```
 
-Resultado: **37/37 aprovados** (29 existentes + 8 novos em `test/mcp-directory-submissions.test.ts`). `npx tsc --noEmit`: sem erros.
+Resultado: **38/38 aprovados** (29 existentes + 9 novos em `test/mcp-directory-submissions.test.ts`). `npx tsc --noEmit`: sem erros.
 Não executados (fora do escopo, AGENTS.md §9): `npm run build` completo, suítes PDV/Agent, builds Windows/Linux, workflows de release.
 
 ## 2. Probe público ao vivo
@@ -57,11 +57,10 @@ Somente requisições anônimas; nenhuma ferramenta executada com sucesso; nada 
 ## 3. Build do pacote OpenAI
 
 ```bash
-python3 -I submissions/scripts/build_openai_package.py            # provisório (sem o ZIP 1.0.2)
-python3 -I submissions/scripts/build_openai_package.py --original "<zip 1.0.2>"
+python3 -I submissions/scripts/build_openai_package.py --original submissions/openai/original/app-6a7212127dd881919903838689b8156b-1.0.2.zip
 ```
 
-Saída atual: `OK monitoria-openai-plugin-1.0.3.zip sha256=b61bca7c5f7e0cf76766a3363a33027e09c02474f6ab9e9c078bbf9cfd3f4059`, com o aviso de que o original não foi comparado. Testado também com um ZIP 1.0.2 **sintético** (fora do repositório): preserva `id` e ícone byte a byte e gera a comparação campo a campo; `--with-review` sem `--demo-url` é recusado.
+Saída atual com o original: `OK monitoria-openai-plugin-1.0.3.zip sha256=56c2164701b4bbc5ae64267f6dd5aafaf7db52657f5905d50f37616f0e043374`; ícone preservado (SHA-256 `dea8f364…aa0d3`); diferença: `version`, `mcpServers`, `longDescription`. Testado também com um ZIP 1.0.2 **sintético** (fora do repositório): preserva `id` e ícone byte a byte e gera a comparação campo a campo; `--with-review` sem `--demo-url` é recusado.
 
 ## 4. Inspeção somente leitura em produção (Supabase)
 
@@ -82,7 +81,6 @@ Nenhum dado pessoal foi lido; nenhuma escrita.
 
 ## 6. Pendências que dependem de acesso externo
 
-- ZIP 1.0.2 original (anexo não recebido nesta sessão).
 - Contas de teste para isolamento ponta a ponta com duas organizações, expiração de token e revogação real.
 - Testes no ChatGPT e no Claude como conectores, nas superfícies exigidas.
 - Portais OpenAI e Anthropic (sem acesso nesta sessão).

@@ -5,10 +5,11 @@ Submissão existente: claude.ai/directory/manage → MonitorIA (BigCorps) → **
 ## Bloqueios atuais (16/12/2026)
 
 - [ ] **F1** Página de suporte sem texto provisório e com contato verificável (bloqueante para qualquer reenvio).
-- [ ] **Decisão do responsável** sobre o escopo individual de pessoas: Opção A (B1, recomendada) ou Opção B (pedido de esclarecimento). Ver `POLICY-COMPLIANCE.md` §6.
+- [x] Decisão do responsável: Opção B (pedido de esclarecimento, sem B1 por ora). Ver `POLICY-COMPLIANCE.md` §6.
+- [ ] Enviar `REVIEW-RESPONSE.md` §B (portal ou `mcp-review@anthropic.com`) e aguardar a resposta antes de reenviar.
 - [ ] **F2** Página MCP com seção visível sobre pessoas monitoradas e menção a Claude.
 - [ ] **F3** Política de privacidade MCP citando Claude/Anthropic e as categorias reais (descritores de aparência, padrões da equipe, classificação ampla de idade).
-- [ ] Organização de demonstração com dados fictícios e usuário sem MFA (para revisão Verified, enviado só por e-mail quando pedido).
+- [x] Organização de demonstração com dados fictícios já existe; confirmar senha válida e ausência de MFA; enviar só por e-mail se a Anthropic pedir.
 
 ## Antes de reenviar
 

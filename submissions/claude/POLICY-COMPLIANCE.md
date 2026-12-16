@@ -59,7 +59,7 @@ Mitigações reais existentes: sem reconhecimento facial, sem embedding biométr
 | §3: política de privacidade | `/integrations/monitoria-mcp/privacy` | — | Existe; cita só o ChatGPT como cliente; não detalha descritores de aparência nem padrões da equipe | Dado devolvido sem divulgação explícita | — | F3 | Página cita Claude/Anthropic e cada categoria | **Parcial** |
 | §3: suporte verificado | `/integrations/monitoria-mcp/support` | — | **Texto provisório em produção, sem contato** | Rejeição | — | F1 | Probe: `suporte sem texto provisório` OK | **Não atendido** |
 | §3: documentação | Página MCP, privacidade, termos | — | Existe; não cita Claude no corpo; sem seção de pessoas monitoradas | — | — | F2 | Probe: avisos presentes | **Parcial** |
-| §3: conta de teste com dados de exemplo | Não identificada no repositório | — | Pendente | Reviewer Verified sem acesso | — | Criar org de demonstração com dados fictícios (decisão do responsável) | Login sem MFA, dados fictícios, sem imagens reais de terceiros | **Não determinado** |
+| §3: conta de teste com dados de exemplo | Organização de demonstração com dados fictícios já existe (enviada à OpenAI na submissão inicial, segundo o responsável) | — | Disponível; credenciais fora do repositório | — | Entregar por e-mail somente quando a Anthropic pedir (revisão Verified) | — | Login sem MFA, dados fictícios, sem imagens reais de terceiros | **Atendido** (confirmar validade antes) |
 | §3: ≥ 3 exemplos | `TEST-CASES.md` | — | Preparado | — | LISTING §6 | — | Executar no Claude | **Atendido** (pendente execução real) |
 | §5: erros úteis | `safeTool` mensagens específicas | Todas | Cumprido (exceto T4) | — | — | B5 | Erros por código | **Atendido** |
 | §5: tokens proporcionais | Limites e `include` | Todas | Envelope duplicado em texto e `structuredContent` | Consumo 2× | — | B4 opcional | Medir tamanho antes/depois | **Parcial** |
@@ -78,5 +78,11 @@ Mitigações reais existentes: sem reconhecimento facial, sem embedding biométr
 | A. Perfil de dados por concessão (B1) | Na tela de consentimento, o administrador escolhe “Operacional (agregado)” ou “Detalhado”; “Detalhado” só fica disponível com atestação registrada de que as pessoas foram informadas e de que há base legal/consentimento quando exigido. Concessões existentes continuam como estão. Mesmo servidor, mesmo endpoint, verificável no token/concessão | Nenhuma mudança para concessões já existentes; novas conexões passam a escolher o perfil (vale para qualquer cliente, sem identificar a plataforma) | **Recomendada** antes do reenvio |
 | B. Reenvio só de texto + pedido de esclarecimento | Atualizar a listagem e perguntar à Anthropic se o escopo individual com aviso é aceitável | Nenhum | Aceitável como passo imediato, **sem** declarar que o problema foi resolvido (`REVIEW-RESPONSE.md` §B) |
 | C. Recurso (appeal) | Contestar a decisão | Nenhum | Não recomendado antes de A ou B |
+
+### Decisão registrada em 16/12/2026
+
+O responsável informou que o programa de LGPD da MonitorIA está ajustado e que não há reconhecimento facial, e não pretende implementar B1 agora. Caminho adotado: **Opção B** — atualizar a listagem e enviar o pedido de esclarecimento (`REVIEW-RESPONSE.md` §B).
+
+Por que isso não encerra a questão: a conformidade com a LGPD e a ausência de reconhecimento facial já constam da matriz (linhas “sem reconhecimento facial” = atendido). O ponto do revisor é outro: a Usage Policy proíbe rastrear pessoas **sem o consentimento delas**, mesmo por aparência e mesmo com aviso, e a LGPD admite bases legais diferentes do consentimento (ex.: legítimo interesse) que não satisfazem essa regra. Se a Anthropic responder que o escopo individual exige consentimento, B1 (ou equivalente) volta a ser necessário. Não usar o recurso (appeal) para contornar esse ponto.
 
 Não implementar restrição por User-Agent, cabeçalho ou nome do cliente OAuth: não é verificável nem explícito (vedado pelo pedido e pela própria revisão).

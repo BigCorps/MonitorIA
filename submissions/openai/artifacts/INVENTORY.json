@@ -1,15 +1,15 @@
 {
   "zip": "monitoria-openai-plugin-1.0.3.zip",
-  "sha256": "b61bca7c5f7e0cf76766a3363a33027e09c02474f6ab9e9c078bbf9cfd3f4059",
-  "bytes": 3375,
+  "sha256": "56c2164701b4bbc5ae64267f6dd5aafaf7db52657f5905d50f37616f0e043374",
+  "bytes": 2730,
   "format": "codex-compatibility (.codex-plugin/plugin.json + .mcp.json)",
-  "provisional": true,
+  "provisional": false,
   "review_embedded": false,
   "entries": [
     {
       "path": ".codex-plugin/plugin.json",
-      "bytes": 3343,
-      "sha256": "4caae7d76c058fb92095043cacfa0a714b87d4dbe3f9d82d33e3e20e6fc33a93"
+      "bytes": 2893,
+      "sha256": "8bf6aa4e970b8aed52452316bb8bceaf067f43ae9f41da48bca7fb56b87ac6c5"
     },
     {
       "path": ".mcp.json",
@@ -18,11 +18,36 @@
     },
     {
       "path": "assets/monitoria-icon.svg",
-      "bytes": 2494,
-      "sha256": "382db79a883849f36f83ab54f668a4fb05f3f5bc322e0e926a760c7c6b4ee0ee"
+      "bytes": 1793,
+      "sha256": "dea8f36447f07ef6148ed204a3cdeaf374ce1f4259089ea3754f0df65dcaa0d3"
     }
   ],
-  "warnings": [
-    "ZIP 1.0.2 aprovado não fornecido: ícone e identidade não foram comparados byte a byte (provisório)"
+  "warnings": [],
+  "original": {
+    "path": "app-6a7212127dd881919903838689b8156b-1.0.2.zip",
+    "sha256": "b38bcd68219ff35069bfce74e4b7c5b6738b398d020a13fb2a13cae6f9403d14",
+    "bytes": 1847,
+    "entries": [
+      ".codex-plugin/plugin.json",
+      "assets/monitoria-icon.svg"
+    ],
+    "has_mcp_declaration": false
+  },
+  "original_vs_updated": [
+    {
+      "field": "mcpServers",
+      "original": null,
+      "updated": "./.mcp.json"
+    },
+    {
+      "field": "version",
+      "original": "1.0.2",
+      "updated": "1.0.3"
+    },
+    {
+      "field": "interface.longDescription",
+      "original": "MonitorIA transforma acontecimentos selecionados de câmeras de segurança em uma memória visual pesquisável. O app permite listar locais e câmeras, pesquisar eventos, consultar sessões operacionais, verificar estados visuais, comparar períodos, localizar rotinas, desvios, processos e condições de saúde das câmeras, sempre dentro das organizações autorizadas pelo usuário.",
+      "updated": "MonitorIA transforma acontecimentos selecionados de câmeras de segurança em uma memória visual pesquisável. O app permite listar locais e câmeras, pesquisar eventos, consultar sessões operacionais, verificar estados visuais, comparar períodos, localizar rotinas, desvios, processos e condições de saúde das câmeras, sempre dentro das organizações autorizadas pelo usuário.\n\nTodas as ferramentas são somente leitura: a MonitorIA não apaga registros, não altera configurações e não controla câmeras. Pessoas e veículos são tratados como correspondências visuais prováveis, nunca como identidades; não há reconhecimento facial, identificação civil nem leitura de placas. Imagens só são entregues quando solicitadas, por links temporários. A organização responsável pelas câmeras deve informar as pessoas sobre o monitoramento e obter consentimento quando a lei exigir. Os resultados são probabilísticos e devem ser revisados por uma pessoa antes de decisões relevantes."
+    }
   ]
 }
