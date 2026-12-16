@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import {managedAssistedSetupState} from "./managed-assisted-setup";
 import { hasSyndataAssistedSetup } from "@/src/lib/syndata-pilot-setup";
 
 export type StandardOnboardingState = {
@@ -18,7 +19,7 @@ export async function getStandardOnboardingState(
 ): Promise<StandardOnboardingState> {
   const admin = createAdminClient();
   const [account, subs, trial, vip] = await Promise.all([
-    admin.from("billing_accounts").select("entitlement_enforcement_enabled")
+    admin.from("billing_accounts").select("entitlement_enforcement_enabled,metadata,status")
       .eq("organization_id", organizationId).maybeSingle(),
     admin.from("camera_subscriptions")
       .select("status,current_period_end,grace_ends_at")
@@ -44,6 +45,7 @@ export async function getStandardOnboardingState(
     return fallback;
   }
   if (await hasSyndataAssistedSetup(organizationId)) return fallback;
+  if (managedAssistedSetupState(account.data?.metadata, account.data?.status)) return fallback;
   if (!account.data || account.data.entitlement_enforcement_enabled === false ||
       (vip.data?.length ?? 0) > 0) return fallback;
 
@@ -54,3 +56,4 @@ export async function getStandardOnboardingState(
   );
   return { ...fallback, required: !hasCurrentSubscription };
 }
+
