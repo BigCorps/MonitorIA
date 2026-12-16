@@ -1,38 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
 import { partnerHub } from "@/src/partners/monitoria-partner";
-import { partnerCookie, partnerCodePattern, partnerSlugPattern, referralAttributionEnabled } from "@/src/partners/partner-gate";
+import { referralCookiePolicy, referralHostAllowed, referralLandingTarget, partnerCookieLifetime, partnerCodePattern, partnerSlugPattern, referralAttributionEnabled } from "@/src/partners/partner-gate";
+import { openReferralCookie,sealReferralCookie } from "@/src/partners/referral-cookie";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
-  const target = new URL("/", process.env.VERCEL_ENV === "production" ? "https://monitoria.cam" : request.nextUrl.origin);
-  const result = NextResponse.redirect(target, 307);
-  result.headers.set("Cache-Control", "private, no-store");
-  if (!referralAttributionEnabled()) return result;
-  const { slug } = await params;
-  const previous = request.cookies.get(partnerCookie)?.value ?? "";
-  if (!partnerSlugPattern.test(slug) || partnerCodePattern.test(previous)) return result;
-  const unresolved = previous.startsWith("pending:") && partnerSlugPattern.test(previous.slice(8)) ? previous.slice(8) : null;
-  if (unresolved && unresolved !== slug) return result; // preserve earliest unknown click for review
-  const save = (reference: string) => result.cookies.set(partnerCookie,reference,{
-    secure: process.env.NODE_ENV === "production",httpOnly:true,sameSite:"lax",path:"/",maxAge:30*86400,
-  });
-  try {
-    const hub = partnerHub();
-    if (!hub) throw new Error("hub_unavailable");
-    // A fresh click on the same link can be confirmed now. An earlier
-    // unresolved different link remains reserved for manual review.
-    {
-      const candidate = slug;
-      const { data,error } = await hub.rpc("monitoria_partner_link",{p_slug:candidate}).abortSignal(AbortSignal.timeout(2500));
-      if (error) throw error;
-      if (typeof data==="string" && partnerCodePattern.test(data)) {save(data);return result;}
-      if (data!==null) throw new Error("hub_response_invalid");
-      if (candidate===unresolved) result.cookies.delete(partnerCookie);
-    }
-  } catch {
-    // Keep the earliest unresolved visit for manual review, never credit an
-    // unvalidated link or prevent a normal signup because of a hub outage.
-    save("pending:"+(unresolved ?? slug));
+  const url=new URL(request.url);
+  const result=NextResponse.redirect(referralLandingTarget(url),307);
+  result.headers.set("Cache-Control","private, no-store");
+  if (!referralAttributionEnabled() || !referralHostAllowed(url.host) || (process.env.VERCEL_ENV==="production" && url.protocol!=="https:")) return result;
+  const {slug}=await params;
+  const policy=referralCookiePolicy();
+  const now=Math.floor(Date.now()/1000);
+  const candidates=request.cookies.getAll(policy.name);
+  if(candidates.length>1) return result; // never choose an ambiguous shadow cookie
+  const previous=openReferralCookie(candidates[0]?.value,process.env,now);
+  const reference=previous?.reference??"";
+  if(!partnerSlugPattern.test(slug) || partnerCodePattern.test(reference)) return result;
+  const unresolved=reference.startsWith("pending:")?reference.slice(8):null;
+  const save=(ref:string,issuedAt:number)=>{
+    const value=sealReferralCookie(ref,issuedAt);
+    if(value) result.cookies.set(policy.name,value,{...policy.options,maxAge:partnerCookieLifetime-(now-issuedAt)});
+  };
+  // Missing signing key is a configuration failure, never store unsigned attribution.
+  if(!sealReferralCookie("pending:"+slug,now)) return result;
+  // Oldest unresolved click gets the first chance to be verified. A failed
+  // lookup or inactive link cannot displace a later valid, confirmed link.
+  let earliestUnknown: {slug:string;issuedAt:number}|null=null;
+  for(const candidate of [...new Set(unresolved?[unresolved,slug]:[slug])]) {
+    const issuedAt=candidate===unresolved&&previous?previous.issuedAt:now;
+    try {
+      const hub=partnerHub();
+      if(!hub) throw new Error("hub_unavailable");
+      const {data,error}=await hub.rpc("monitoria_partner_link",{p_slug:candidate}).abortSignal(AbortSignal.timeout(2500));
+      if(error) throw error;
+      if(typeof data==="string" && partnerCodePattern.test(data)){save(data,issuedAt);return result;}
+      if(data!==null) throw new Error("hub_response_invalid");
+    } catch {earliestUnknown??={slug:candidate,issuedAt};}
   }
+  if(earliestUnknown) save("pending:"+earliestUnknown.slug,earliestUnknown.issuedAt);
+  else if(previous) result.cookies.set(policy.name,"",{...policy.options,maxAge:0});
   return result;
 }

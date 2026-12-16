@@ -240,7 +240,7 @@ export async function createLeadWorkspaceAction(formData: FormData) {
         name: organizationName,
         slug: `${baseSlug}${suffix}`,
         created_by: user.id,
-      });
+      },"seller_invite");
 
     if (!error && data) {
       organization = { id: String(data.id) };

@@ -18,7 +18,7 @@ test("transactional first workspace, original RLS, durable attempts and stale le
  const one=async(sql:string,args:unknown[]=[])=>(await query(sql,args))[0];
  const asUser=async(n:number)=>{await db.exec("RESET ROLE; SET ROLE authenticated;");await query("select set_config('request.jwt.claim.sub',$1,false)",[uid(n)]);};
  const admin=async()=>db.exec("RESET ROLE; SET ROLE service_role;");
- const newWorkspace=(slug:string,reference=code)=>one("select * from monitoria_create_referred_workspace('Empresa',$1,$2)",[slug,reference]);
+ const newWorkspace=(slug:string,reference=code,source="direct")=>one("select * from monitoria_create_referred_workspace('Empresa',$1,$2,$3)",[slug,reference,source]);
  try {
   // Match the live org INSERT/SELECT RLS and ordinary bootstrap execution
   // surface; other production triggers represented by a synthetic marker.
@@ -58,7 +58,7 @@ test("transactional first workspace, original RLS, durable attempts and stale le
   await assert.rejects(newWorkspace("a-second"),{code:"42501"});
   await asUser(2);
   await assert.rejects(newWorkspace("a"),{code:"23505"}); // slug collision, atomic rollback
-  const b=await newWorkspace("b","pending:parceiro-b");
+  const b=await newWorkspace("b","pending:parceiro-b","seller_invite");
   await asUser(3);
   const ordinary=await one("insert into organizations(name,slug,created_by) values('Normal','normal',$1) returning id",[uid(3)]);
   await assert.rejects(newWorkspace("normal-retro"),{code:"42501"});
@@ -73,6 +73,12 @@ test("transactional first workspace, original RLS, durable attempts and stale le
   assert.equal((await one("select state from monitoria_referral_outbox where organization_id=$1",[b.id])).state,"review_required");
   assert.equal((await query("select * from monitoria_referral_outbox where organization_id=$1",[ordinary.id])).length,0);
   await admin();
+  assert.equal((await query("select * from monitoria_claim_referral_outbox(5)")).length,0); // no unverified delivery
+  assert.equal((await one("select last_error from monitoria_referral_outbox where organization_id=$1",[b.id])).last_error,"seller_conflict");
+  const review=(id:string,ref:string,approved:string|null,root:string|null=approved?"00000050":null)=>one("select monitoria_review_referral_outbox($1,$2,$3,$4,'Origem conferida manualmente',$5) ok",[id,uid(99),ref,approved,root]);
+  await assert.rejects(review(a.id,code,code,null)); // verified identity required
+  assert.equal((await review(a.id,code,"b".repeat(24))).ok,false); // cannot change validated first touch
+  assert.equal((await review(a.id,code,code)).ok,true);
   const first=await one("select * from monitoria_claim_referral_outbox(5)");
   assert.equal(first.organization_id,a.id);
   assert.equal((await query("select * from monitoria_claim_referral_outbox(5)")).length,0); // overlapping cron
@@ -93,18 +99,18 @@ test("transactional first workspace, original RLS, durable attempts and stale le
   await asUser(6);
   const c=await newWorkspace("c");
   await admin();
+  assert.equal((await review(c.id,code,code,"00000051")).ok,true);
   const claim=await one("select * from monitoria_claim_referral_outbox(5)");
   assert.equal(claim.organization_id,c.id);
   await query("select monitoria_finish_referral_outbox($1,$2,'hub_declined',null)",[c.id,claim.lease_id]);
   assert.equal((await one("select state from monitoria_referral_outbox where organization_id=$1",[c.id])).state,"review_required");
   assert.equal((await query("select * from monitoria_claim_referral_outbox(5)")).length,0);
-  const review=(id:string,ref:string,approved:string|null)=>one("select monitoria_review_referral_outbox($1,$2,$3,$4,'Origem conferida manualmente') ok",[id,uid(99),ref,approved]);
   assert.equal((await review(b.id,"pending:outro-parceiro",code)).ok,false);
   assert.equal((await review(b.id,"pending:parceiro-b",code)).ok,true);
   assert.equal((await review(b.id,"pending:parceiro-b",code)).ok,false);
   assert.equal((await review(c.id,code,null)).ok,true);
   assert.equal((await one("select state from monitoria_referral_outbox where organization_id=$1",[c.id])).state,"dismissed");
-  assert.equal((await one("select count(*)::int n from monitoria_referral_outbox_reviews")).n,2);
+  assert.equal((await one("select count(*)::int n from monitoria_referral_outbox_reviews")).n,4);
   const confirmed=await one("select * from monitoria_claim_referral_outbox(5)");
   assert.equal(confirmed.organization_id,b.id);
   assert.equal(confirmed.referral_reference,code);

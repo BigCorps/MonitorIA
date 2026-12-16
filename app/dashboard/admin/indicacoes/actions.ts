@@ -3,9 +3,10 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { getPartnerOwner, partnerHub, validatePartnerApplicant } from "@/src/partners/monitoria-partner";
-import { isReferralReference, partnerCodePattern, parseNegotiatedPercent, referralAttributionEnabled, referralWritesEnabled } from "@/src/partners/partner-gate";
+import { isReferralReference, partnerCodePattern, parseNegotiatedPercent, referralAttributionEnabled, referralWritesEnabled,verifiedCnpjRoot } from "@/src/partners/partner-gate";
 
 const adminPath = "/dashboard/admin/indicacoes";
+const applicationKey=z.string().transform(value=>value.split(":")).pipe(z.tuple([z.string().uuid(),z.string().uuid()]));
 async function requirePartnerAdmin() {
   if (!referralWritesEnabled()) notFound();
   const owner = await getPartnerOwner();
@@ -17,14 +18,14 @@ async function requirePartnerAdmin() {
 export async function linkPartnerAccount(form: FormData) {
   const { owner, hub } = await requirePartnerAdmin();
   const membership = z.string().uuid().safeParse(form.get("membership"));
-  const account = z.string().uuid().safeParse(form.get("account"));
+  const account=applicationKey.safeParse(form.get("application"));
   if (!membership.success || !account.success) redirect(adminPath + "?erro=campos");
   let ok = false;
   try {
-    const applicant = await validatePartnerApplicant(account.data);
+    const applicant = await validatePartnerApplicant(account.data[0],account.data[1]);
     if (applicant) {
       const { data, error } = await hub.rpc("monitoria_approve_partner_principal", {
-        p_membership: membership.data, p_monitoria_user: applicant.monitoria_user, p_actor: owner.id,
+        p_membership: membership.data, p_monitoria_user: applicant.monitoria_user, p_organization: applicant.organization_id, p_actor: owner.id,
       }).abortSignal(AbortSignal.timeout(4000));
       ok = !error && data === true;
     }
@@ -49,12 +50,12 @@ export async function saveCommissionAgreement(form: FormData) {
 }
 export async function declinePartnerApplication(form: FormData) {
   const { owner, hub } = await requirePartnerAdmin();
-  const account = z.string().uuid().safeParse(form.get("account"));
+  const account=applicationKey.safeParse(form.get("application"));
   if (!account.success) redirect(adminPath + "?erro=campos");
   let ok = false;
   try {
     const { data, error } = await hub.rpc("monitoria_decline_partner_application", {
-      p_monitoria_user: account.data, p_actor: owner.id,
+      p_monitoria_user: account.data[0], p_organization:account.data[1], p_actor: owner.id,
     }).abortSignal(AbortSignal.timeout(4000));
     ok = !error && data === true;
   } catch { /* fail closed */ }
@@ -78,7 +79,10 @@ export async function reviewReferralDelivery(form: FormData) {
       .eq("organization_id",org.data).eq("state","review_required").abortSignal(AbortSignal.timeout(4000)).maybeSingle();
     if (error || !data || !isReferralReference(data.referral_reference)) throw new Error("review_unavailable");
     let code:string|null=null;
+    let businessRoot:string|null=null;
     if (decision.data==="retry") {
+      businessRoot=verifiedCnpjRoot(String(form.get("verifiedCnpj")??""));
+      if(!businessRoot || form.get("identityConfirmed")!=="yes") throw new Error("identity_not_verified");
       if (partnerCodePattern.test(data.referral_reference)) code=data.referral_reference;
       else {
         const hub=partnerHub();
@@ -89,7 +93,7 @@ export async function reviewReferralDelivery(form: FormData) {
       }
     }
     const result=await db.rpc("monitoria_review_referral_outbox",{
-      p_organization:org.data,p_actor:owner.id,p_expected_reference:data.referral_reference,p_approved_code:code,p_reason:reason.data,
+      p_organization:org.data,p_actor:owner.id,p_expected_reference:data.referral_reference,p_approved_code:code,p_reason:reason.data,p_business_root:businessRoot,
     }).abortSignal(AbortSignal.timeout(4000));
     ok=!result.error && result.data===true;
   } catch { /* preserve review on error */ }

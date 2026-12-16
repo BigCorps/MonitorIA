@@ -20,10 +20,10 @@ export function partnerHub() {
 
 }
 
-export async function partnerDashboard(account: AuthenticatedUser) {
+export async function partnerDashboard(account: AuthenticatedUser, organizationId: string) {
   const hub = partnerHub();
   if (!hub) throw new Error("partner_hub_unconfigured");
-  const { data, error } = await hub.rpc("monitoria_partner_dashboard", { p_monitoria_user: account.id }).abortSignal(AbortSignal.timeout(4000));
+  const { data, error } = await hub.rpc("monitoria_partner_dashboard", { p_monitoria_user: account.id, p_organization: organizationId }).abortSignal(AbortSignal.timeout(4000));
   if (error) throw new Error("partner_dashboard_unavailable");
   return data === null ? null : partnerSnapshot.parse(data);
 }
@@ -54,12 +54,12 @@ export async function getReferralApplicant() {
   return { accountId: user.id, email: user.email, organizationId: organization.id, organizationName: organization.name };
 }
 
-export async function getPartnerApplication(userId: string) {
+export async function getPartnerApplication(userId: string, organizationId: string) {
   const hub = partnerHub();
   if (!hub) throw new Error("partner_hub_unconfigured");
   const { data, error } = await hub.from("monitoria_partner_applications")
     .select("monitoria_user,organization_id,organization_name,email,status,requested_at")
-    .eq("monitoria_user", userId).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
+    .eq("monitoria_user", userId).eq("organization_id",organizationId).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
   if (error) throw new Error("partner_application_unavailable");
   return data === null ? null : partnerApplication.parse(data);
 }
@@ -77,8 +77,8 @@ export async function listPartnerApplications() {
 }
 
 /** Confirm the applicant still controls the organization before linking. */
-export async function validatePartnerApplicant(userId: string) {
-  const request = await getPartnerApplication(userId);
+export async function validatePartnerApplicant(userId: string, organizationId: string) {
+  const request = await getPartnerApplication(userId,organizationId);
   if (!request || request.status !== "pending") return null;
   const admin = createAdminClient();
   const [{ data, error }, membership] = await Promise.all([

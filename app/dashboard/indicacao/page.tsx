@@ -24,7 +24,7 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
   if (!organization || !referralRoleAllowed(organization.role)) notFound();
   const params = await searchParams;
   const [data, application] = await Promise.all([
-    partnerDashboard(user).catch(() => undefined), getPartnerApplication(user.id).catch(() => undefined),
+    partnerDashboard(user,organization.id).catch(() => undefined), getPartnerApplication(user.id,organization.id).catch(() => undefined),
   ]);
 
   return <main className="dashboard-shell">

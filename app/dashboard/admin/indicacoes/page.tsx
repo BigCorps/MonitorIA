@@ -29,13 +29,15 @@ export default async function PartnerAdminPage({ searchParams }: { searchParams:
         {outbox ? <>
           <p>{outbox.delivered} entregues · {outbox.queued} aguardando nova tentativa · {outbox.review} para conferência manual</p>
           {outbox.items.length > 0 && <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>Empresa</th><th>Cadastro</th><th>Motivo</th></tr></thead><tbody>
-            {outbox.items.map(item=><tr key={item.organization_id}><td>{item.organizations?.name??"Empresa indisponível"}</td><td>{new Date(item.created_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</td><td>{item.last_error==="link_unverified"?"Link não confirmado: "+item.referral_reference.slice(8):"Vínculo não aceito pelo hub"}</td></tr>)}
+            {outbox.items.map(item=><tr key={item.organization_id}><td>{item.organizations?.name??"Empresa indisponível"}</td><td>{new Date(item.created_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</td><td>{item.source==="seller_invite"?"Indicação preservada · convite comercial":item.last_error==="link_unverified"?"Link não confirmado: "+item.referral_reference.slice(8):item.last_error==="identity_unverified"?"Identidade empresarial pendente":"Vínculo não aceito pelo hub"}</td></tr>)}
           </tbody></table></div>}
           {outbox.review>outbox.items.length && <p>Mostrando as {outbox.items.length} solicitações mais antigas.</p>}
-          {outbox.review>0 && <p>Indicações não confirmadas ficam preservadas para conferência; não geram crédito automaticamente. Só autorize nova tentativa após verificar a origem da indicação com o cliente.</p>}
+          {outbox.review>0 && <p>Indicações não confirmadas ficam preservadas para conferência; não geram crédito automaticamente. O convite comercial não substitui a primeira indicação válida. Só autorize uma nova tentativa após confirmar a origem e conferir o CNPJ do novo cliente em uma fonte independente. A raiz do CNPJ evita autoindicações e duplicidades; nenhum repasse é automático.</p>}
           {outbox.items.length>0 && writable && <form className={styles.form} action={reviewReferralDelivery}>
             <label>Indicação<select name="organization" required defaultValue=""><option value="" disabled>Selecione</option>{outbox.items.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organizations?.name??"Empresa indisponível"} · {new Date(item.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"})}</option>)}</select></label>
             <label>Decisão<select name="decision" required defaultValue=""><option value="" disabled>Selecione</option><option value="retry">Autorizar nova tentativa após conferência</option><option value="dismiss">Encerrar sem atribuição</option></select></label>
+            <label>CNPJ do cliente (para autorizar)<input name="verifiedCnpj" type="text" maxLength={18} placeholder="CNPJ independentemente conferido"/></label>
+            <label><input name="identityConfirmed" type="checkbox" value="yes"/> Confirmei a origem e a identidade legal do cliente e do parceiro, sem autoindicação.</label>
             <label>Justificativa<textarea name="reason" required minLength={10} maxLength={500}/></label>
             <button type="submit" className="panel-primary-action">Registrar conferência</button>
           </form>}
@@ -45,16 +47,16 @@ export default async function PartnerAdminPage({ searchParams }: { searchParams:
         <section className={styles.panel}>
           <h2>Solicitações pendentes ({applications.length}{applications.length === 200 ? "+" : ""})</h2>
           {!applications.length ? <p>Nenhuma solicitação pendente.</p> : <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>Empresa</th><th>E-mail confirmado</th><th>Solicitação</th></tr></thead><tbody>
-            {applications.map(app => <tr key={app.monitoria_user}><td>{app.organization_name}</td><td>{app.email}</td><td>{new Date(app.requested_at).toLocaleDateString("pt-BR", {timeZone:"America/Sao_Paulo"})}</td></tr>)}
+            {applications.map(app => <tr key={app.monitoria_user+":"+app.organization_id}><td>{app.organization_name}</td><td>{app.email}</td><td>{new Date(app.requested_at).toLocaleDateString("pt-BR", {timeZone:"America/Sao_Paulo"})}</td></tr>)}
           </tbody></table></div>}
           <p>Cadastre e aprove o parceiro no hub minhAi antes de vincular a conta. Conferir a identidade é obrigatório; o vínculo não concede acesso às câmeras do cliente indicado.</p>
           {writable && applications.length > 0 && unlinked.length > 0 && <form className={styles.form} action={linkPartnerAccount}>
-            <label>Solicitação<select name="account" required defaultValue=""><option value="" disabled>Selecione</option>{applications.map(a => <option key={a.monitoria_user} value={a.monitoria_user}>{a.organization_name} · {a.email}</option>)}</select></label>
+            <label>Solicitação<select name="application" required defaultValue=""><option value="" disabled>Selecione</option>{applications.map(a => <option key={a.monitoria_user+":"+a.organization_id} value={a.monitoria_user+":"+a.organization_id}>{a.organization_name} · {a.email}</option>)}</select></label>
             <label>Parceiro aprovado no hub<select name="membership" required defaultValue=""><option value="" disabled>Selecione</option>{unlinked.map(m => <option key={m.membershipId} value={m.membershipId}>{m.companyName} · {m.slug}</option>)}</select></label>
             <button type="submit" className="panel-primary-action">Aprovar e vincular</button>
           </form>}
           {writable && applications.length > 0 && <form className={styles.form} action={declinePartnerApplication}>
-            <label>Solicitação a recusar<select name="account" required defaultValue=""><option value="" disabled>Selecione</option>{applications.map(a => <option key={a.monitoria_user} value={a.monitoria_user}>{a.organization_name} · {a.email}</option>)}</select></label>
+            <label>Solicitação a recusar<select name="application" required defaultValue=""><option value="" disabled>Selecione</option>{applications.map(a => <option key={a.monitoria_user+":"+a.organization_id} value={a.monitoria_user+":"+a.organization_id}>{a.organization_name} · {a.email}</option>)}</select></label>
             <button type="submit" className="panel-primary-action">Recusar solicitação</button>
           </form>}
         </section>

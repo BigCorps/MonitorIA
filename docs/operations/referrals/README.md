@@ -11,12 +11,14 @@ antes de fechá-las; não apagar seus outros trabalhos.
 - Menu Indicação para proprietário/administrador de empresa selecionada no
   dashboard comum (Standard/VIP), com as restrições de autenticação e onboarding
   existentes. Sem acesso a câmeras ou dados fiscais de empresas indicadas.
-- Solicitação idempotente da conta verificada; empresa e e-mail confirmados
+- Solicitação idempotente por conta verificada e empresa selecionada; empresa e e-mail confirmados
   são enviados ao hub após ação explícita. Aprovador precisa do UUID proprietário
   configurado, allowlist interna e AAL2 + sessão verificada.
 - Aprovar manualmente o parceiro primeiro no hub minhAi existente e vincular à
   solicitação MonitorIA no painel Admin. Revalidar e-mail e vínculo da empresa.
   Não cria outro cadastro de parceiro, nem promove automaticamente oportunidades.
+  Todos os acessos e decisões são vinculados ao par usuário/empresa, com
+  exclusividade por empresa; trocar de empresa não mostra a parceria anterior.
 - Comissão individual de 5–40%, registro de vigência (hoje/futura), sem
   progressão. 100% da instalação guiada somente quando realizada pelo parceiro
   autorizado e o recebimento for confirmado. Nenhum desconto do cliente final
@@ -24,18 +26,33 @@ antes de fechá-las; não apagar seus outros trabalhos.
 - Dashboard mostra cadastros e estados de indicação sem IDs de cliente/câmera,
   valores efetivamente registrados, histórico e indicadores indisponíveis como
   indisponíveis. A tabela administrativa mostra totais registrados.
-- Rota /p/[slug] primeira atribuição com cookie HttpOnly de 30 dias, apenas
-  para parceiros ativos vinculados. Se o hub estiver indisponível no clique,
+- Rota /p/[slug] preserva a primeira indicação válida com cookie assinado
+  (HMAC), HttpOnly, Secure, SameSite=Lax, de até 30 dias, compartilhado
+  entre monitoria.cam e vip.monitoria.cam em produção. Preview usa cookie
+  isolado e host-only. Apenas UTMs e identificadores de campanha permitidos
+  são propagados; outros parâmetros não redirecionam o usuário. O convite
+  do vendedor continua funcionando e não substitui a primeira indicação válida. Se o hub estiver indisponível no clique,
   preserva o slug não confirmado para revisão humana, sem gerar crédito.
   Não concede direito, desconto ou teste; a criação de empresa genuinamente
   nova nos três caminhos existentes (onboarding, guiado, convite) grava a
   referência e o cadastro na mesma transação, conservando RLS/gatilhos de
   organizações. Não há captura retroativa de clientes existentes.
+- Antes de atribuir no hub, todas as novas referências ficam pendentes de
+  conferência independente da identidade empresarial pelo admin autorizado.
+  O cadastro não exige CNPJ verificado, e tax_id editável não comprova
+  identidade. O admin confere o CNPJ do indicado e o parceiro precisa ter
+  identidade empresarial registrada no hub. O sistema valida dígitos e
+  compara somente a raiz do CNPJ; matriz/filiais da mesma raiz são uma
+  identidade para evitar autocadastro e atribuição duplicada por outra conta
+  ou UUID. A decisão tem ator, data e justificativa; nenhum crédito é
+  automático. Um código já validado não pode ser substituído na revisão.
 - Fila persistente no banco MonitorIA: lote máximo de 5 a cada execução do
   cron operacional existente (trabalho pós-resposta, flags OFF = nenhum acesso
   à fila). Lease de 2 min, backoff de 5–60 min e replay idempotente do hub.
   Links não confirmados ou recusados ficam para revisão do proprietário com
-  MFA; decisão de retentar ou encerrar exige justificativa auditada.
+  MFA; decisão de retentar ou encerrar exige justificativa auditada. O hub
+  só confirma a reentrega do vínculo exato (link, parceiro, empresa, owner e
+  identidade); conflito retorna NULL, sem sobrescrever o primeiro vínculo.
 - Nenhum novo webhook, agendamento, alteração de fatura, preço, repasse,
   entitlement ou pagamento automático. As funções de ledger foram preservadas como contrato
   candidato e testadas com recebimento sintético; nenhuma rota as invoca.
@@ -50,8 +67,13 @@ nem alterar os programas de outros produtos. A disponibilidade para Standard
 e VIP é na UI e nas regras MonitorIA; verificar a política do hub antes de ativar.
 
 1. Conferir o schema real do hub, as migrations já aplicadas, o programa ativo,
-   as funções, grants/RLS, índices e as chaves apropriadas. A consulta de
-   produção retornou timeout, embora o projeto esteja ACTIVE_HEALTHY.
+   as funções, grants/RLS, índices e as chaves apropriadas. Na auditoria independente de 16/12, foram confirmados em somente leitura
+   o programa monitoria_vip ativo, nove tabelas legadas com RLS, grants
+   limitados a service_role e compatibilidade da RPC de captura com a fixture.
+   O histórico do hub registra 20261007010813 para sdr_partner_programs,
+   enquanto o repositório/fixture usa 20261007005406; reconciliar versões
+   antes de criar migration. As novas tabelas/RPCs não estavam aplicadas;
+   a leitura adicional do link_base_url expirou.
 2. Instalar o SQL candidato **em laboratório isolado** a partir do contrato
    original. `partner-hub-candidate.sql` é exclusivo do banco minhAi.
    `monitoria-outbox-candidate.sql` é exclusivo do banco MonitorIA. Nenhum
@@ -89,13 +111,15 @@ e VIP é na UI e nas regras MonitorIA; verificar a política do hub antes de ati
    Configuração inicial somente leitura: MONITORIA_REFERRALS_ENABLED=true;
    habilitação da solicitação/admin: MONITORIA_REFERRALS_WRITES_ENABLED=true;
    link/atribuição: MONITORIA_REFERRALS_ATTRIBUTION_ENABLED=true apenas
-   após o gate 4. Flags ON não substituem autorização de acesso.
+   após o gate 4, com MONITORIA_REFERRAL_COOKIE_SECRET server-only, de
+   alta entropia (mínimo 32 caracteres), igual nos dois hosts de produção
+   e distinto do ambiente isolado. A rotação invalida cookies anteriores. Flags ON não substituem autorização de acesso.
 7. Rollback: desativar atribuição, escrita e, se necessário, a seção. Preservar
    cadastros e histórico. Nunca restaurar snapshot sobre dados de produção.
 
 ## Testes
 
-`node --import tsx --test test/monitoria-referrals.test.ts test/monitoria-referral-outbox.test.ts`:
+`node --import tsx --test test/monitoria-referrals.test.ts test/monitoria-referral-outbox.test.ts test/monitoria-referral-cookie.test.ts`:
 - flags, separação preview/produção, roles e valores de comissão;
 - migration base real + contrato candidato em PostgreSQL PGlite descartável;
 - negação anon/authenticated, solicitação idempotente, aprovação única, recusas,
@@ -106,16 +130,24 @@ e VIP é na UI e nas regras MonitorIA; verificar a política do hub antes de ati
   de roles, conta não verificada, organização pré-existente, fila indisponível,
   lease, backoff, repetição do mesmo ID no hub mesmo após pausa, revisão
   manual auditada, recusa de lease obsoleto e nenhuma captura em cadastro normal;
-- Primeira execução CI do PR #334: TypeScript passou, 2.116 testes passaram
-  e 27 falharam; a comparação por nome com o CI da main 72ed89e (28 falhas)
-  não identificou nova falha naquela revisão. Build não executado por falha
-  da etapa de testes. Validar novamente a revisão com outbox.
-- Tipagem focada validada contra tipos do SDK/Next/React instalados, com
-  declarações dos módulos do projeto ausentes do checkout parcial.
-  Build e regressão completos ainda requerem repo completo/CI.
-- HTML dos estados pré-aprovação, pendente e ativo renderizado com dados
-  sintéticos. Chromium local não concluiu a captura; validação visual em
-  Preview permanece pendente.
+- Auditoria independente do commit 04bfbcc (Node 22.24.0): TypeScript OK,
+  67 testes direcionados (main 63), suíte ampla 2.117 passaram, 28 falharam,
+  7 pulados (main 2.113/28/7), falhas iguais por nome e diagnóstico.
+  Chromium desktop/mobile com dados fictícios validado. Detectados três
+  bloqueios: cookie host-only cross-domain, consulta por usuário sem empresa
+  e confirmação positiva de uma reentrega divergente. Estes são o escopo da
+  presente revisão. A homologação completa precisa ser repetida.
+- Revisão atual: seis testes focados (Node 24 local) incluem SQL real da
+  fixture e candidatos, dois vínculos da mesma conta, rejeição de reentrega
+  divergente e duplicação/autocadastro por raiz de CNPJ, revisão auditada,
+  HMAC e expiração, cookie cross-domain e parâmetros de marketing. Validação
+  HTTPS local com a rota real, hub fictício e cookie jar HTTP confirma os dois
+  sentidos, preservação da primeira referência e recuperação após indisponibilidade.
+  Sem acesso a dados reais, sem migrations aplicadas.
+- Tipagem focada contra tipos SDK/Next/React instalados, com declarações dos
+  módulos ausentes do checkout parcial. Build, suite ampla Node 22 e
+  homologação dos três cadastros, cron, triggers e browser reais ainda
+  precisam ser repetidos em repo completo e staging isolado.
 
 Esta branch não contém alteração nos serviços da Ideal Life, Agent, Inference,
 PDV, Onii, cobrança, catálogo, entitlement ou trial. O cron operacional web
