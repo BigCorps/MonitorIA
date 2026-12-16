@@ -20,7 +20,7 @@ test("maps explicit scoped receipts, preserves leading zeros and exact decimal/t
 test("exact repeated receipt rows do not multiply products; retries are duplicates and changed values conflict",()=>{
  const start=prepareDailySalesCsv(file([row,row]),p);
  assert.equal(start.newReceipts[0].receipt.registeredUnits,"2.250");
- const old=new Map(start.newReceipts.map(c=>[c.key,c.receipt]));
+ const old=new Map(start.newReceipts.map(c=>[c.key,c]));
  assert.equal(prepareDailySalesCsv(file([row]),p,old).duplicates,1);
  const changed=prepareDailySalesCsv(file([row.replace("19,90","20,00")]),p,old);
  assert.equal(changed.conflicts,1);assert.equal(changed.newReceipts.length,0);
@@ -39,6 +39,8 @@ test("void and unpaid are not fiscal payment; invalid full cancellation fails",(
  const r=prepareDailySalesCsv(file([row.replace("3,5;1,25;Pago","3,5;3,5;Cancelado"),row.replace("0001","0002").replace("Pago","Aberto"),row.replace("0001","0003").replace("Pago","Cancelado")]),p);
  assert.equal(r.newReceipts.length,2);assert.ok(r.newReceipts.every(c=>!c.receipt.hasPaymentRecord&&c.receipt.receivedAt===null));
  assert.equal(r.rejected,1);
+ assert.deepEqual(r.newReceipts.map(c=>c.state),["void","unpaid"]);
+ assert.ok(r.newReceipts.every(c=>c.sourceClosedAt==="2026-12-16T12:15:00.000Z"));
 });
 test("groups by unique item identity, preserves validated line details, rejects conflicting lines",()=>{
  const h=[...headers,"line","sku","product","unit","price","lineTotal","discount"];

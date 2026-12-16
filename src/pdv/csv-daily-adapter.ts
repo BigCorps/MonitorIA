@@ -29,8 +29,9 @@ export type CsvFiscalReceipt={
  hasPaymentRecord:boolean;isReversed:boolean;hasItemCancellation:boolean;
  registeredUnits:string;cancelledUnits:string;totalAmount:string|null;fiscalDetails?:LocalFiscalDetails;
 };
-type Candidate={key:string;receipt:CsvFiscalReceipt};
-export type DailyCsvResult={rows:number;newReceipts:Candidate[];duplicates:number;conflicts:number;rejected:number;rejectedRows:number;errors:Record<string,number>};
+export type CsvDailyCandidate={key:string;receipt:CsvFiscalReceipt;state:State;sourceClosedAt:string;profileRevision:number};
+type PriorReceipt=Pick<CsvDailyCandidate,"receipt"|"state"|"sourceClosedAt">;
+export type DailyCsvResult={rows:number;newReceipts:CsvDailyCandidate[];duplicates:number;conflicts:number;rejected:number;rejectedRows:number;errors:Record<string,number>};
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const fail=(code:string):never=>{throw new Error(code)};
@@ -98,7 +99,7 @@ function profileValid(p:DailyCsvProfile){
   if(scopes.has(key)||aliases.has(alias))return fail("ambiguous_scope");scopes.add(key);aliases.add(alias);
  }
 }
-export function prepareDailySalesCsv(bytes:Uint8Array,p:DailyCsvProfile,existing:ReadonlyMap<string,CsvFiscalReceipt>=new Map()):DailyCsvResult{
+export function prepareDailySalesCsv(bytes:Uint8Array,p:DailyCsvProfile,existing:ReadonlyMap<string,PriorReceipt>=new Map()):DailyCsvResult{
  profileValid(p);
  if(!bytes.length||bytes.length>MAX_CSV_BYTES)return fail("invalid_file_size");
  let text:string;try{text=new TextDecoder(p.encoding==="UTF-8"?"utf-8":"windows-1252",{fatal:true}).decode(bytes);}catch{return fail("encoding_changed");}
@@ -166,8 +167,8 @@ export function prepareDailySalesCsv(bytes:Uint8Array,p:DailyCsvProfile,existing
     hasItemCancellation:cancelled>0n,registeredUnits:decimal(net,3),cancelledUnits:decimal(cancelled,3),totalAmount:total,
     ...(fiscalDetails.items||fiscalDetails.payments?{fiscalDetails}:{})};
    const previous=existing.get(key);
-   if(previous){if(canonical(previous)===canonical(receipt))result.duplicates++;else result.conflicts++;}
-   else result.newReceipts.push({key,receipt});
+   if(previous){if(canonical(previous.receipt)===canonical(receipt)&&previous.state===state&&previous.sourceClosedAt===closed)result.duplicates++;else result.conflicts++;}
+   else result.newReceipts.push({key,receipt,state,sourceClosedAt:closed,profileRevision:p.revision});
   }catch(e){reject(e instanceof Error?e.message:"invalid_receipt",group.rows.length);}
  }
  return result;
