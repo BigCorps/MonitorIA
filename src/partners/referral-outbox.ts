@@ -7,7 +7,7 @@ import { createAdminClient } from "@/src/lib/supabase/admin";
 import { partnerHub, getPartnerOwner } from "./monitoria-partner";
 import { partnerCodePattern, referralCookiePolicy, referralHostAllowed, referralAttributionEnabled, partnerCookieLifetime } from "./partner-gate";
 
-import { openReferralCookie,referralCookieFromHeader } from "./referral-cookie";
+import { openReferralCookie,referralCookieFromRequest } from "./referral-cookie";
 
 type Workspace = { name: string; slug: string; created_by: string };
 
@@ -22,7 +22,7 @@ export async function insertReferralAwareWorkspace(db: SupabaseClient, workspace
   const policy=referralCookiePolicy();
   const requestHeaders=jar ? await headers() : null;
   const signed=requestHeaders && referralHostAllowed(requestHeaders.get("host")??"") ?
-    openReferralCookie(referralCookieFromHeader(requestHeaders.get("cookie"),policy.name)) : null;
+    openReferralCookie(referralCookieFromRequest(requestHeaders,policy.name)) : null;
   const ordinary=()=>db.from("organizations").insert(workspace).select("id").single();
   if(!jar || !requestHeaders || !referralHostAllowed(requestHeaders.get("host")??"")) return ordinary();
   const errorResult=(code:string)=>({data:null,error:{code,message:"referral_intent_unavailable",details:"",hint:""}});

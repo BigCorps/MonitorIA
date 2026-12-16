@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { isReferralReference, partnerCookieLifetime, type PartnerEnvironment } from "./partner-gate";
+import { isReferralReference, partnerCookieLifetime, referralCookiePolicy, type PartnerEnvironment } from "./partner-gate";
 type SignedReferral = {reference:string;issuedAt:number};
 
 function secret(env: PartnerEnvironment) {
@@ -44,4 +44,20 @@ export function referralCookieFromHeader(header: string|null, name: string): str
 }
 export function ambiguousReferralCookie(header: string|null,name:string):boolean {
   return !!header && (header.length>16384 || header.includes(",") || header.split(";").filter(part=>part.split("=",1)[0].trim()===name).length>1);
+}
+
+/** A denial-only internal marker: set from the original header before any
+ * session refresh serializes Next's lossy Cookie map. Never trust a marker
+ * supplied by the browser; it cannot authorize or choose a referral. */
+export const referralAmbiguityHeader="x-monitoria-referral-cookie-ambiguous";
+export function protectReferralCookieHeader(headers:Headers,env:PartnerEnvironment=process.env) {
+  const ambiguous=ambiguousReferralCookie(headers.get("cookie"),referralCookiePolicy(env).name);
+  headers.delete(referralAmbiguityHeader);
+  if(ambiguous) headers.set(referralAmbiguityHeader,"1");
+}
+export function ambiguousReferralRequest(headers:Pick<Headers,"get">,name:string):boolean {
+  return headers.get(referralAmbiguityHeader)==="1" || ambiguousReferralCookie(headers.get("cookie"),name);
+}
+export function referralCookieFromRequest(headers:Pick<Headers,"get">,name:string):string|undefined {
+  return ambiguousReferralRequest(headers,name) ? undefined : referralCookieFromHeader(headers.get("cookie"),name);
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { managedAssistedSetupState } from "../src/lib/managed-assisted-setup";
 import { isReferralReference } from "../src/partners/partner-gate";
 
 test("unknown click is preserved for review but never accepted as a confirmed code",()=>{
@@ -37,7 +38,7 @@ test("durable first workspace intent, queue outage, original RLS, retries and st
   CREATE TABLE public.trial_runs(organization_id uuid,status text,capture_started_at timestamptz,capture_ends_at timestamptz);
   CREATE TABLE public.billing_accounts(organization_id uuid primary key,status text,metadata jsonb);
   CREATE TABLE public.billing_invoices(id uuid primary key,organization_id uuid,status text,paid_at timestamptz,total_cents integer,service_period_start timestamptz,service_period_end timestamptz);
-  CREATE TABLE public.billing_invoice_items(invoice_id uuid,organization_id uuid,camera_id uuid,item_type text,service_start timestamptz,service_end timestamptz);
+  CREATE TABLE public.billing_invoice_items(invoice_id uuid,organization_id uuid,camera_id uuid,item_type text,service_start timestamptz,service_end timestamptz,total_amount_cents integer,quantity integer);
   CREATE TABLE public.camera_subscriptions(camera_id uuid primary key,organization_id uuid,status text,current_period_start timestamptz,current_period_end timestamptz);
   CREATE TABLE public.vip_contracts(organization_id uuid,status text,paid_at timestamptz,base_period_start timestamptz,base_period_end timestamptz,contracted_camera_count integer);
   GRANT SELECT ON trial_runs,billing_accounts,billing_invoices,billing_invoice_items,camera_subscriptions,vip_contracts TO service_role;
@@ -129,7 +130,11 @@ test("durable first workspace intent, queue outage, original RLS, retries and st
   assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:null,contractedCameras:null}); // no confirmed receipt
   await db.exec("RESET ROLE;");
   await query("INSERT INTO billing_invoices VALUES($1,$2,'paid',now()-interval '1 day',3990,now()-interval '1 day',now()+interval '1 day')",[uid(201),a.id]);
-  await query("INSERT INTO billing_invoice_items VALUES($1,$2,$3,'camera_subscription',null,null)",[uid(201),a.id,uid(200)]);
+  await query("INSERT INTO billing_invoice_items VALUES($1,$2,$3,'camera_subscription',null,null,0,1),($1,$2,$3,'addon',null,null,3990,1)",[uid(201),a.id,uid(200)]);
+  await admin();
+  assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:null,contractedCameras:null}); // paid invoice, but zero camera item
+  await db.exec("RESET ROLE;");
+  await query("UPDATE billing_invoice_items SET total_amount_cents=3990 WHERE item_type='camera_subscription'");
   await admin();
   assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:1,contractedCameras:1});
   await db.exec("RESET ROLE;");
@@ -141,6 +146,53 @@ test("durable first workspace intent, queue outage, original RLS, retries and st
   await query("INSERT INTO billing_accounts VALUES($1,'active',$2::jsonb)",[a.id,JSON.stringify({managedMonthly:{version:1,cameraCount:10}})]);
   await admin();
   assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:null,contractedCameras:null}); // generic invoice not managed proof
+  await db.exec("RESET ROLE;");
+  await query("DELETE FROM trial_runs");
+  await query("DELETE FROM billing_invoice_items;"); await query("DELETE FROM billing_invoices");
+  const trialStart=new Date(Date.now()-3600000).toISOString(),trialEnd=new Date(Date.parse(trialStart)+86400000).toISOString();
+  const validManaged={
+    source:"managed_monthly",managedOperationalDashboard:true,max_cameras:2,
+    managedMonthly:{version:1,monthlyAmountCents:27990,cameraCount:2,siteCount:1,cameraIds:[uid(200),uid(201)]},
+    managedAssistedSetup:{version:1,enabled:true,trialHours:24,state:"trial_active",trialStartedAt:trialStart,trialEndsAt:trialEnd}
+  };
+  const managedTrial=(metadata:unknown,status="active")=>one("SELECT monitoria_referral_managed_trial($1::jsonb,$2) m",[JSON.stringify(metadata),status]);
+  const invalidManaged=[
+    {...validManaged,managedOperationalDashboard:false},
+    {...validManaged,max_cameras:1},
+    {...validManaged,source:"other"},
+    {...validManaged,managedMonthly:{...validManaged.managedMonthly,monthlyAmountCents:0}},
+    {...validManaged,managedMonthly:{...validManaged.managedMonthly,cameraCount:2.5}},
+    {...validManaged,managedMonthly:{...validManaged.managedMonthly,cameraIds:[uid(200),uid(200)]}},
+    {...validManaged,managedMonthly:{...validManaged.managedMonthly,cameraIds:[uid(200),"invalid"]}},
+    {...validManaged,managedMonthly:{...validManaged.managedMonthly,siteCount:3}},
+    {...validManaged,managedMonthly:{...validManaged.managedMonthly,version:"1"}},
+    {...validManaged,managedAssistedSetup:{...validManaged.managedAssistedSetup,enabled:false}},
+    {...validManaged,managedAssistedSetup:{...validManaged.managedAssistedSetup,trialHours:48}},
+    {...validManaged,managedAssistedSetup:{...validManaged.managedAssistedSetup,state:"unknown"}},
+    {managedAssistedSetup:validManaged.managedAssistedSetup},
+  ];
+  assert.equal(managedAssistedSetupState(validManaged,"active"),"trial_active");
+  assert.equal((await managedTrial(validManaged)).m,true);
+  for(const bad of invalidManaged){
+    assert.equal(managedAssistedSetupState(bad,"active"),null);
+    assert.equal((await managedTrial(bad)).m,null);
+  }
+  assert.equal((await managedTrial(validManaged,"suspended")).m,null);
+  assert.equal((await managedTrial({...validManaged,managedAssistedSetup:{...validManaged.managedAssistedSetup,trialEndsAt:"2026-99-99T00:00:00Z"}})).m,null);
+  assert.equal((await managedTrial({...validManaged,managedAssistedSetup:{...validManaged.managedAssistedSetup,trialEndsAt:trialStart}})).m,null);
+  await query("UPDATE billing_accounts SET metadata=$2::jsonb WHERE organization_id=$1",[a.id,JSON.stringify(validManaged)]);
+  await admin();
+  assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:null,contractedCameras:null});
+  await db.exec("RESET ROLE;");
+  await query("UPDATE billing_accounts SET metadata=$2::jsonb WHERE organization_id=$1",[a.id,JSON.stringify(invalidManaged[0])]);
+  await admin();
+  assert.deepEqual((await metrics(scope)).m,{trial:null,paidCustomers:null,contractedCameras:null});
+  await db.exec("RESET ROLE;");
+  const awaiting={...validManaged,managedAssistedSetup:{...validManaged.managedAssistedSetup,state:"awaiting_payment"}};
+  assert.equal(managedAssistedSetupState(awaiting,"active"),"awaiting_payment");
+  await query("UPDATE billing_accounts SET metadata=$2::jsonb WHERE organization_id=$1",[a.id,JSON.stringify(awaiting)]);
+  await admin();
+  assert.deepEqual((await metrics(scope)).m,{trial:0,paidCustomers:null,contractedCameras:null});
   await asUser(1);
   await assert.rejects(metrics(scope),{code:"42501"});
   await admin();

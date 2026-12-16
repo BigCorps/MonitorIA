@@ -1,6 +1,7 @@
 "use server";
 
 import { insertReferralAwareWorkspace } from "@/src/partners/referral-outbox";
+import { ensureFirstOnboardingSite } from "@/src/lib/first-onboarding-site";
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -253,7 +254,7 @@ export async function createLeadWorkspaceAction(formData: FormData) {
     leadRedirect(token, "error", "Não foi possível criar a empresa.");
   }
 
-  const { error: siteError } = await supabase.from("sites").insert({
+  const { error: siteError } = await ensureFirstOnboardingSite(supabase, {
     organization_id: organization.id,
     name: siteName,
     timezone,

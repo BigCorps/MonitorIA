@@ -31,7 +31,11 @@ antes de fechá-las; não apagar seus outros trabalhos.
 - Rota /p/[slug] preserva a primeira indicação válida com cookie assinado
   (HMAC), HttpOnly, Secure, SameSite=Lax, de até 30 dias, compartilhado
   entre monitoria.cam e vip.monitoria.cam em produção. Preview usa cookie
-  isolado e host-only. Apenas UTMs e identificadores de campanha permitidos
+  isolado e host-only. A ambiguidade do cabeçalho bruto é capturada pelo proxy
+  antes de atualizar a sessão Supabase e propagada como marcador interno
+  exclusivamente de negação, recalculado a partir do request (não confiado ao
+  cliente). Assim o parser de Cookie não esconde duplicatas durante refresh.
+  Apenas UTMs e identificadores de campanha permitidos
   são propagados; outros parâmetros não redirecionam o usuário. O convite
   do vendedor continua funcionando e não substitui a primeira indicação válida. Se o hub estiver indisponível no clique,
   preserva o slug não confirmado para revisão humana, sem gerar crédito.
@@ -39,6 +43,11 @@ antes de fechá-las; não apagar seus outros trabalhos.
   nova nos três caminhos existentes (onboarding, guiado, convite) reserva a referência antes de criar a empresa, com UUID único pré-alocado.
   A criação usa o INSERT autenticado original, com esse UUID, conservando
   RLS/gatilhos existentes e sem depender de RPC ou tabela da fila de entrega.
+  O primeiro local nos caminhos manual, guiado, recuperação e convite usa
+  UUIDv5 determinístico por organização e INSERT com ON CONFLICT(id) DO
+  NOTHING; confirma o mesmo tenant/UUID após resposta perdida. Um local
+  legado já existente permanece intacto. Sem unicidade por nome, sem alterar
+  a criação de locais adicionais, sem apagar duplicatas históricas.
   O cron materializa a reserva durável na fila apenas quando encontra o
   UUID e owner exatos, criados após a reserva e antes da expiração.
   Conflitos ficam explícitos no admin; não atribuir outra empresa. A referência
@@ -117,10 +126,14 @@ e VIP é na UI e nas regras MonitorIA; verificar a política do hub antes de ati
    valida todos os pares organização/referral contra a outbox entregue e
    calcula agregados atuais de trial_runs, billing_invoices/items,
    camera_subscriptions e vip_contracts. Teste gerenciado requer o estado e
-   datas confirmadas de managedAssistedSetup. Contratos gerenciados com
-   recebimentos diretos ainda não têm origem de pagamento homologada: retornar
-   NULL nos totais relevantes, nunca assumir pagamento a partir de status
-   ativo ou mera configuração. Homologar as regras de períodos, pacotes e
+   datas confirmadas de managedAssistedSetup. Exigir item da câmera com valor líquido e quantidade positivos, não só
+   fatura paga por um adicional. A validação do teste gerenciado reproduz
+   o contrato canônico managedAssistedSetupState, com teste de paridade e
+   janela temporal comprovada de 24h; metadados inválidos = NULL.
+   Contratos gerenciados com recebimentos diretos ainda não têm origem de
+   pagamento homologada: retornar NULL nos totais relevantes mesmo quando
+   aguardam conexão ou pagamento, nunca assumir pagamento ou zero a partir
+   de status ativo ou mera configuração. Homologar as regras de períodos, pacotes e
    cobrança gerenciada com fontes reais antes de mostrar indicadores.
    O registro customer_service_installations tem modo, completed_by e
    completed_at, mas não prova que o parceiro efetivamente executou o serviço.
@@ -183,6 +196,27 @@ e VIP é na UI e nas regras MonitorIA; verificar a política do hub antes de ati
   sintéticas e bloqueio da comissão de instalação sem evidência. Build
   integral Node 22, Chromium e integração de verdade dos três cadastros e
   resgate continuam exigindo nova auditoria. Nenhuma migration aplicada.
+- Auditoria independente de 3ae8a50 (Node 22): TypeScript aprovado;
+  71 direcionados vs 64 main; ampla 2.123/28/4 vs 2.116/28/4, mesmas falhas.
+  Prebuild, next build direto (58 páginas) e postbuild passaram, mas
+  npm run build bloqueou pelo aviso de segurança da dependência compartilhada
+  Next.js 16.4.1. Reproduzidos três bloqueios: primeiro local duplicado em
+  concorrência, ambiguidade perdida na renovação de sessão e indicadores
+  incorretos em fatura de adicional/gerenciado sem prova.
+- Revisão 5: nove testes direcionados e tipagem focada passaram no checkout
+  parcial Node 24. O adapter do primeiro local foi testado com Supabase JS
+  e PostgreSQL PGlite (resposta HTTP perdida e duas leituras iniciais
+  concorrentes), o NextRequest/NextResponse real reproduz a reconstrução
+  de cookies e conserva o marcador, e a fixture SQL rejeita valores zero
+  ou metadados inválidos em paridade com o validador canônico. Em consulta
+  somente leitura à MonitorIA, PK sites(id), grants SELECT/INSERT de
+  authenticated, políticas de membership/admin/MFA e colunas quantity /
+  total_amount_cents foram confirmados. Nada foi aplicado ao banco real.
+  Repetir as integrações completas reais, incluindo RLS e refresh do
+  Supabase, em staging antes de homologar. O bloqueio de segurança do Next
+  é comum à main: identificar advisory exato, preparar atualização de
+  dependência em revisão separada e confirmar npm run build normal;
+  não suprimir a proteção nem publicar por meio de next build direto.
 - Tipagem focada contra tipos SDK/Next/React instalados, com declarações dos
   módulos ausentes do checkout parcial. Build, suite ampla Node 22 e
   homologação dos três cadastros, cron, triggers e browser reais ainda

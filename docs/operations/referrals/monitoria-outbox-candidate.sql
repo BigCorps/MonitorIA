@@ -195,6 +195,53 @@ END $$;
 REVOKE ALL ON FUNCTION public.monitoria_review_referral_outbox(uuid,uuid,text,text,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.monitoria_review_referral_outbox(uuid,uuid,text,text,text,text) TO service_role;
 
+-- Mirrors src/lib/managed-assisted-setup.ts; test parity against the actual
+-- canonical validator. A known active trial additionally needs valid dates.
+-- This is a read-only indicator, never an authorization or billing decision.
+CREATE FUNCTION public.monitoria_referral_managed_trial(p_metadata jsonb,p_status text)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
+DECLARE m jsonb; a jsonb; n numeric; locations numeric; amount numeric;
+        started timestamptz; ended timestamptz;
+BEGIN
+ IF p_status IS DISTINCT FROM 'active' OR jsonb_typeof(p_metadata) IS DISTINCT FROM 'object'
+    OR p_metadata->'managedOperationalDashboard' IS DISTINCT FROM 'true'::jsonb
+    OR p_metadata->'source' IS DISTINCT FROM '"managed_monthly"'::jsonb THEN RETURN NULL; END IF;
+ m:=p_metadata->'managedMonthly'; a:=p_metadata->'managedAssistedSetup';
+ IF jsonb_typeof(m) IS DISTINCT FROM 'object' OR jsonb_typeof(a) IS DISTINCT FROM 'object'
+    OR m->'version' IS DISTINCT FROM '1'::jsonb
+    OR a->'version' IS DISTINCT FROM '1'::jsonb
+    OR a->'enabled' IS DISTINCT FROM 'true'::jsonb
+    OR a->'trialHours' IS DISTINCT FROM '24'::jsonb
+    OR jsonb_typeof(m->'cameraCount') IS DISTINCT FROM 'number'
+    OR jsonb_typeof(m->'siteCount') IS DISTINCT FROM 'number'
+    OR jsonb_typeof(m->'monthlyAmountCents') IS DISTINCT FROM 'number'
+    OR jsonb_typeof(m->'cameraIds') IS DISTINCT FROM 'array'
+    OR p_metadata->'max_cameras' IS DISTINCT FROM m->'cameraCount'
+ THEN RETURN NULL; END IF;
+ n:=(m->>'cameraCount')::numeric; locations:=(m->>'siteCount')::numeric; amount:=(m->>'monthlyAmountCents')::numeric;
+ IF n<1 OR n>9007199254740991 OR trunc(n)<>n
+    OR locations<1 OR locations>n OR trunc(locations)<>locations
+    OR amount<1 OR amount>9007199254740991 OR trunc(amount)<>amount
+    OR jsonb_array_length(m->'cameraIds')<>n THEN RETURN NULL; END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(m->'cameraIds') AS item(value)
+     WHERE jsonb_typeof(item.value)<>'string' OR (item.value#>>'{}') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+    OR (SELECT count(DISTINCT lower(value)) FROM jsonb_array_elements_text(m->'cameraIds') AS item(value))<>n
+ THEN RETURN NULL; END IF;
+ IF a->>'state' IN ('waiting_connection','awaiting_payment') THEN RETURN false; END IF;
+ IF a->>'state' IS DISTINCT FROM 'trial_active'
+    OR jsonb_typeof(a->'trialStartedAt') IS DISTINCT FROM 'string'
+    OR jsonb_typeof(a->'trialEndsAt') IS DISTINCT FROM 'string'
+    OR (a->>'trialStartedAt') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$'
+    OR (a->>'trialEndsAt') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$'
+ THEN RETURN NULL; END IF;
+ started:=(a->>'trialStartedAt')::timestamptz; ended:=(a->>'trialEndsAt')::timestamptz;
+ IF ended-started<>interval '24 hours' THEN RETURN NULL; END IF;
+ RETURN started<=now() AND ended>now();
+EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_parameter_value THEN RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION public.monitoria_referral_managed_trial(jsonb,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.monitoria_referral_managed_trial(jsonb,text) TO service_role;
+
 -- Current operational figures, restricted to the exact delivered scope sent by
 -- the hub. Read only, no qualification, entitlement or financial side effects.
 -- Unknown coverage (e.g. manually negotiated managed account without a paid
@@ -216,8 +263,8 @@ BEGIN
    SELECT s.organization_id,b.status AS account_status,b.metadata,
     EXISTS(SELECT 1 FROM public.trial_runs t WHERE t.organization_id=s.organization_id AND t.status='running'
       AND t.capture_started_at<=now() AND t.capture_ends_at>now()) AS running_trial,
-    EXISTS(SELECT 1 FROM public.billing_invoices i WHERE i.organization_id=s.organization_id AND i.status='paid'
-      AND i.paid_at<=now() AND i.total_cents>0 AND i.service_period_start<=now() AND i.service_period_end>now()) AS current_paid_invoice,
+    (coalesce(b.metadata ? 'managedMonthly',false) OR coalesce(b.metadata ? 'managedAssistedSetup',false)
+      OR coalesce(b.metadata->>'source'='managed_monthly',false)) AS managed,
     (SELECT count(*) FROM public.camera_subscriptions c WHERE c.organization_id=s.organization_id
        AND c.status IN ('active','change_scheduled','cancel_at_period_end')
        AND c.current_period_start<=now() AND c.current_period_end>now()) AS active_subscriptions,
@@ -226,6 +273,7 @@ BEGIN
        AND c.current_period_start<=now() AND c.current_period_end>now()
        AND EXISTS(SELECT 1 FROM public.billing_invoice_items it JOIN public.billing_invoices i ON i.id=it.invoice_id AND i.organization_id=it.organization_id
          WHERE it.organization_id=c.organization_id AND it.camera_id=c.camera_id AND it.item_type='camera_subscription'
+           AND it.total_amount_cents>0 AND it.quantity>0
            AND i.status='paid' AND i.paid_at<=now() AND i.total_cents>0
            AND coalesce(it.service_start,i.service_period_start)<=now() AND coalesce(it.service_end,i.service_period_end)>now())) AS paid_subscriptions,
     (SELECT count(*) FROM public.vip_contracts v WHERE v.organization_id=s.organization_id AND v.status='active'
@@ -236,22 +284,10 @@ BEGIN
  ), classified AS (
   SELECT *,
     CASE WHEN running_trial THEN true
-     WHEN metadata#>>'{managedAssistedSetup,state}'='trial_active'
-     THEN CASE WHEN metadata#>>'{managedAssistedSetup,trialStartedAt}' IS NULL OR metadata#>>'{managedAssistedSetup,trialEndsAt}' IS NULL
-       OR metadata#>>'{managedAssistedSetup,version}' IS DISTINCT FROM '1'
-       OR metadata#>>'{managedAssistedSetup,enabled}' IS DISTINCT FROM 'true'
-       OR metadata#>>'{managedAssistedSetup,trialHours}' IS DISTINCT FROM '24'
-       OR metadata->>'source' IS DISTINCT FROM 'managed_monthly'
-       OR account_status IS DISTINCT FROM 'active' THEN NULL
-      ELSE (metadata#>>'{managedAssistedSetup,trialStartedAt}')::timestamptz<=now()
-        AND (metadata#>>'{managedAssistedSetup,trialEndsAt}')::timestamptz>now() END
+     WHEN managed THEN public.monitoria_referral_managed_trial(metadata,account_status)
      ELSE false END AS in_trial,
-    CASE WHEN metadata ? 'managedMonthly' THEN
-      CASE WHEN metadata#>>'{managedAssistedSetup,state}' IN ('waiting_connection','trial_active','awaiting_payment')
-           AND NOT current_paid_invoice THEN 0
-           -- A generic paid invoice does not establish payment of a managed
-           -- monthly contract. The manual receipt source is not yet qualified.
-           ELSE NULL END
+    -- No direct-payment origin has been homologated, including waiting states.
+    CASE WHEN managed THEN NULL
       WHEN active_vip>1 OR (active_vip>0 AND active_subscriptions>0) THEN NULL
       WHEN active_vip=1 THEN vip_cameras
       WHEN active_subscriptions=paid_subscriptions THEN paid_subscriptions::integer

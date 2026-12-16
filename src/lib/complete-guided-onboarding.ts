@@ -1,7 +1,7 @@
 import { insertReferralAwareWorkspace } from "@/src/partners/referral-outbox";
+import { ensureFirstOnboardingSite } from "@/src/lib/first-onboarding-site";
 import {
   getCurrentOrganization,
-  getOrganizationSites,
 } from "@/src/lib/dashboard-data";
 import {
   type AuthenticatedUser,
@@ -71,29 +71,10 @@ export async function completeGuidedOnboarding(
     }
   }
 
-  const currentSites =
-    await getOrganizationSites(
-      organizationId,
-    );
-
-  if (!currentSites.length) {
-    const { error: siteError } =
-      await supabase
-        .from("sites")
-        .insert({
-          organization_id:
-            organizationId,
-          name: intake.siteName,
-          timezone:
-            "America/Sao_Paulo",
-        });
-
-    if (siteError) {
-      throw new Error(
-        `Não foi possível criar o primeiro local: ${siteError.message}`,
-      );
-    }
-  }
+  const {error:siteError}=await ensureFirstOnboardingSite(supabase,{
+    organization_id:organizationId,name:intake.siteName,timezone:"America/Sao_Paulo",
+  });
+  if(siteError) throw new Error(`Não foi possível criar o primeiro local: ${siteError.message}`);
 
   const { error: profileError } =
     await supabase

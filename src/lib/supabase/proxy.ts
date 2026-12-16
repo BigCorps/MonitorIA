@@ -1,3 +1,4 @@
+import { protectReferralCookieHeader } from "@/src/partners/referral-cookie";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { serverAuthCookieOptions } from "./auth-cookie-options";
@@ -119,6 +120,8 @@ function vipRedirectWithSharedSession(
 }
 
 export async function updateSession(request: NextRequest) {
+  // Capture ambiguity before Supabase can refresh and collapse duplicate cookies.
+  protectReferralCookieHeader(request.headers);
   let response = NextResponse.next({ request });
   // Refresh cookies must survive every navigation response, including MFA.
   const redirectWithSession = (destination: URL) => {
@@ -325,4 +328,5 @@ export async function updateSession(request: NextRequest) {
 
   return response;
 }
+
 

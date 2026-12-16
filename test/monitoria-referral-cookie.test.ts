@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {referralCookiePolicy,referralHostAllowed,referralLandingTarget,partnerCookieLifetime,verifiedCnpjRoot} from "../src/partners/partner-gate";
-import {sealReferralCookie,openReferralCookie,referralCookieFromHeader,ambiguousReferralCookie} from "../src/partners/referral-cookie";
+import {sealReferralCookie,openReferralCookie,referralCookieFromHeader,ambiguousReferralCookie,protectReferralCookieHeader,referralAmbiguityHeader,referralCookieFromRequest,ambiguousReferralRequest} from "../src/partners/referral-cookie";
 import {NextRequest,NextResponse} from "next/server";
 const production={VERCEL_ENV:"production",MONITORIA_REFERRAL_COOKIE_SECRET:"fake-local-only-key-for-tests-0123456789"};
 const preview={...production,VERCEL_ENV:"preview"};
@@ -65,4 +65,35 @@ test("raw Cookie header rejects duplicate shadow cookies; long marketing IDs are
  const target=referralLandingTarget(url,production);
  assert.equal(target.searchParams.get("fbclid"),"f".repeat(512));
  assert.equal(target.searchParams.has("gclid"),false);
+});
+
+test("Supabase session refresh cannot erase raw referral ambiguity",()=>{
+ const policy=referralCookiePolicy(production),a=sealReferralCookie("a".repeat(24),1000,production)!;
+ const b=sealReferralCookie("b".repeat(24),1000,production)!;
+ const request:NextRequest=new NextRequest("https://monitoria.cam/p/parceiro",{headers:{
+  cookie:policy.name+"="+a+"; sb-test=old; "+policy.name+"="+b,
+  [referralAmbiguityHeader]:"0", // spoofed browser header cannot clear real ambiguity
+ }});
+ protectReferralCookieHeader(request.headers,production);
+ request.cookies.set("sb-test","fresh"); // same mutation performed by Supabase setAll
+ assert.equal(ambiguousReferralCookie(request.headers.get("cookie"),policy.name),false);
+ const response=NextResponse.next({request});
+ const forwarded=new Headers();
+ for(const key of (response.headers.get("x-middleware-override-headers")??"").split(",").filter(Boolean)){
+   const v=response.headers.get("x-middleware-request-"+key);
+   if(v!==null) forwarded.set(key,v);
+ }
+ assert.equal(forwarded.get(referralAmbiguityHeader),"1");
+ assert.equal(ambiguousReferralRequest(forwarded,policy.name),true);
+ assert.equal(referralCookieFromRequest(forwarded,policy.name),undefined);
+ assert.match(forwarded.get("cookie")??"",/sb-test=fresh/);
+ // A caller cannot forge this marker to affect another request; the proxy
+ // strips it and recomputes from the actual incoming Cookie header.
+ const valid:NextRequest=new NextRequest("https://vip.monitoria.cam/signup",{headers:{
+  cookie:policy.name+"="+a+"; sb-test=old",[referralAmbiguityHeader]:"1",
+ }});
+ protectReferralCookieHeader(valid.headers,production);
+ valid.cookies.set("sb-test","fresh");
+ assert.equal(valid.headers.get(referralAmbiguityHeader),null);
+ assert.equal(referralCookieFromRequest(valid.headers,policy.name),a);
 });

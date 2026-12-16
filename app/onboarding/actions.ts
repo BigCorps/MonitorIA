@@ -1,6 +1,7 @@
 "use server";
 
 import { insertReferralAwareWorkspace } from "@/src/partners/referral-outbox";
+import { ensureFirstOnboardingSite } from "@/src/lib/first-onboarding-site";
 
 import { linkVerifiedQualification } from "@/src/lib/marketing/link-verified-lead";
 import { protectEntryDestination } from "@/src/protect/entry";
@@ -148,7 +149,7 @@ export async function createWorkspace(
   }
 
   const { error: siteError } =
-    await supabase.from("sites").insert({
+    await ensureFirstOnboardingSite(supabase, {
       organization_id: organization.id,
       name: siteName,
       timezone,
@@ -257,7 +258,7 @@ export async function createFirstSite(
 
   const supabase = await createClient();
   const { error } =
-    await supabase.from("sites").insert({
+    await ensureFirstOnboardingSite(supabase, {
       organization_id: organization.id,
       name: siteName,
       timezone,
