@@ -29,7 +29,7 @@ export async function loadFileReceiptProjectionPage(input:Input,rpc:Rpc){
  const projected:FileReceiptProjection[]=[];
  let prior:{at:string;storageId:string}|undefined=input.before;
  for(const raw of data.rows){
-  if(!obj(raw))throw Error("invalid_file_projection_row");
+  if(!obj(raw)||!obj(raw.historical))throw Error("invalid_file_projection_row");
   const r=raw as unknown as StoredFileReceipt;
   const projection=projectStoredFileReceipt(scope,r);
   if(!projection)throw Error("invalid_file_projection_row");

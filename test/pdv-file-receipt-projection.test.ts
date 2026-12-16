@@ -14,10 +14,11 @@ const ctx:CsvImportContext={...scope,provider:"csv",enabled:true,paused:false,ap
  bindings:[{branchCode:bind.branchCode,terminalId:"1",csvTerminal:"1"},{branchCode:bind.branchCode,terminalId:"2",csvTerminal:"2"}]}};
 const authorized:FileReceiptScope={organizationId:scope.organizationId,moduleId:scope.moduleId,enabled:true,paused:false,approved:true,moduleRevision:1,profileRevision:1,grants:[bind,other]};
 const when="2026-12-15T15:00:00.000Z";
+const history=(binding:unknown)=>({organizationId:scope.organizationId,moduleId:scope.moduleId,moduleRevision:1,profileRevision:1,enabled:true,paused:false,approved:true,binding});
 const rows=prepareAuthorizedCsvImport(new TextEncoder().encode("id;terminal;time;quantity;total;status\n"+
  ["A;1;"+when+";2;12.50;accepted","A;2;"+when+";3;20.00;accepted","B;1;"+when+";4;15.00;declined","C;1;"+when+";0;0.00;void"].join("\n")),scope,ctx).batch.receipts.map(p=>({
  organization_id:scope.organizationId,module_id:scope.moduleId,storage_id:p.storageId,branch_code:p.binding.branchCode,terminal_id:p.binding.terminalId,
- source_sale_id:p.sourceSaleId,state:p.candidate.state,source_closed_at:p.candidate.sourceClosedAt,profile_revision:1,module_revision:1,binding:p.binding,receipt:p.candidate.receipt
+ source_sale_id:p.sourceSaleId,state:p.candidate.state,source_closed_at:p.candidate.sourceClosedAt,profile_revision:1,module_revision:1,binding:p.binding,receipt:p.candidate.receipt,historical:history(p.binding)
 } satisfies StoredFileReceipt));
 const paid=()=>{const result=projectStoredFileReceipt(authorized,rows[0]);assert.ok(result?.kind==="fiscal_sale");return result;};
 const span=(startsAt:string,endsAt:string)=>({startsAt,endsAt});
@@ -46,8 +47,24 @@ test("rejects cross-tenant, stale revision, tampered identity, mismatched state 
   {...rows[0],source_closed_at:"2026-12-15T15:01:00Z"},{...rows[0],binding:other}])
   assert.equal(projectStoredFileReceipt(authorized,r),null);
  for(const s of [{...authorized,paused:true},{...authorized,approved:false},{...authorized,grants:[other]},
-  {...authorized,grants:[bind,bind]},{...authorized,moduleRevision:2}])
+  {...authorized,grants:[bind,bind]},{...authorized,moduleRevision:0}])
   assert.equal(projectStoredFileReceipt(s,rows[0]),null);
+});
+test("historical fiscal admission survives harmless revisions but never widens current grants",()=>{
+ const current={...authorized,moduleRevision:3,profileRevision:2};
+ const accepted=projectStoredFileReceipt(current,rows[0]);assert.ok(accepted?.kind==="fiscal_sale");
+ assert.equal(accepted.ref.moduleRevision,1);assert.equal(accepted.ref.profileRevision,1);
+ assert.equal(accepted.evidenceStatus,"not_verified");assert.equal(accepted.sale.key,paid().sale.key);
+ assert.equal(projectStoredFileReceipt(current,{...rows[0],historical:undefined}),null);
+ assert.equal(projectStoredFileReceipt(authorized,{...rows[0],historical:undefined}),null);
+ for(const historical of [null,{...history(bind),organizationId:id(9)},{...history(bind),moduleId:id(9)},
+  {...history(bind),moduleRevision:3},{...history(bind),profileRevision:2},{...history(bind),approved:false},
+  {...history(bind),paused:true},{...history(bind),enabled:false},history(other)])
+  assert.equal(projectStoredFileReceipt(current,{...rows[0],historical}),null);
+ assert.equal(projectStoredFileReceipt({...current,grants:[{...bind,zoneId:id(9)},other]},rows[0]),null);
+ assert.equal(projectStoredFileReceipt({...current,paused:true},rows[0]),null);
+ // Provenance does not allow using a current profile revision to claim old footage.
+ assert.equal(planFileReceiptEvidence(accepted,{...grant,moduleRevision:3,profileRevision:2},now).state,"blocked");
 });
 test("uses the shared clip planner and admits yesterday only when actual continuous source coverage is verified",()=>{
  const p=paid();const r=planFileReceiptEvidence(p,grant,now);
@@ -80,6 +97,10 @@ test("read boundary rejects unordered or cross-scope responses instead of droppi
  await assert.rejects(loadFileReceiptProjectionPage(query,rpc({context:{...ctx,organizationId:id(9)},rows:[]})),/invalid_file_projection_scope/);
  await assert.rejects(loadFileReceiptProjectionPage(query,rpc({context:ctx,rows:ordered.slice(0,2).reverse()})),/invalid_file_projection_order/);
  await assert.rejects(loadFileReceiptProjectionPage(query,rpc({context:ctx,rows:[{...ordered[0],organization_id:id(9)}]})),/invalid_file_projection_row/);
+ await assert.rejects(loadFileReceiptProjectionPage(query,rpc({context:ctx,rows:[{...rows[0],historical:undefined}]})),/invalid_file_projection_row/);
+ const olderPage=await loadFileReceiptProjectionPage(query,rpc({context:{...ctx,moduleRevision:2,profile:{...ctx.profile,revision:2}},rows:ordered.slice(0,2)}));
+ assert.ok(olderPage);assert.equal(olderPage.sales.length+olderPage.nonPaymentReview.length,2);
+ assert.equal(await loadFileReceiptProjectionPage(query,rpc(null)),null);
  const before=calls;
  await assert.rejects(loadFileReceiptProjectionPage({...query,limit:201},rpc(null)),/invalid_file_projection_limit/);
  assert.equal(calls,before);

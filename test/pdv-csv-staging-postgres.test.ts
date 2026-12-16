@@ -32,7 +32,7 @@ test("staging SQL scopes grants, stores unpaid without payment, deduplicates and
   await db.query("insert into sites values($1,$2)",[grant.siteId,scope.organizationId]);
   await db.query("insert into cameras values($1,$2,$3)",[grant.cameraId,grant.siteId,scope.organizationId]);
   await db.query("insert into camera_profiles values($1,$2,$3,true,now())",[id(7),grant.cameraId,scope.organizationId]);
-  await db.query("insert into camera_zones values($1,$2,$3,'service')",[grant.zoneId,id(7),scope.organizationId]);
+  await db.query("insert into camera_zones values($1,$2,$3,'service'),($4,$2,$3,'service')",[grant.zoneId,id(7),scope.organizationId,id(12)]);
   await db.query("insert into sales_file_modules(id,organization_id,enabled,paused,approved,profile,grants) values($1,$2,true,false,true,$3::jsonb,$4::jsonb)",[scope.moduleId,scope.organizationId,JSON.stringify(profile),JSON.stringify([grant])]);
   const privileges=(await db.query<{anon:boolean;authenticated:boolean;rls:boolean}>("select has_function_privilege('anon','public.sales_file_commit_batch(uuid,uuid,uuid,bigint,bigint,jsonb)','execute') anon,has_table_privilege('authenticated','public.sales_file_receipts','select') authenticated,(select bool_and(relrowsecurity) from pg_class where oid in ('sales_file_receipts'::regclass,'sales_file_modules'::regclass)) rls")).rows[0];
   assert.deepEqual(privileges,{anon:false,authenticated:false,rls:true});
@@ -87,10 +87,33 @@ test("staging SQL scopes grants, stores unpaid without payment, deduplicates and
    return gated.commitIfCurrent(batch);
   }}),/file_import_commit_unavailable/);
   assert.equal((await db.query<{n:number}>("select count(*)::int n from sales_file_receipts")).rows[0].n,2);
-  await assert.rejects(loadFileReceiptProjectionPage(input,projectionRpc),/file_projection_unavailable/);
+  const afterRevocation=await loadFileReceiptProjectionPage(input,projectionRpc);
+  assert.ok(afterRevocation);assert.equal(afterRevocation.sales.length+afterRevocation.nonPaymentReview.length,1);
+  assert.equal([...afterRevocation.sales,...afterRevocation.nonPaymentReview][0].ref.moduleRevision,2);
   await db.query("update sales_file_modules set paused=true,daily_upload_ready=false,revision=4 where id=$1",[scope.moduleId]);
   await assert.rejects(importAuthorizedDailyCsv(file(row(3)),scope,repo));
   assert.equal(await loadFileReceiptProjectionPage(input,projectionRpc),null);
+  await db.query("update sales_file_modules set paused=false,revision=5 where id=$1",[scope.moduleId]);
+  assert.ok(await loadFileReceiptProjectionPage(input,projectionRpc));
+  // A profile-format revision may change without reassigning the historical
+  // terminal. Fiscal identities remain stable; the old receipt isn't rewritten.
+  await db.query("update sales_file_modules set revision=6,profile=jsonb_set(profile,'{revision}','2') where id=$1",[scope.moduleId]);
+  const resumed=await loadFileReceiptProjectionPage(input,projectionRpc);
+  assert.ok(resumed);assert.equal([...resumed.sales,...resumed.nonPaymentReview][0].ref.profileRevision,1);
+  // Change the exact current zone to another real, reviewed service zone.
+  await db.query("update sales_file_modules set revision=7,grants=$2::jsonb where id=$1",[scope.moduleId,JSON.stringify([{...grant,zoneId:id(12)}])]);
+  assert.ok(await repo.loadAuthorizedContext(scope));
+  await assert.rejects(loadFileReceiptProjectionPage(input,projectionRpc),/file_projection_unavailable/);
+  // Immutable snapshots must not be editable by the service role.
+  await assert.rejects(db.query("update sales_file_module_revisions set approved=false where module_id=$1",[scope.moduleId]));
+  await assert.rejects(db.query("delete from sales_file_module_revisions where module_id=$1",[scope.moduleId]));
+  await assert.rejects(db.query("delete from sales_file_modules where id=$1",[scope.moduleId]));
+  await assert.rejects(db.query("insert into sales_file_module_revisions(module_id,organization_id,module_revision,profile_revision,enabled,paused,approved,grants) values($1,$2,100,2,true,false,true,$3::jsonb)",[scope.moduleId,scope.organizationId,JSON.stringify([grant])]));
+  const snapshots=(await db.query<{n:number}>("select count(*)::int n from sales_file_module_revisions where module_id=$1",[scope.moduleId])).rows[0].n;
+  assert.equal(snapshots,7);
+  const protections=(await db.query<{anon:boolean;authenticated:boolean;rls:boolean;service_update:boolean;service_insert:boolean;service_delete_module:boolean}>(
+   "select has_table_privilege('anon','public.sales_file_module_revisions','select') anon,has_table_privilege('authenticated','public.sales_file_module_revisions','select') authenticated,(select relrowsecurity from pg_class where oid='sales_file_module_revisions'::regclass) rls,has_table_privilege('service_role','public.sales_file_module_revisions','update') service_update,has_table_privilege('service_role','public.sales_file_module_revisions','insert') service_insert,has_table_privilege('service_role','public.sales_file_modules','delete') service_delete_module")).rows[0];
+  assert.deepEqual(protections,{anon:false,authenticated:false,rls:true,service_update:false,service_insert:false,service_delete_module:false});
   await db.exec("reset role");
  }finally{await db.close();}
 });

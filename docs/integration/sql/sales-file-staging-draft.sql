@@ -19,6 +19,24 @@ create table public.sales_file_modules (
 );
 create index sales_file_modules_org_idx on public.sales_file_modules(organization_id);
 
+-- Append-only configuration history for fiscal projection, not proof of
+-- capture authorization at the event time. No historical profile payload
+-- is copied: only revision identities, grants and authorization flags.
+create table public.sales_file_module_revisions (
+ module_id uuid not null,
+ organization_id uuid not null,
+ module_revision bigint not null check (module_revision>0),
+ profile_revision bigint not null check (profile_revision>0),
+ enabled boolean not null,
+ paused boolean not null,
+ approved boolean not null,
+ grants jsonb not null check (jsonb_typeof(grants)='array' and jsonb_array_length(grants) between 1 and 100),
+ recorded_at timestamptz not null default clock_timestamp(),
+ primary key(module_id,organization_id,module_revision,profile_revision),
+ unique(module_id,organization_id,module_revision),
+ foreign key(module_id,organization_id) references public.sales_file_modules(id,organization_id) on delete cascade
+);
+
 create table public.sales_file_receipts (
  module_id uuid not null,
  organization_id uuid not null,
@@ -36,6 +54,7 @@ create table public.sales_file_receipts (
  primary key(module_id,storage_id),
  unique(module_id,branch_code,terminal_id,source_sale_id),
  foreign key(module_id,organization_id) references public.sales_file_modules(id,organization_id) on delete cascade,
+ foreign key(module_id,organization_id,module_revision,profile_revision) references public.sales_file_module_revisions(module_id,organization_id,module_revision,profile_revision),
  check (receipt->>'source' is not distinct from 'csv'),
  check (receipt->>'saleId' is not distinct from source_sale_id),
  check (receipt->>'branchCode' is not distinct from branch_code),
@@ -47,10 +66,12 @@ create table public.sales_file_receipts (
 create index sales_file_receipts_org_time_idx on public.sales_file_receipts(organization_id,source_closed_at desc);
 create index sales_file_receipts_module_time_idx on public.sales_file_receipts(module_id,source_closed_at desc,storage_id desc);
 alter table public.sales_file_modules enable row level security;
+alter table public.sales_file_module_revisions enable row level security;
 alter table public.sales_file_receipts enable row level security;
-revoke all on public.sales_file_modules,public.sales_file_receipts from public,anon,authenticated,service_role;
-grant select,insert,update,delete on public.sales_file_modules to service_role;
+revoke all on public.sales_file_modules,public.sales_file_receipts,public.sales_file_module_revisions from public,anon,authenticated,service_role;
+grant select,insert,update on public.sales_file_modules to service_role;
 grant select,insert on public.sales_file_receipts to service_role;
+grant select on public.sales_file_module_revisions to service_role;
 
 -- Every config edit invalidates outstanding import batches; profile edits must
 -- increment profile revision independently, even if enabled remains false.
@@ -63,6 +84,24 @@ begin
  return new;
 end; $$;
 create trigger sales_file_guard_revision before update on public.sales_file_modules for each row execute function public.sales_file_guard_revision();
+-- The migration owner alone writes revision snapshots through this trigger.
+-- No caller-supplied parameters, dynamic SQL or callable public RPC. A fixed
+-- search_path and qualified table names protect the narrow definer boundary.
+create schema sales_file_internal;
+revoke all on schema sales_file_internal from public,anon,authenticated,service_role;
+create function sales_file_internal.snapshot_revision() returns trigger
+language plpgsql security definer set search_path=pg_catalog as $$
+begin
+ if TG_OP='UPDATE' THEN
+  if new.revision=old.revision then return new; end if;
+ end if;
+ insert into public.sales_file_module_revisions(module_id,organization_id,module_revision,profile_revision,enabled,paused,approved,grants)
+ values(new.id,new.organization_id,new.revision,(new.profile->>'revision')::bigint,new.enabled,new.paused,new.approved,new.grants);
+ return new;
+end; $$;
+create trigger sales_file_snapshot_revision after insert or update on public.sales_file_modules for each row execute function sales_file_internal.snapshot_revision();
+revoke all on function sales_file_internal.snapshot_revision() from public,anon,authenticated,service_role;
+
 
 -- Service-only invoker; caller's identity is obtained by the authenticated
 -- server, never from multipart/form fields. Database rechecks membership.
@@ -163,16 +202,29 @@ begin
     or (p_before_at is null)<>(p_before_id is null)
     or (p_before_at is not null and (not isfinite(p_before_at) or p_before_at<p_from or p_before_at>=p_to
        or p_before_id !~ '^csv:[0-9a-f]{64}$')) then raise exception 'invalid_file_projection_range'; end if;
- if exists(select 1 from public.sales_file_receipts r where r.organization_id=p_org and r.module_id=p_module
-   and r.source_closed_at>=p_from and r.source_closed_at<p_to
-   and (r.module_revision<>(ctx->>'moduleRevision')::bigint or r.profile_revision<>(ctx->'profile'->>'revision')::bigint))
+ -- Preserve history across harmless revision changes but require the
+ -- current exact grant AND the immutable admitted revision. A removed or
+ -- reassigned grant blocks the requested interval instead of reporting zero.
+ if exists(select 1 from public.sales_file_receipts r
+   left join public.sales_file_module_revisions h
+    on (h.module_id,h.organization_id,h.module_revision,h.profile_revision)=(r.module_id,r.organization_id,r.module_revision,r.profile_revision)
+   where r.organization_id=p_org and r.module_id=p_module
+     and r.source_closed_at>=p_from and r.source_closed_at<p_to
+     and (h.module_id is null or not h.enabled or h.paused or not h.approved
+       or r.module_revision>(ctx->>'moduleRevision')::bigint or r.profile_revision>(ctx->'profile'->>'revision')::bigint
+       or not exists(select 1 from jsonb_array_elements(h.grants) v where v=r.binding)
+       or not exists(select 1 from jsonb_array_elements(ctx->'grants') v where v=r.binding)))
    then raise exception 'file_projection_stale_scope'; end if;
  select coalesce(jsonb_agg(to_jsonb(r) order by r.source_closed_at desc,r.storage_id desc),'[]'::jsonb) into rows
- from (select organization_id,module_id,storage_id,branch_code,terminal_id,source_sale_id,state,source_closed_at,module_revision,profile_revision,binding,receipt
-    from public.sales_file_receipts
-    where organization_id=p_org and module_id=p_module and source_closed_at>=p_from and source_closed_at<p_to
-      and (p_before_at is null or (source_closed_at,storage_id)<(p_before_at,p_before_id))
-    order by source_closed_at desc,storage_id desc limit p_limit+1) r;
+ from (select r.organization_id,r.module_id,r.storage_id,r.branch_code,r.terminal_id,r.source_sale_id,r.state,r.source_closed_at,r.module_revision,r.profile_revision,r.binding,r.receipt,
+        jsonb_build_object('organizationId',h.organization_id,'moduleId',h.module_id,'moduleRevision',h.module_revision,'profileRevision',h.profile_revision,
+            'enabled',h.enabled,'paused',h.paused,'approved',h.approved,'binding',r.binding) as historical
+    from public.sales_file_receipts r
+    join public.sales_file_module_revisions h
+    on (h.module_id,h.organization_id,h.module_revision,h.profile_revision)=(r.module_id,r.organization_id,r.module_revision,r.profile_revision)
+    where r.organization_id=p_org and r.module_id=p_module and r.source_closed_at>=p_from and r.source_closed_at<p_to
+      and (p_before_at is null or (r.source_closed_at,r.storage_id)<(p_before_at,p_before_id))
+    order by r.source_closed_at desc,r.storage_id desc limit p_limit+1) r;
  return jsonb_build_object('context',ctx,'rows',rows);
 end; $$;
 revoke all on function public.sales_file_list_receipts(uuid,uuid,uuid,timestamptz,timestamptz,integer,timestamptz,text) from public,anon,authenticated;

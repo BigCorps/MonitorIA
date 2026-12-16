@@ -12,10 +12,16 @@ export type FileReceiptScope=Readonly<{
  organizationId:string;moduleId:string;enabled:boolean;paused:boolean;approved:boolean;
  moduleRevision:number;profileRevision:number;grants:readonly FileReceiptBinding[];
 }>;
+// A trusted database read attaches the immutable admitted revision. This is
+// fiscal provenance, not a historical camera/entitlement authorization.
+type HistoricalAdmission=Readonly<{
+ organizationId:string;moduleId:string;moduleRevision:number;profileRevision:number;
+ enabled:boolean;paused:boolean;approved:boolean;binding:unknown;
+}>;
 export type StoredFileReceipt=Readonly<{
  organization_id:string;module_id:string;storage_id:string;branch_code:string;terminal_id:string;
  source_sale_id:string;state:"paid"|"void"|"refunded"|"unpaid";source_closed_at:string;
- module_revision:number;profile_revision:number;binding:unknown;receipt:unknown;
+ module_revision:number;profile_revision:number;binding:unknown;receipt:unknown;historical:unknown;
 }>;
 export type FileReceiptRef=Readonly<{
  provider:"csv";organizationId:string;moduleId:string;storageId:string;sourceSaleId:string;
@@ -35,7 +41,8 @@ export function projectStoredFileReceipt(scope:FileReceiptScope,row:StoredFileRe
  if(!scope.enabled||scope.paused||!scope.approved||!uuid.test(scope.organizationId)||!uuid.test(scope.moduleId)||
     row.organization_id!==scope.organizationId||row.module_id!==scope.moduleId||
     !revision(scope.moduleRevision)||!revision(scope.profileRevision)||
-    row.module_revision!==scope.moduleRevision||row.profile_revision!==scope.profileRevision||
+    !revision(row.module_revision)||!revision(row.profile_revision)||
+    row.module_revision>scope.moduleRevision||row.profile_revision>scope.profileRevision||
     typeof row.source_sale_id!=="string"||!row.source_sale_id||row.source_sale_id.length>120||
     typeof row.branch_code!=="string"||!row.branch_code||row.branch_code.length>30||
     typeof row.terminal_id!=="string"||!row.terminal_id||row.terminal_id.length>60||
@@ -44,6 +51,13 @@ export function projectStoredFileReceipt(scope:FileReceiptScope,row:StoredFileRe
  if(matches.length!==1)return null;
  const binding=matches[0];
  if(![binding.siteId,binding.cameraId,binding.zoneId].every(x=>uuid.test(x))||!sameBinding(binding,row.binding))return null;
+ // Require the exact old admission and current grant across revisions. An
+ // old receipt cannot be reinterpreted against a changed terminal or zone.
+ if(!obj(row.historical))return null;
+ const h=row.historical as unknown as HistoricalAdmission;
+ if(h.organizationId!==scope.organizationId||h.moduleId!==scope.moduleId||
+    h.moduleRevision!==row.module_revision||h.profileRevision!==row.profile_revision||
+    h.enabled!==true||h.paused!==false||h.approved!==true||!sameBinding(binding,h.binding))return null;
  const storageId="csv:"+createHash("sha256").update(JSON.stringify([scope.organizationId,scope.moduleId,"csv",row.branch_code,row.terminal_id,row.source_sale_id]),"utf8").digest("hex");
  if(row.storage_id!==storageId||!obj(row.receipt))return null;
  const r=row.receipt as Partial<CsvFiscalReceipt>;
