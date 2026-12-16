@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { appConfig } from "@/src/lib/app-config";
+import styles from "../monitoria-mcp.module.css";
 
 export const metadata = { title: "Termos de uso · MonitorIA MCP" };
 
@@ -15,6 +16,7 @@ export default function Page() {
       }}
     >
       <article
+        className={styles.legalDocument}
         style={{
           maxWidth: 820,
           margin: "0 auto",
@@ -29,7 +31,7 @@ export default function Page() {
         <Link href="/integrations/monitoria-mcp">← MonitorIA MCP</Link>
         <h1>Termos de uso da MonitorIA MCP</h1>
         <p>
-          <strong>Última atualização: 30 de setembro de 2026.</strong>
+          <strong>Última atualização: 16 de dezembro de 2026.</strong>
         </p>
         <p>
           Estes termos regulam o uso do conector MonitorIA MCP fornecido por{" "}
@@ -75,10 +77,14 @@ export default function Page() {
             como apoio à consulta e revisão humana, e não como prova conclusiva.
           </p>
           <p>
-            A MonitorIA MCP não deve ser usado para reconhecimento facial,
-            perseguição, discriminação, acusação de conduta criminosa sem
+            A MonitorIA MCP não deve ser usada para vigilância oculta,
+            perseguição, localização ou rastreamento individual não autorizado,
+            identificação civil, reconhecimento facial (não disponibilizado pela
+            integração), discriminação, acusação de conduta criminosa sem
             evidências independentes ou decisão automática de alto impacto sobre
-            uma pessoa.
+            uma pessoa. É proibido usar exclusivamente resultados probabilísticos
+            da IA para avaliação de desempenho ou medida disciplinar. Decisões
+            relevantes exigem revisão humana e evidências adequadas.
           </p>
         </section>
 
@@ -109,7 +115,14 @@ export default function Page() {
             O usuário e a organização responsável pelas câmeras devem possuir
             autorização legítima para instalar, operar e consultar o ambiente
             monitorado, além de cumprir as regras aplicáveis de privacidade,
-            proteção de dados, segurança e retenção.
+            proteção de dados, segurança e retenção. A organização deve definir
+            a finalidade e a base legal do tratamento, informar as pessoas nas
+            áreas monitoradas, estabelecer acesso restrito, obter consentimento
+            quando legalmente exigido e atender solicitações dos titulares.
+            Consulte o <Link href="/aviso-de-monitoramento">modelo de aviso de
+            monitoramento</Link>. Avisos não substituem requisitos de consentimento
+            do aplicativo conectado. A disponibilização desses materiais não
+            comprova que cada instalação cumpre essas obrigações.
           </p>
         </section>
 
