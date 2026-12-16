@@ -25,7 +25,7 @@ create table public.sales_file_receipts (
  terminal_id text not null check (length(terminal_id) between 1 and 60),
  source_sale_id text not null check (length(source_sale_id) between 1 and 120),
  state text not null check (state in ('paid','void','refunded','unpaid')),
- source_closed_at timestamptz not null,
+ source_closed_at timestamptz not null check (isfinite(source_closed_at) and source_closed_at=date_trunc('milliseconds',source_closed_at)),
  profile_revision bigint not null check (profile_revision>0),
  module_revision bigint not null check (module_revision>0),
  binding jsonb not null check (jsonb_typeof(binding)='object'),
@@ -43,6 +43,7 @@ create table public.sales_file_receipts (
  check ((state in ('paid','refunded')) = (receipt->>'receivedAt' is not null))
 );
 create index sales_file_receipts_org_time_idx on public.sales_file_receipts(organization_id,source_closed_at desc);
+create index sales_file_receipts_module_time_idx on public.sales_file_receipts(module_id,source_closed_at desc,storage_id desc);
 alter table public.sales_file_modules enable row level security;
 alter table public.sales_file_receipts enable row level security;
 revoke all on public.sales_file_modules,public.sales_file_receipts from public,anon,authenticated,service_role;
@@ -144,6 +145,36 @@ begin
  end loop;
  return jsonb_build_object('inserted',inserted,'duplicates',duplicates,'conflicts',0,'blocked',0);
 end; $$;
+-- Bounded read for projection qualification only. Scope and grants are
+-- rechecked in the same transaction; rows from retired revisions must not
+-- disappear silently as if no sales existed.
+create function public.sales_file_list_receipts(p_actor uuid,p_org uuid,p_module uuid,p_from timestamptz,p_to timestamptz,
+ p_limit integer,p_before_at timestamptz,p_before_id text) returns jsonb
+language plpgsql security invoker set search_path=pg_catalog as $$
+declare ctx jsonb; rows jsonb;
+begin
+ ctx:=public.sales_file_load_context(p_actor,p_org,p_module);
+ if ctx is null then return null; end if;
+ if p_from is null or p_to is null or not isfinite(p_from) or not isfinite(p_to)
+    or p_from>=p_to or p_to-p_from>interval '31 days'
+    or p_limit is null or p_limit not between 1 and 200
+    or (p_before_at is null)<>(p_before_id is null)
+    or (p_before_at is not null and (not isfinite(p_before_at) or p_before_at<p_from or p_before_at>=p_to
+       or p_before_id !~ '^csv:[0-9a-f]{64}$')) then raise exception 'invalid_file_projection_range'; end if;
+ if exists(select 1 from public.sales_file_receipts r where r.organization_id=p_org and r.module_id=p_module
+   and r.source_closed_at>=p_from and r.source_closed_at<p_to
+   and (r.module_revision<>(ctx->>'moduleRevision')::bigint or r.profile_revision<>(ctx->'profile'->>'revision')::bigint))
+   then raise exception 'file_projection_stale_scope'; end if;
+ select coalesce(jsonb_agg(to_jsonb(r) order by r.source_closed_at desc,r.storage_id desc),'[]'::jsonb) into rows
+ from (select organization_id,module_id,storage_id,branch_code,terminal_id,source_sale_id,state,source_closed_at,module_revision,profile_revision,binding,receipt
+    from public.sales_file_receipts
+    where organization_id=p_org and module_id=p_module and source_closed_at>=p_from and source_closed_at<p_to
+      and (p_before_at is null or (source_closed_at,storage_id)<(p_before_at,p_before_id))
+    order by source_closed_at desc,storage_id desc limit p_limit+1) r;
+ return jsonb_build_object('context',ctx,'rows',rows);
+end; $$;
+revoke all on function public.sales_file_list_receipts(uuid,uuid,uuid,timestamptz,timestamptz,integer,timestamptz,text) from public,anon,authenticated;
+grant execute on function public.sales_file_list_receipts(uuid,uuid,uuid,timestamptz,timestamptz,integer,timestamptz,text) to service_role;
 revoke all on function public.sales_file_guard_revision() from public,anon,authenticated;
 revoke all on function public.sales_file_load_context(uuid,uuid,uuid) from public,anon,authenticated;
 revoke all on function public.sales_file_commit_batch(uuid,uuid,uuid,bigint,bigint,jsonb) from public,anon,authenticated;

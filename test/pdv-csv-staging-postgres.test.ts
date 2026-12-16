@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
+import {loadFileReceiptProjectionPage} from "../src/pdv/file-receipt-read";
 import {createCsvRpcRepository} from "../src/pdv/csv-daily-rpc-repository";
 import {importAuthorizedDailyCsv,type CsvImportContext} from "../src/pdv/csv-daily-ingestion";
 const id=(n:number)=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -34,6 +35,11 @@ test("staging SQL scopes grants, stores unpaid without payment, deduplicates and
   await db.query("insert into sales_file_modules(id,organization_id,enabled,paused,approved,profile,grants) values($1,$2,true,false,true,$3::jsonb,$4::jsonb)",[scope.moduleId,scope.organizationId,JSON.stringify(profile),JSON.stringify([grant])]);
   const privileges=(await db.query<{anon:boolean;authenticated:boolean;rls:boolean}>("select has_function_privilege('anon','public.sales_file_commit_batch(uuid,uuid,uuid,bigint,bigint,jsonb)','execute') anon,has_table_privilege('authenticated','public.sales_file_receipts','select') authenticated,(select bool_and(relrowsecurity) from pg_class where oid in ('sales_file_receipts'::regclass,'sales_file_modules'::regclass)) rls")).rows[0];
   assert.deepEqual(privileges,{anon:false,authenticated:false,rls:true});
+  const readPrivileges=(await db.query<{anon:boolean;authenticated:boolean;service:boolean}>(
+   "select has_function_privilege('anon','public.sales_file_list_receipts(uuid,uuid,uuid,timestamptz,timestamptz,integer,timestamptz,text)','execute') anon,"+
+   "has_function_privilege('authenticated','public.sales_file_list_receipts(uuid,uuid,uuid,timestamptz,timestamptz,integer,timestamptz,text)','execute') authenticated,"+
+   "has_function_privilege('service_role','public.sales_file_list_receipts(uuid,uuid,uuid,timestamptz,timestamptz,integer,timestamptz,text)','execute') service")).rows[0];
+  assert.deepEqual(readPrivileges,{anon:false,authenticated:false,service:true});
   await db.exec("set role service_role");
   const repo=createCsvRpcRepository(async(name,args)=>{try{
    const params=name==="sales_file_load_context"?[args.p_actor,args.p_org,args.p_module]:[args.p_actor,args.p_org,args.p_module,args.p_module_revision,args.p_profile_revision,JSON.stringify(args.p_receipts)];
@@ -47,8 +53,31 @@ test("staging SQL scopes grants, stores unpaid without payment, deduplicates and
   const conflict=await importAuthorizedDailyCsv(file(row(1,9),row(3)),scope,repo);assert.equal(conflict.conflicts,1);assert.equal(conflict.blocked,1);
   assert.equal((await db.query<{n:number}>("select count(*)::int n from sales_file_receipts")).rows[0].n,2);
   assert.equal((await db.query<{paid:string|null}>("select receipt->>'receivedAt' paid from sales_file_receipts where state='unpaid'")).rows[0].paid,null);
-  await db.query("update sales_file_modules set paused=true,revision=2 where id=$1",[scope.moduleId]);
+  // Exercise the real SQL read and projection on the same committed rows:
+  // keyset cursor advances over a paid and non-paid row at identical times.
+  const projectionRpc:Parameters<typeof loadFileReceiptProjectionPage>[1]=async(_name,args)=>{try{
+    const q=await db.query<{data:unknown}>("select public.sales_file_list_receipts($1,$2,$3,$4,$5,$6,$7,$8) data",
+     [args.p_actor,args.p_org,args.p_module,args.p_from,args.p_to,args.p_limit,args.p_before_at,args.p_before_id]);
+    return {data:q.rows[0].data,error:null};
+   }catch(error){return {data:null,error};}};
+  const input={...scope,from:"2026-12-16T00:00:00Z",to:"2026-12-17T00:00:00Z",limit:1};
+  assert.equal(await loadFileReceiptProjectionPage({...input,actorId:id(8)},projectionRpc),null);
+  const empty=await loadFileReceiptProjectionPage({...input,from:"2026-12-17T00:00:00Z",to:"2026-12-18T00:00:00Z"},projectionRpc);
+  assert.deepEqual(empty,{sales:[],nonPaymentReview:[],nextCursor:null});
+  const invalidLimit=await projectionRpc("sales_file_list_receipts",{p_actor:scope.actorId,p_org:scope.organizationId,p_module:scope.moduleId,
+   p_from:input.from,p_to:input.to,p_limit:201,p_before_at:null,p_before_id:null});
+  assert.ok(invalidLimit.error);
+  const page=await loadFileReceiptProjectionPage(input,projectionRpc);assert.ok(page?.nextCursor);
+  const second=await loadFileReceiptProjectionPage({...input,before:page.nextCursor},projectionRpc);assert.ok(second);
+  assert.equal(second.nextCursor,null);
+  assert.equal(page.sales.length+second.sales.length,1);
+  assert.equal(page.nonPaymentReview.length+second.nonPaymentReview.length,1);
+  assert.equal([...page.sales,...second.sales][0].sale.registeredUnits,"1.000");
+  await db.query("update sales_file_modules set revision=2 where id=$1",[scope.moduleId]);
+  await assert.rejects(loadFileReceiptProjectionPage(input,projectionRpc),/file_projection_unavailable/);
+  await db.query("update sales_file_modules set paused=true,revision=3 where id=$1",[scope.moduleId]);
   await assert.rejects(importAuthorizedDailyCsv(file(row(3)),scope,repo));
+  assert.equal(await loadFileReceiptProjectionPage(input,projectionRpc),null);
   await db.exec("reset role");
  }finally{await db.close();}
 });
