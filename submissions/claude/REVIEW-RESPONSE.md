@@ -5,7 +5,7 @@ Feedback: *“Watches or records someone else; nothing says they are told.”*
 Two versions. Send **only one**, and only with the owner’s authorization:
 
 - **§B — clarification request (usable now):** the listing text is fixed, the substantive question remains open.
-- **§A — resubmission response:** use only after the aggregated data profile (B1) and the frontend changes F1–F3 are deployed and verified. Until then, §A would claim controls that do not exist.
+- **§A — resubmission response:** use only after the aggregated data profile (B1) is deployed and verified. F1–F3 are already live (16 Dec 2026, `ade25e4`), but B1 is not; until it is, §A would claim controls that do not exist.
 
 Do not state anywhere that Anthropic has approved anything.
 
@@ -25,10 +25,11 @@ How the connector works today:
 - Most answers are operational and aggregated: opening and closing times, door and gate states, service and delivery counts, process steps and camera-health alerts.
 - Some tools also return probable, short-term visual matches of people within the same camera (non-biometric descriptors such as clothing color, a probable role such as staff or customer, and service periods), and images on explicit request through links that expire after about 5 minutes. There is no facial recognition, biometric template, civil identity, emotion recognition or plate reading.
 
-What we changed in the listing:
+What we changed in the listing and on our public pages:
 
-- It now states that the organization operating the cameras is the data controller and must inform employees, customers and visitors, and obtain consent where the law requires it. It links our printable signage template (https://monitoria.cam/aviso-de-monitoramento).
+- The listing now states that the organization operating the cameras is the data controller and must inform employees, customers and visitors, and obtain consent where the law requires it. It links our printable signage template (https://monitoria.cam/aviso-de-monitoramento).
 - It prohibits covert surveillance, stalking, tracking a specific person, identification and automated employment decisions, and requires human review of probabilistic results.
+- The public connector page (https://monitoria.cam/integrations/monitoria-mcp) now has a section on people in the images ("Pessoas nas imagens e privacidade") with the same points. It also says that MonitorIA does not automatically verify that notices were posted or delivered, or that each person consented. The connector privacy policy names Claude (Anthropic) as a recipient and lists every category of person-related data that the tools return. The support page lists our official contact channels.
 
 Our own data-protection program: MonitorIA acts as processor for its customers under a data processing agreement (https://monitoria.cam/dpa), with published privacy, retention and subprocessor policies, and Brazilian data protection law (LGPD) controls. There is no facial recognition or biometric template anywhere in the product.
 

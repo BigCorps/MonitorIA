@@ -103,7 +103,7 @@ Portal answers: Authentication requirement → **Required**; method → **OAuth 
 
 ## 11. Support
 
-- Support page: https://monitoria.cam/integrations/monitoria-mcp/support (must show the official channel before resubmission — FRONTEND F1)
+- Support page: https://monitoria.cam/integrations/monitoria-mcp/support (official channels published 16 Dec 2026 — FRONTEND F1 done)
 - Contact for review updates: the company e-mail registered in the portal.
 
 ## 12. Required URLs

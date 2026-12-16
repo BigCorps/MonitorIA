@@ -15,7 +15,7 @@
 | Sem segredos, JWT, `service_role`, RTSP, URLs assinadas | script + teste | OK |
 | Sem `.app.json`, `apps`, hooks, skills, `test_credentials` | script + teste | OK |
 | Casos de revisão: 5 positivos + 3 negativos com ferramentas existentes | teste | OK |
-| URLs de site/privacidade/termos/suporte respondem 200 | probe | OK, **mas suporte tem texto provisório (F1)** |
+| URLs de site/privacidade/termos/suporte respondem 200 | probe | OK — F1 publicado; probe sem `[BLOCK]` em 16/12/2026 (`ade25e4`) |
 | Reprodutibilidade | dois builds → mesmo SHA | OK |
 
 

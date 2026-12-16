@@ -18,10 +18,10 @@
 
 ## Pré-requisitos externos antes do upload
 
-- [ ] **F1**: página de suporte com contato real (hoje mostra texto provisório; `supportURL` está no manifesto).
-- [ ] **F3**: política MCP declara as categorias realmente retornadas (descritores de aparência, papel provável, padrões da equipe) — a revisão rejeita dados não declarados.
-- [ ] B2 (recomendado): `get_event_details` sem colunas internas.
-- [ ] Domínio: `/.well-known/openai-apps-challenge` responde 200 (verificado em 16/12/2026).
+- [x] **F1**: página de suporte com canais oficiais (e-mail, WhatsApp, privacidade, segurança) e revogação — publicada pela PR #333 (`ade25e4`), conferida em produção em 16/12/2026.
+- [x] **F3**: política MCP declara as categorias realmente retornadas (descritores visuais não biométricos, papéis operacionais prováveis, padrões habituais da equipe, faixa etária probabilística) e os destinatários OpenAI e Anthropic — publicada (`ade25e4`), conferida em produção.
+- [ ] ~~B2~~ Não será feito nesta etapa: o responsável decidiu não alterar o backend (16/12/2026). As categorias retornadas estão declaradas na política (F3).
+- [x] Domínio: `/.well-known/openai-apps-challenge` responde 200 (verificado de novo em 16/12/2026, após o deploy de `ade25e4`).
 - [x] Conta de revisão com dados fictícios já cadastrada no portal na submissão inicial (credenciais só no dashboard, nunca no ZIP). Confirmar antes do upload que ela continua sem MFA e com senha válida.
 - [ ] Vídeo de demonstração acessível, se o portal exigir nova revisão completa (`--with-review --demo-url`).
 

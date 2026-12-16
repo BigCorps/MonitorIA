@@ -53,7 +53,7 @@ A descoberta anônima expõe apenas metadados de protocolo (nome do servidor, in
 | T5 | `code_challenge_methods_supported` inclui `plain` além de `S256` | Clientes OpenAI/Claude usam S256; `plain` é configuração do Supabase | Registrado; sem ação no MCP |
 | T6 | `docs/INTEGRACAO-MCP-E-ASSISTENTE.md` ainda cita “14 ferramentas congeladas” e trata a marca no masculino | Documentação desatualizada | Atualizar em tarefa de documentação |
 | T7 | Pesquisa por texto em `search_events` + `has_people` e continuidade de pessoas permitem localizar aparições prováveis de alguém por aparência | Ponto central da revisão Anthropic | `claude/POLICY-COMPLIANCE.md` |
-| T8 | Página de suporte em produção exibe texto provisório e nenhum contato | Bloqueia as duas submissões | `FRONTEND-CHANGES-REQUIRED.md` F1 |
+| T8 | Página de suporte em produção exibia texto provisório e nenhum contato | **Resolvido** — F1 publicado em `ade25e4` (16/12/2026) | `FRONTEND-CHANGES-REQUIRED.md` F1 |
 
 ## Testes executados
 

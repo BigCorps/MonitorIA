@@ -1,5 +1,7 @@
 # Mudanças de frontend necessárias (para o agente responsável)
 
+> **Status em 16/12/2026:** F1–F5 implementados pela PR #333 (`f22280df`, merge `ade25e42`), publicados e conferidos em produção por leitura anônima (probe sem `[BLOCK]` e conferência de texto página a página, ver `CROSS-PLATFORM-VALIDATION.md` §2). A tela de consentimento autenticada (F4) só foi conferida no código e na mensagem pública de solicitação inválida. F6 depende de B1, que não será feito nesta etapa. As especificações abaixo ficam como registro.
+
 Nada aqui foi alterado nesta branch. Cada item depende de aprovação do responsável. Textos em PT-BR, sempre “a MonitorIA” no feminino (AGENTS.md §8.1). Executar depois `node --import tsx --test test/mcp-*.test.ts` e a busca regressiva de gênero.
 
 ## F1 — Página de suporte com texto provisório · **P0 (bloqueia OpenAI e Claude)**

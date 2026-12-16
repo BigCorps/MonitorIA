@@ -1,15 +1,15 @@
 # Submissões públicas da MonitorIA — OpenAI e Claude
 
-Preparado em 16/12/2026 sobre `main` @ `827666a4e6268517bda2a373dfacd815f16e30eb`. Um único servidor MCP: `https://monitoria.cam/mcp` (17 ferramentas somente leitura, OAuth 2.1 + PKCE + DCR via Supabase).
+Preparado em 16/12/2026 sobre `main` @ `827666a4`; atualizado com a `main` @ `ade25e42` (F1–F5 publicados). Um único servidor MCP: `https://monitoria.cam/mcp` (17 ferramentas somente leitura, OAuth 2.1 + PKCE + DCR via Supabase).
 
-Esta pasta contém apenas materiais de submissão, scripts de validação e especificações. **Nenhum arquivo de app/, src/, supabase/, agent/ foi alterado.** Nada foi enviado aos portais, publicado ou implantado.
+Esta pasta contém apenas materiais de submissão, scripts de validação e especificações. **Este PR não altera app/, src/, supabase/ nem agent/** (as páginas públicas vieram da PR #333). Nada foi enviado aos portais, publicado ou implantado.
 
 ## Status
 
 | Entrega | Classificação | O que falta |
 |---|---|---|
-| **OpenAI** — ZIPs 1.0.3 construídos a partir do 1.0.2 aprovado (recuperação mínima com `type: http`, recomendada; transparência; reserva sem `type`) | **Artefatos validados; aguardando alteração externa** | (1) OpenAI restaurar a associação do MCP migrado (chamado #17823458) e confirmar `type: http`; (2) F1 suporte e F3 privacidade no frontend |
-| **Claude** — listagem e pedido de esclarecimento | **Pendente de correção do frontend** e **de resposta da Anthropic** | F1, F2, F3; enviar o pedido de esclarecimento (Opção B: o responsável não pretende implementar B1 agora) e reenviar a listagem só com autorização |
+| **OpenAI** — ZIPs 1.0.3 construídos a partir do 1.0.2 aprovado (recuperação mínima com `type: http`, recomendada; transparência; reserva sem `type`) | **Artefatos validados; aguardando alteração externa** | OpenAI restaurar a associação do MCP migrado e confirmar `type: http` e o bloco `auth` (chamado #17823458). F1 e F3 publicados em 16/12/2026 |
+| **Claude** — listagem e pedido de esclarecimento | **Pronta para envio do pedido de esclarecimento; aguardando resposta da Anthropic** | F1–F5 publicados em 16/12/2026. Falta, com autorização: enviar `REVIEW-RESPONSE.md` §B (Opção B, sem B1) e, depois da resposta, reenviar a listagem e executar os casos no Claude |
 
 ## Estrutura
 

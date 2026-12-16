@@ -1,6 +1,6 @@
 # Validação compartilhada OpenAI + Claude
 
-Data: 16/12/2026 · Base `827666a4` · Mesmo servidor `https://monitoria.cam/mcp` para as duas plataformas.
+Data: 16/12/2026 · Base `827666a4`; revalidado sobre `ade25e42` (F1–F5 publicados) · Mesmo servidor `https://monitoria.cam/mcp` para as duas plataformas.
 
 ## 1. Testes do repositório
 
@@ -8,7 +8,7 @@ Data: 16/12/2026 · Base `827666a4` · Mesmo servidor `https://monitoria.cam/mcp
 node --import tsx --test test/mcp-*.test.ts test/assistant-mcp-guidance.test.ts
 ```
 
-Resultado: **39/39 aprovados** (29 existentes + 10 em `test/mcp-directory-submissions.test.ts`, incluindo as três variantes de ZIP e a regra de `type` do `.mcp.json`). `npx tsc --noEmit`: sem erros.
+Resultado sobre `ade25e42`: **46/46 aprovados** (36 da `main`, incluindo `test/mcp-directory-frontend.test.ts` da PR #333, + 10 em `test/mcp-directory-submissions.test.ts`, com as três variantes de ZIP e a regra de `type` do `.mcp.json`). `npx tsc --noEmit`: sem erros.
 Não executados (fora do escopo, AGENTS.md §9): `npm run build` completo, suítes PDV/Agent, builds Windows/Linux, workflows de release.
 
 ## 2. Probe público ao vivo
@@ -45,14 +45,27 @@ Somente requisições anônimas; nenhuma ferramenta executada com sucesso; nada 
 [ok   ] página terms                                 HTTP 200 https://monitoria.cam/integrations/monitoria-mcp/terms
 [ok   ] página support                               HTTP 200 https://monitoria.cam/integrations/monitoria-mcp/support
 [ok   ] página aviso                                 HTTP 200 https://monitoria.cam/aviso-de-monitoramento
-[BLOCK] suporte sem texto provisório                 texto provisório presente
-[BLOCK] suporte com contato verificável              
-[warn ] privacidade cita Claude/Anthropic            
-[warn ] página MCP cita Claude                       
-[warn ] página MCP com aviso às pessoas monitoradas  
+[ok   ] suporte sem texto provisório                 ok
+[ok   ] suporte com contato verificável              
+[ok   ] privacidade cita Claude/Anthropic            
+[ok   ] página MCP cita Claude                       
+[ok   ] página MCP com aviso às pessoas monitoradas  
 
-2 achado(s) bloqueante(s).
+0 achado(s) bloqueante(s).
 ```
+
+### Conferência de conteúdo em produção (leitura anônima, 16/12/2026, depois do deploy de `ade25e42`)
+
+| Item | Página | Conferido no texto publicado | Resultado |
+|---|---|---|---|
+| F1 | `/integrations/monitoria-mcp/support` | “Canais de atendimento”: link de e-mail, WhatsApp oficial, privacidade, segurança; “Não envie senhas…”; “Revogar uma conexão” → Conexões MCP; sem “substitua este parágrafo” | OK |
+| F2 | `/integrations/monitoria-mcp` | Seção “Pessoas nas imagens e privacidade”: responsabilidade da organização, aviso, consentimento quando exigido, modelo de aviso, “não verifica automaticamente”, sem reconhecimento facial, sem rastreamento individual, ChatGPT (OpenAI) e Claude (Anthropic) como destinatários; hero cita “ChatGPT, Claude e outros clientes” | OK |
+| F3 | `/integrations/monitoria-mcp/privacy` | Claude/Anthropic e ChatGPT/OpenAI; “descritores visuais”, “papéis operacionais prováveis”, “Padrões habituais da equipe”, faixa etária probabilística; seção “Pessoas que aparecem nas imagens”; “Última atualização: 16 de dezembro de 2026” | OK |
+| F4 | `/oauth/consent` | Mensagem pública de solicitação inválida genérica (“…a partir do aplicativo de inteligência artificial…”). A tela autenticada só foi conferida no código (`ade25e42`) | OK parcial — conferir num fluxo real |
+| F5 | `/integrations/monitoria-mcp/terms`, `/termos` | Sem “não deve ser usado”/“é fornecido”; usos proibidos incluem vigilância | OK |
+| Domínio OpenAI | `/.well-known/openai-apps-challenge` | HTTP 200 | OK |
+
+Os três e-mails institucionais (`legalEmail`, `privacyEmail`, `securityEmail`) apontam hoje para o mesmo endereço em `src/lib/app-config.ts`; não é um bloqueio.
 
 ## 3. Build do pacote OpenAI
 
@@ -60,7 +73,7 @@ Somente requisições anônimas; nenhuma ferramenta executada com sucesso; nada 
 python3 -I submissions/scripts/build_openai_package.py --check-only
 ```
 
-Usa `openai/original/` como fonte de identidade e reproduz as três variantes:
+Usa `openai/original/` como fonte de identidade e reproduz as três variantes (mesmos SHA-256 de `artifacts/SHA256SUMS`, revalidado sobre `ade25e42`):
 
 ```text
 OK monitoria-openai-plugin-1.0.3-minimal-http.zip sha256=3972c6e7add9edfc29c6cc2ace2c599261727c31ab7e86242d28e8a7015388b1 bytes=2179 altera=[mcpServers, version]
