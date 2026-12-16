@@ -1,4 +1,4 @@
-# Pacote OpenAI — original 1.0.2 × atualizado 1.0.3
+# Pacote OpenAI — original 1.0.2 × variantes 1.0.3
 
 ## Original aprovado (1.0.2) — conferido
 
@@ -27,22 +27,45 @@ Os valores aprovados foram mantidos. O ícone vem do original, sem alterar nenhu
 | Formato do pacote aprovado | **Mesmo** | Diferente |
 | Aceito para atualização | Sim (documentação vigente) | Sim, recomendado para pacotes **novos** |
 | Identidade | `name` + `interface` no mesmo lugar do aprovado | `extensions.com.openai.interface`; se presente, ignora `.codex-plugin` |
-| MCP | `mcpServers: "./.mcp.json"`, entrada sem `type` | `mcp.json` com `$schema` e `type: "streamable-http"` obrigatórios |
+| MCP | `mcpServers: "./.mcp.json"`; `type` da entrada: `"http"` (orientação do suporte) ou ausente (exemplo público) | `mcp.json` com `$schema` e `type: "streamable-http"` obrigatórios |
 | Risco | Menor: só acrescenta a declaração que faltava | Mudar o formato num registro migrado acrescenta uma variável a um fluxo já instável |
 
 Os formatos não foram misturados: não há `plugin.json` na raiz nem `$schema`.
 
-## Mudanças em relação ao 1.0.2 (diferença completa gerada por `--original`)
+## `type` do servidor no `.mcp.json` Codex
 
-| Campo | 1.0.2 | 1.0.3 | Motivo |
+| Fonte | O que diz |
+|---|---|
+| Orientação do suporte OpenAI (relatada pelo responsável em 16/12/2026; texto não anexado a esta branch) | incluir `"type": "http"` na entrada do servidor |
+| Documentação pública de plugins (formato Codex) | o exemplo de `.mcp.json` traz `url` e `extensions.com.openai.auth`, **sem `type`**; nenhum código de erro publicado trata de transporte ausente |
+| Documentação pública (formato portátil) | `type: "streamable-http"` obrigatório — **não** se aplica ao `.mcp.json` Codex |
+| Pacotes públicos aceitos consultados | formato Codex sem `type`; formato portátil com `"streamable-http"`; nenhum com `"http"` |
+
+Conclusão: a documentação pública não exige `type` no formato Codex, mas também não o proíbe; `"http"` é o valor usado pelo formato `.mcp.json` de clientes MCP para servidores remotos Streamable HTTP. Como o pedido veio do suporte, a **fonte e as variantes principais usam `"type": "http"`**; a variante sem `type` fica pronta como reserva, caso o portal recuse o campo. O validador aceita `"http"` ou ausente e recusa `"streamable-http"`/`"sse"` no formato Codex (valores do formato portátil ou de transporte obsoleto). **Pendente:** anexar ao chamado/handoff o texto exato da orientação do suporte.
+
+## Variantes geradas (todas a partir do ZIP 1.0.2 do repositório)
+
+| Variante | ZIP | Campos alterados em relação ao 1.0.2 | Uso |
 |---|---|---|---|
-| `version` | 1.0.2 | 1.0.3 | Atualização exige versão nova |
-| `mcpServers` | ausente | `./.mcp.json` | Erro “This package omits the plugin's existing MCP” |
-| `.mcp.json` | ausente | 1 servidor `monitoria` → `https://monitoria.cam/mcp` | Mesma origem aprovada |
-| `interface.longDescription` | texto aprovado | texto aprovado **+ um parágrafo** (somente leitura, sem identidade/reconhecimento facial, aviso às pessoas, revisão humana) | Transparência; mesma linha da correção Claude |
-| `extensions.com.openai.publication.release_notes` | ausente | presente | Recomendado |
+| **Mínima + `type: http`** | `monitoria-openai-plugin-1.0.3-minimal-http.zip` | `version`, `mcpServers` | **Recomendada para a recuperação** |
+| Transparência + `type: http` | `monitoria-openai-plugin-1.0.3-transparency-http.zip` | `version`, `mcpServers`, `interface.longDescription`, `extensions.com.openai.publication.release_notes` | Atualização de listagem, depois da recuperação |
+| Mínima sem `type` | `monitoria-openai-plugin-1.0.3-minimal-notype.zip` | `version`, `mcpServers` | Reserva, se o portal recusar `type` |
 
-Nenhum outro campo mudou. Não há `review.*` no ZIP: os casos e a conta de demonstração já aprovados continuam no portal; `--with-review --demo-url` embute `review/test-cases.json` só se o portal pedir.
+Nas três: mesmo `name`, autor, `developerName`, `shortDescription`, categoria, `capabilities: []`, prompts, quatro URLs e ícone byte a byte; mesmo `.mcp.json` (chave `monitoria`, `oauth`/DCR) exceto pelo `type`. O script recusa qualquer campo alterado fora da lista permitida de cada variante. Na variante mínima o `plugin.json` é o original com a linha `version` trocada e a linha `mcpServers` acrescentada logo depois, com a mesma serialização (diff de 2 linhas).
+
+### Mínima × transparência
+
+| Critério | Mínima | Transparência |
+|---|---|---|
+| Resolve “This package omits the plugin's existing MCP” | Sim | Sim |
+| Toca metadados aprovados da listagem | Não | Sim (`longDescription`) |
+| Superfície para nova revisão de listagem | Só a declaração MCP | Declaração MCP + texto público |
+| Variáveis num fluxo de migração já instável | 1 (MCP) | 2 (MCP + texto) |
+| Divulga aviso às pessoas e limites probabilísticos no diretório | Não (continuam nas páginas de privacidade/termos) | Sim |
+
+Recomendação: enviar primeiro a **mínima com `type: http`** para recuperar a publicação do 1.0.2 com a menor diferença possível; publicar a transparência como 1.0.4 em seguida (o script aceita só a troca de `version` na fonte), ou antes se a revisão da OpenAI pedir. Nada disso omite capacidade: as 17 ferramentas e os escopos são os mesmos em todas as variantes.
+
+Não há `review.*` nos ZIPs: os casos e a conta de demonstração já aprovados continuam no portal; `--with-review --demo-url` embute `review/test-cases.json` só se o portal pedir (saída em `artifacts/custom/`).
 
 Sem `.app.json`, `apps`, hooks, skills, `headers`, chaves ou segredos.
 

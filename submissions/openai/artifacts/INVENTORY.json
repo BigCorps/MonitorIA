@@ -1,28 +1,6 @@
 {
-  "zip": "monitoria-openai-plugin-1.0.3.zip",
-  "sha256": "56c2164701b4bbc5ae64267f6dd5aafaf7db52657f5905d50f37616f0e043374",
-  "bytes": 2730,
   "format": "codex-compatibility (.codex-plugin/plugin.json + .mcp.json)",
-  "provisional": false,
   "review_embedded": false,
-  "entries": [
-    {
-      "path": ".codex-plugin/plugin.json",
-      "bytes": 2893,
-      "sha256": "8bf6aa4e970b8aed52452316bb8bceaf067f43ae9f41da48bca7fb56b87ac6c5"
-    },
-    {
-      "path": ".mcp.json",
-      "bytes": 631,
-      "sha256": "b62acc559891cc0a661328241f3eae74cd5b6ca4937f38b8f0fada65db5542f4"
-    },
-    {
-      "path": "assets/monitoria-icon.svg",
-      "bytes": 1793,
-      "sha256": "dea8f36447f07ef6148ed204a3cdeaf374ce1f4259089ea3754f0df65dcaa0d3"
-    }
-  ],
-  "warnings": [],
   "original": {
     "path": "app-6a7212127dd881919903838689b8156b-1.0.2.zip",
     "sha256": "b38bcd68219ff35069bfce74e4b7c5b6738b398d020a13fb2a13cae6f9403d14",
@@ -33,21 +11,126 @@
     ],
     "has_mcp_declaration": false
   },
-  "original_vs_updated": [
+  "original_icon_sha256": "dea8f36447f07ef6148ed204a3cdeaf374ce1f4259089ea3754f0df65dcaa0d3",
+  "variants": [
     {
-      "field": "mcpServers",
-      "original": null,
-      "updated": "./.mcp.json"
+      "zip": "monitoria-openai-plugin-1.0.3-minimal-http.zip",
+      "variant": "minimal",
+      "transport_type": "http",
+      "sha256": "3972c6e7add9edfc29c6cc2ace2c599261727c31ab7e86242d28e8a7015388b1",
+      "bytes": 2179,
+      "entries": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "bytes": 1719,
+          "sha256": "82325d2465911e91628b07de1da46a0397b773be5c2a93e9df9ce7e222c9247a"
+        },
+        {
+          "path": ".mcp.json",
+          "bytes": 653,
+          "sha256": "31c195bb685e50a803f2762fa00997e50d0548a6d43fd9f024b7d960a326c957"
+        },
+        {
+          "path": "assets/monitoria-icon.svg",
+          "bytes": 1793,
+          "sha256": "dea8f36447f07ef6148ed204a3cdeaf374ce1f4259089ea3754f0df65dcaa0d3"
+        }
+      ],
+      "original_vs_updated": [
+        {
+          "field": "mcpServers",
+          "original": null,
+          "updated": "./.mcp.json"
+        },
+        {
+          "field": "version",
+          "original": "1.0.2",
+          "updated": "1.0.3"
+        }
+      ]
     },
     {
-      "field": "version",
-      "original": "1.0.2",
-      "updated": "1.0.3"
+      "zip": "monitoria-openai-plugin-1.0.3-transparency-http.zip",
+      "variant": "transparency",
+      "transport_type": "http",
+      "sha256": "fe3a7af22d3cd6c11f3084e2b50ac7b4efc4ba08b51f99db719c5858103e32bc",
+      "bytes": 2732,
+      "entries": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "bytes": 2893,
+          "sha256": "8bf6aa4e970b8aed52452316bb8bceaf067f43ae9f41da48bca7fb56b87ac6c5"
+        },
+        {
+          "path": ".mcp.json",
+          "bytes": 653,
+          "sha256": "31c195bb685e50a803f2762fa00997e50d0548a6d43fd9f024b7d960a326c957"
+        },
+        {
+          "path": "assets/monitoria-icon.svg",
+          "bytes": 1793,
+          "sha256": "dea8f36447f07ef6148ed204a3cdeaf374ce1f4259089ea3754f0df65dcaa0d3"
+        }
+      ],
+      "original_vs_updated": [
+        {
+          "field": "extensions.com.openai.publication.release_notes",
+          "original": null,
+          "updated": "Restaura a declaração do servidor MCP existente (https://monitoria.cam/mcp) com OAuth 2.1, PKCE S256 e registro dinâmico de cliente, conforme o formato de pacote vigente. Acrescenta à descrição os avisos de privacidade, os limites probabilísticos e a responsabilidade da organização pelo aviso às pessoas monitoradas. Identidade, ferramentas, permissões e endpoint permanecem os mesmos; todas as ferramentas continuam somente leitura."
+        },
+        {
+          "field": "interface.longDescription",
+          "original": "MonitorIA transforma acontecimentos selecionados de câmeras de segurança em uma memória visual pesquisável. O app permite listar locais e câmeras, pesquisar eventos, consultar sessões operacionais, verificar estados visuais, comparar períodos, localizar rotinas, desvios, processos e condições de saúde das câmeras, sempre dentro das organizações autorizadas pelo usuário.",
+          "updated": "MonitorIA transforma acontecimentos selecionados de câmeras de segurança em uma memória visual pesquisável. O app permite listar locais e câmeras, pesquisar eventos, consultar sessões operacionais, verificar estados visuais, comparar períodos, localizar rotinas, desvios, processos e condições de saúde das câmeras, sempre dentro das organizações autorizadas pelo usuário.\n\nTodas as ferramentas são somente leitura: a MonitorIA não apaga registros, não altera configurações e não controla câmeras. Pessoas e veículos são tratados como correspondências visuais prováveis, nunca como identidades; não há reconhecimento facial, identificação civil nem leitura de placas. Imagens só são entregues quando solicitadas, por links temporários. A organização responsável pelas câmeras deve informar as pessoas sobre o monitoramento e obter consentimento quando a lei exigir. Os resultados são probabilísticos e devem ser revisados por uma pessoa antes de decisões relevantes."
+        },
+        {
+          "field": "mcpServers",
+          "original": null,
+          "updated": "./.mcp.json"
+        },
+        {
+          "field": "version",
+          "original": "1.0.2",
+          "updated": "1.0.3"
+        }
+      ]
     },
     {
-      "field": "interface.longDescription",
-      "original": "MonitorIA transforma acontecimentos selecionados de câmeras de segurança em uma memória visual pesquisável. O app permite listar locais e câmeras, pesquisar eventos, consultar sessões operacionais, verificar estados visuais, comparar períodos, localizar rotinas, desvios, processos e condições de saúde das câmeras, sempre dentro das organizações autorizadas pelo usuário.",
-      "updated": "MonitorIA transforma acontecimentos selecionados de câmeras de segurança em uma memória visual pesquisável. O app permite listar locais e câmeras, pesquisar eventos, consultar sessões operacionais, verificar estados visuais, comparar períodos, localizar rotinas, desvios, processos e condições de saúde das câmeras, sempre dentro das organizações autorizadas pelo usuário.\n\nTodas as ferramentas são somente leitura: a MonitorIA não apaga registros, não altera configurações e não controla câmeras. Pessoas e veículos são tratados como correspondências visuais prováveis, nunca como identidades; não há reconhecimento facial, identificação civil nem leitura de placas. Imagens só são entregues quando solicitadas, por links temporários. A organização responsável pelas câmeras deve informar as pessoas sobre o monitoramento e obter consentimento quando a lei exigir. Os resultados são probabilísticos e devem ser revisados por uma pessoa antes de decisões relevantes."
+      "zip": "monitoria-openai-plugin-1.0.3-minimal-notype.zip",
+      "variant": "minimal",
+      "transport_type": null,
+      "sha256": "6b3510afef42d84097632aa177ee67d79a903ffc4c1d48434fc290731639d8e1",
+      "bytes": 2177,
+      "entries": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "bytes": 1719,
+          "sha256": "82325d2465911e91628b07de1da46a0397b773be5c2a93e9df9ce7e222c9247a"
+        },
+        {
+          "path": ".mcp.json",
+          "bytes": 631,
+          "sha256": "b62acc559891cc0a661328241f3eae74cd5b6ca4937f38b8f0fada65db5542f4"
+        },
+        {
+          "path": "assets/monitoria-icon.svg",
+          "bytes": 1793,
+          "sha256": "dea8f36447f07ef6148ed204a3cdeaf374ce1f4259089ea3754f0df65dcaa0d3"
+        }
+      ],
+      "original_vs_updated": [
+        {
+          "field": "mcpServers",
+          "original": null,
+          "updated": "./.mcp.json"
+        },
+        {
+          "field": "version",
+          "original": "1.0.2",
+          "updated": "1.0.3"
+        }
+      ]
     }
-  ]
+  ],
+  "warnings": []
 }

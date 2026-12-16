@@ -8,7 +8,7 @@ Data: 16/12/2026 · Base `827666a4` · Mesmo servidor `https://monitoria.cam/mcp
 node --import tsx --test test/mcp-*.test.ts test/assistant-mcp-guidance.test.ts
 ```
 
-Resultado: **38/38 aprovados** (29 existentes + 9 novos em `test/mcp-directory-submissions.test.ts`). `npx tsc --noEmit`: sem erros.
+Resultado: **39/39 aprovados** (29 existentes + 10 em `test/mcp-directory-submissions.test.ts`, incluindo as três variantes de ZIP e a regra de `type` do `.mcp.json`). `npx tsc --noEmit`: sem erros.
 Não executados (fora do escopo, AGENTS.md §9): `npm run build` completo, suítes PDV/Agent, builds Windows/Linux, workflows de release.
 
 ## 2. Probe público ao vivo
@@ -57,10 +57,18 @@ Somente requisições anônimas; nenhuma ferramenta executada com sucesso; nada 
 ## 3. Build do pacote OpenAI
 
 ```bash
-python3 -I submissions/scripts/build_openai_package.py --original submissions/openai/original/app-6a7212127dd881919903838689b8156b-1.0.2.zip
+python3 -I submissions/scripts/build_openai_package.py --check-only
 ```
 
-Saída atual com o original: `OK monitoria-openai-plugin-1.0.3.zip sha256=56c2164701b4bbc5ae64267f6dd5aafaf7db52657f5905d50f37616f0e043374`; ícone preservado (SHA-256 `dea8f364…aa0d3`); diferença: `version`, `mcpServers`, `longDescription`. Testado também com um ZIP 1.0.2 **sintético** (fora do repositório): preserva `id` e ícone byte a byte e gera a comparação campo a campo; `--with-review` sem `--demo-url` é recusado.
+Usa `openai/original/` como fonte de identidade e reproduz as três variantes:
+
+```text
+OK monitoria-openai-plugin-1.0.3-minimal-http.zip sha256=3972c6e7add9edfc29c6cc2ace2c599261727c31ab7e86242d28e8a7015388b1 bytes=2179 altera=[mcpServers, version]
+OK monitoria-openai-plugin-1.0.3-transparency-http.zip sha256=fe3a7af22d3cd6c11f3084e2b50ac7b4efc4ba08b51f99db719c5858103e32bc bytes=2732 altera=[extensions.com.openai.publication.release_notes, interface.longDescription, mcpServers, version]
+OK monitoria-openai-plugin-1.0.3-minimal-notype.zip sha256=6b3510afef42d84097632aa177ee67d79a903ffc4c1d48434fc290731639d8e1 bytes=2177 altera=[mcpServers, version]
+```
+
+Ícone preservado byte a byte (SHA-256 `dea8f364…aa0d3`). Na variante mínima, `diff` do `plugin.json` contra o original: só a linha `version` trocada e a linha `mcpServers` acrescentada. O validador recusa `type` `"streamable-http"`/`"sse"` no formato Codex e qualquer campo alterado fora da lista permitida da variante.
 
 ## 4. Inspeção somente leitura em produção (Supabase)
 
@@ -79,7 +87,23 @@ Nenhum dado pessoal foi lido; nenhuma escrita.
 - A listagem Claude e o manifesto OpenAI descrevem as mesmas 17 ferramentas somente leitura e os mesmos limites.
 - Conflito potencial: a restrição B1 (perfil agregado) recomendada para o Claude afetaria também novas conexões OpenAI. Por isso ela é proposta por concessão, explícita e verificável, com concessões existentes inalteradas — nunca por detecção de plataforma.
 
-## 6. Pendências que dependem de acesso externo
+## 6. GitHub Actions — run 49858863631 (PR #332)
+
+Workflow “Validate Web App” (`.github/workflows/validate-web.yml`), job “check + test + build”, falhou na etapa **Tests** com a HEAD do PR `8df5f96`. Comparação com a `main` no mesmo SHA base `827666a4` (run 49835751300, push):
+
+| Run | SHA | Testes | Aprovados | Falhas |
+|---|---|---|---|---|
+| 49835751300 (`main`) | `827666a4` | 2.131 | 2.097 | 27 |
+| 49858863631 (PR #332) | `8df5f96` | 2.140 | 2.105 | 28 |
+
+- Os 9 testes a mais do PR são os de `test/mcp-directory-submissions.test.ts`; todos passaram, assim como as demais suítes MCP.
+- As **27 falhas da `main` são idênticas nas duas execuções** e já existiam antes deste PR (execuções anteriores da `main` também falham na etapa Tests). Arquivos: `pdv-visual-queue-postgres` (3), `first-access-guidance` (2), `vip-gate6`, `storage-streaming`, `phase12-launch-gate-intelligent-alerts`, `pdv-visual-storage`, `pdv-visual-calibration`, `pdv-unified-visual-estimate`, `pdv-temporal-storage-postgres`, `pdv-temporal-reconciliation-postgres`, `pdv-sale-expanded-and-navigation`, `pdv-sale-evidence-independence`, `pdv-legal-sync-and-vision`, `pdv-difference-pagination-ties`, `pdv-current-stack-roundtrip`, `meeting-child-search-ux`, `landing-differentials`, `cloud-assisted-integration`, `avisos-phone-otp-consent`, `avisos-one-click-customer-flow`, `avisos-customer-ux`, `agent-0104-http-routes-pglite`, `agent-0104-api-auth-coverage`, `admin-video-lab`.
+- A 28ª falha, “RTSP público com ou sem autenticação; cifra ligada a job/request” (`test/cloud-rtsp-source-seal.test.ts:18`, *Missing expected exception*), passou na `main` e é **intermitente**: localmente, sem nenhuma alteração, falhou em 3 de 10 execuções. Causa provável: o teste adultera o último caractere base64url do selo, e às vezes a troca atinge apenas bits de preenchimento, de modo que o selo continua válido.
+- O PR altera somente `submissions/` e um teste novo; não toca nenhum arquivo dessas suítes.
+
+**Conclusão:** as falhas são preexistentes ou intermitentes e não têm relação com este PR. Por instrução do responsável, não foram corrigidas aqui (Agent, PDV, Avisos e demais funcionalidades ficam fora do escopo). Recomenda-se tratá-las em tarefa própria; enquanto isso, o check “Validate Web App” não serve como sinal de regressão para PRs.
+
+## 7. Pendências que dependem de acesso externo
 
 - Contas de teste para isolamento ponta a ponta com duas organizações, expiração de token e revogação real.
 - Testes no ChatGPT e no Claude como conectores, nas superfícies exigidas.

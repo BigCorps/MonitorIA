@@ -4,10 +4,11 @@
 
 - [x] Declaração MCP restaurada (`mcpServers` + `.mcp.json`, mesma URL aprovada).
 - [x] `auth` completo e coerente com o servidor (`oauth`, DCR, URLs reais do Supabase, `resource`).
-- [x] Identidade: mesmo `name`; ícone e `id` preservados automaticamente com `--original`.
+- [x] Identidade: mesmo `name`; ícone e `id` preservados automaticamente a partir de `original/`.
+- [x] `.mcp.json` com `"type": "http"` (orientação do suporte) e variante de reserva sem `type`.
 - [x] Sem `.app.json`, hooks, skills, `headers`, segredos ou URLs assinadas.
 - [x] ZIP determinístico + SHA-256 + inventário.
-- [x] Build com o ZIP 1.0.2 original: identidade e ícone preservados; diferença restrita a `version`, `mcpServers` e um parágrafo da `longDescription` (`INVENTORY.json`).
+- [x] Três variantes a partir do ZIP 1.0.2 original (`PACKAGE-COMPARISON.md`): **mínima + http** (só `version` e `mcpServers`), transparência + http, mínima sem `type`.
 
 ## Problema da plataforma (não resolvível pelo pacote)
 
@@ -25,10 +26,10 @@
 
 ## Sequência quando a OpenAI liberar
 
-1. Confirmar com o suporte a chave do servidor e o `auth.type` esperados; ajustar `.mcp.json` se necessário e reconstruir.
-2. `python3 -I submissions/scripts/build_openai_package.py --original submissions/openai/original/app-6a7212127dd881919903838689b8156b-1.0.2.zip` → sem erros (só necessário se a fonte mudar).
+1. Confirmar com o suporte a chave do servidor, o `auth.type` e o `type` (`"http"`) esperados; ajustar `.mcp.json` se necessário e reconstruir.
+2. `python3 -I submissions/scripts/build_openai_package.py --check-only` → sem erros e mesmos SHA-256 de `artifacts/SHA256SUMS`.
 3. `python3 -I submissions/scripts/probe_mcp_public.py` → sem `[BLOCK]`.
-4. No dashboard: abrir o plugin existente → **Upload plugin to make changes** → enviar `artifacts/monitoria-openai-plugin-1.0.3.zip`. Não criar plugin novo.
+4. No dashboard: abrir o plugin existente → **Upload plugin to make changes** → enviar `artifacts/monitoria-openai-plugin-1.0.3-minimal-http.zip`. Se o portal recusar `type`, usar `…-minimal-notype.zip`. A variante de transparência vai numa atualização seguinte (versão 1.0.4). Não criar plugin novo.
 5. Conferir no rascunho: MCP “Configured”, mesma URL, 17 ferramentas, annotations, domínio verificado.
 6. Executar os 5 casos positivos e 3 negativos (`review/test-cases.json`) em conversas novas, nas superfícies exigidas; registrar ferramenta acionada e saída real.
 7. Submeter para revisão somente com autorização. Publicar só depois da aprovação; publicar uma atualização aprovada substitui a versão anterior.

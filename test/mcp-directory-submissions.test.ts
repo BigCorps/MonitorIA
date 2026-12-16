@@ -44,6 +44,8 @@ test("pacote OpenAI preserva a identidade aprovada e restaura um único MCP", ()
   assert.equal(servers.length, 1);
   assert.equal(servers[0].url, "https://monitoria.cam/mcp");
   assert.equal(servers[0].headers, undefined);
+  // .mcp.json Codex: "http" (orientação do suporte) ou ausente; "streamable-http" é do formato portátil.
+  assert.equal(servers[0].type, "http");
 });
 
 test("autenticação OpenAI corresponde ao contrato real: oauth + DCR, nunca none/mixed", () => {
@@ -80,21 +82,61 @@ test("casos de revisão OpenAI citam somente ferramentas existentes", () => {
   }
 });
 
-test("ZIP OpenAI corresponde ao SHA256SUMS e é reprodutível", () => {
-  const [digest, name] = readFileSync(join(OPENAI, "artifacts/SHA256SUMS"), "utf8").trim().split(/\s+/);
-  const zip = readFileSync(join(OPENAI, "artifacts", name));
-  assert.equal(createHash("sha256").update(zip).digest("hex"), digest);
+test("ZIPs OpenAI correspondem ao SHA256SUMS, ao inventário e são reprodutíveis", () => {
+  const sums = readFileSync(join(OPENAI, "artifacts/SHA256SUMS"), "utf8").trim().split("\n").map((line) => line.split(/\s+/));
   const inventory = JSON.parse(readFileSync(join(OPENAI, "artifacts/INVENTORY.json"), "utf8"));
-  assert.equal(inventory.sha256, digest);
+  assert.equal(inventory.review_embedded, false);
+  assert.equal(inventory.original.sha256, "b38bcd68219ff35069bfce74e4b7c5b6738b398d020a13fb2a13cae6f9403d14");
+  const expected: Record<string, { type: string | null; fields: string[] }> = {
+    "monitoria-openai-plugin-1.0.3-minimal-http.zip": { type: "http", fields: ["mcpServers", "version"] },
+    "monitoria-openai-plugin-1.0.3-transparency-http.zip": {
+      type: "http",
+      fields: ["extensions.com.openai.publication.release_notes", "interface.longDescription", "mcpServers", "version"],
+    },
+    "monitoria-openai-plugin-1.0.3-minimal-notype.zip": { type: null, fields: ["mcpServers", "version"] },
+  };
+  assert.deepEqual(sums.map(([, name]) => name).sort(), Object.keys(expected).sort());
+  for (const [digest, name] of sums) {
+    const zip = readFileSync(join(OPENAI, "artifacts", name));
+    assert.equal(createHash("sha256").update(zip).digest("hex"), digest, name);
+    const variant = inventory.variants.find((v: any) => v.zip === name);
+    assert.ok(variant, `${name} ausente no inventário`);
+    assert.equal(variant.sha256, digest);
+    assert.equal(variant.transport_type, expected[name].type);
+    assert.deepEqual(variant.original_vs_updated.map((row: any) => row.field), expected[name].fields, name);
+    assert.deepEqual(variant.entries.map((e: any) => e.path), [".codex-plugin/plugin.json", ".mcp.json", "assets/monitoria-icon.svg"]);
+    const icon = variant.entries.find((e: any) => e.path === "assets/monitoria-icon.svg");
+    assert.equal(icon.sha256, inventory.original_icon_sha256, "ícone aprovado byte a byte");
+  }
   let python = true;
   try { execFileSync("python3", ["--version"]); } catch { python = false; }
-  const original = join(OPENAI, "original/app-6a7212127dd881919903838689b8156b-1.0.2.zip");
-  if (python && !inventory.review_embedded) {
-    const args = ["-I", join(ROOT, "scripts/build_openai_package.py"), "--check-only"];
-    if (!inventory.provisional) args.push("--original", original);
-    const output = execFileSync("python3", args, { encoding: "utf8" });
-    assert.match(output, new RegExp(`sha256=${digest}`));
+  if (python) {
+    const output = execFileSync("python3", ["-I", join(ROOT, "scripts/build_openai_package.py"), "--check-only"], { encoding: "utf8" });
+    for (const [digest, name] of sums) assert.match(output, new RegExp(`OK ${name.replace(/\./g, "\\.")} sha256=${digest}`));
   }
+});
+
+test("validador aceita type http ou ausente e recusa transportes do formato portátil", (t) => {
+  try { execFileSync("python3", ["--version"]); } catch { t.skip("python3 indisponível"); return; }
+  const probe = [
+    "import importlib.util, json, sys",
+    "spec = importlib.util.spec_from_file_location('b', sys.argv[1]); b = importlib.util.module_from_spec(spec); spec.loader.exec_module(b)",
+    "plugin = json.load(open(sys.argv[2])); out = {}",
+    "for t in ['http', None, 'streamable-http', 'sse']:",
+    "    mcp = json.load(open(sys.argv[3])); server = mcp['mcpServers']['monitoria']; server.pop('type', None)",
+    "    if t: server['type'] = t",
+    "    r = b.Report(); b.validate_manifest(plugin, mcp, {'assets/monitoria-icon.svg': b''}, r)",
+    "    out[str(t)] = [e for e in r.errors if 'type' in e]",
+    "print(json.dumps(out))",
+  ].join("\n");
+  const result = JSON.parse(execFileSync("python3", ["-I", "-c", probe,
+    join(ROOT, "scripts/build_openai_package.py"),
+    join(OPENAI, "source/.codex-plugin/plugin.json"),
+    join(OPENAI, "source/.mcp.json")], { encoding: "utf8" }));
+  assert.deepEqual(result.http, []);
+  assert.deepEqual(result.None, []);
+  assert.equal(result["streamable-http"].length, 1);
+  assert.equal(result.sse.length, 1);
 });
 
 test("listagem Claude respeita limites do portal", () => {

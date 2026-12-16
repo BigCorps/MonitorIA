@@ -8,7 +8,7 @@ Esta pasta contém apenas materiais de submissão, scripts de validação e espe
 
 | Entrega | Classificação | O que falta |
 |---|---|---|
-| **OpenAI** — ZIP 1.0.3 (construído a partir do 1.0.2 aprovado) | **Pronta, aguardando alteração externa** | (1) OpenAI restaurar a associação do MCP migrado (chamado #17823458); (2) F1 suporte e F3 privacidade no frontend |
+| **OpenAI** — ZIPs 1.0.3 construídos a partir do 1.0.2 aprovado (recuperação mínima com `type: http`, recomendada; transparência; reserva sem `type`) | **Artefatos validados; aguardando alteração externa** | (1) OpenAI restaurar a associação do MCP migrado (chamado #17823458) e confirmar `type: http`; (2) F1 suporte e F3 privacidade no frontend |
 | **Claude** — listagem e pedido de esclarecimento | **Pendente de correção do frontend** e **de resposta da Anthropic** | F1, F2, F3; enviar o pedido de esclarecimento (Opção B: o responsável não pretende implementar B1 agora) e reenviar a listagem só com autorização |
 
 ## Estrutura
@@ -25,15 +25,15 @@ submissions/
 │   ├── original/                      ZIP 1.0.2 aprovado (somente leitura) + SHA256SUMS
 │   ├── source/                        .codex-plugin/plugin.json, .mcp.json, assets/
 │   ├── review/test-cases.json         5 positivos + 3 negativos
-│   ├── artifacts/                     ZIP, SHA256SUMS, INVENTORY.json
-│   ├── PACKAGE-COMPARISON.md          original × atualizado, formato, oauth × mixed
+│   ├── artifacts/                     3 ZIPs (variantes), SHA256SUMS, INVENTORY.json
+│   ├── PACKAGE-COMPARISON.md          original × variantes, type, formato, oauth × mixed
 │   ├── VALIDATION.md · RELEASE-NOTES.md · REVIEW-CHECKLIST.md
 │   └── SUPPORT-CASE-17823458.md       relatório para o chamado (inglês)
 ├── claude/
 │   ├── LISTING.md · REVIEW-RESPONSE.md · POLICY-COMPLIANCE.md
 │   └── REVIEW-CHECKLIST.md · TEST-CASES.md
 └── scripts/
-    ├── build_openai_package.py        build determinístico + validação (+ --original)
+    ├── build_openai_package.py        build determinístico das variantes + validação
     └── probe_mcp_public.py            probe anônimo e somente leitura do servidor e páginas
 ```
 

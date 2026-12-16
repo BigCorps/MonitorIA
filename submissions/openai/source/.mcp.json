@@ -1,6 +1,7 @@
 {
   "mcpServers": {
     "monitoria": {
+      "type": "http",
       "url": "https://monitoria.cam/mcp",
       "extensions": {
         "com.openai": {

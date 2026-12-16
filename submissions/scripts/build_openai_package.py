@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Build and validate the MonitorIA OpenAI plugin ZIP (Codex compatibility format).
+"""Build and validate the MonitorIA OpenAI plugin ZIPs (Codex compatibility format).
 
 Standard library only. Run with `python3 -I` from the repository root:
 
-    python3 -I submissions/scripts/build_openai_package.py
-    python3 -I submissions/scripts/build_openai_package.py \
-        --original "/path/app-6a7212127dd881919903838689b8156b-1.0.2(1).zip"
-    python3 -I submissions/scripts/build_openai_package.py --check-only
+    python3 -I submissions/scripts/build_openai_package.py              # gera as 3 variantes canônicas
+    python3 -I submissions/scripts/build_openai_package.py --check-only # valida e confere reprodutibilidade
+    python3 -I submissions/scripts/build_openai_package.py --variant minimal --transport none --check-only
 
-The ZIP is deterministic: same source => same bytes => same SHA-256.
+The approved 1.0.2 archive (submissions/openai/original/, read-only) is the
+source of identity: name, author, interface fields and the icon bytes come from
+it. Each variant may differ from it only in an explicit allowlist of fields:
 
-When --original is given, the approved 1.0.2 package is treated as the source
-of identity: its `name`, any `extensions.com.openai.id`, and the exact bytes of
-its icon are preserved; differences are written to the comparison report.
-The original archive itself is never modified.
+    minimal       version, mcpServers
+    transparency  version, mcpServers, interface.longDescription, publication.release_notes
+
+Transport: `http` adds "type": "http" to the Codex .mcp.json server entry
+(orientação do suporte OpenAI relatada pelo responsável); `none` omits it, as
+in the public Codex example. The ZIP is deterministic: same input, same bytes.
 
 Nothing here contacts OpenAI or uploads anything.
 """
@@ -29,6 +32,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_ORIGINAL = ROOT / "submissions/openai/original/app-6a7212127dd881919903838689b8156b-1.0.2.zip"
 SOURCE = ROOT / "submissions/openai/source"
 ARTIFACTS = ROOT / "submissions/openai/artifacts"
 REVIEW_CASES = ROOT / "submissions/openai/review/test-cases.json"
@@ -39,6 +43,16 @@ APPROVED_VERSION = (1, 0, 2)
 CANONICAL_MCP_URL = "https://monitoria.cam/mcp"
 EXPECTED_AUTH_ORIGIN = "https://xwejfayeackbrilipgrj.supabase.co"
 FIXED_ZIP_DATE = (1980, 1, 1, 0, 0, 0)
+CODEX_TRANSPORT_TYPES = {"http"}
+VARIANT_ALLOWED_DIFF = {
+    "minimal": {"version", "mcpServers"},
+    "transparency": {"version", "mcpServers", "interface.longDescription", "extensions.com.openai.publication.release_notes"},
+}
+CANONICAL_BUILDS = [
+    ("minimal", "http"),
+    ("transparency", "http"),
+    ("minimal", "none"),
+]
 
 ALLOWED_FILES = {
     ".codex-plugin/plugin.json",
@@ -177,6 +191,9 @@ def validate_manifest(plugin: dict, mcp: dict, files: dict[str, bytes], report: 
     (server_key, server), = servers.items()
     if server.get("url") != CANONICAL_MCP_URL:
         report.error(f"URL MCP deve permanecer {CANONICAL_MCP_URL} (troca de origem exige novo plugin)")
+    transport = server.get("type")
+    if transport is not None and transport not in CODEX_TRANSPORT_TYPES:
+        report.error(f'type "{transport}" não pertence ao .mcp.json Codex ("streamable-http" é do mcp.json portátil); use "http" ou omita')
     if server.get("headers"):
         report.error("headers não vazios não são aceitos em servidores remotos públicos")
     if "command" in server or "args" in server:
@@ -276,18 +293,22 @@ def merge_identity(plugin: dict, original: dict, report: Report) -> dict:
     return merged
 
 
-def diff_interface(original: dict, merged: dict) -> list[dict]:
-    rows = []
-    old = (original.get("manifest") or {})
-    for scope in ("", "interface"):
-        a = old.get(scope, {}) if scope else old
-        b = merged.get(scope, {}) if scope else merged
-        for key in sorted(set(a) | set(b)):
-            if scope == "" and key in {"interface", "extensions"}:
-                continue
-            if a.get(key) != b.get(key):
-                rows.append({"field": f"{scope + '.' if scope else ''}{key}", "original": a.get(key), "updated": b.get(key)})
-    return rows
+def flatten(value: object, prefix: str = "") -> dict[str, object]:
+    if isinstance(value, dict):
+        out: dict[str, object] = {}
+        for key, child in value.items():
+            out.update(flatten(child, f"{prefix}.{key}" if prefix else key))
+        return out
+    return {prefix: value}
+
+
+def diff_fields(original_manifest: dict, updated: dict) -> list[dict]:
+    a, b = flatten(original_manifest), flatten(updated)
+    return [
+        {"field": key, "original": a.get(key), "updated": b.get(key)}
+        for key in sorted(set(a) | set(b))
+        if a.get(key) != b.get(key)
+    ]
 
 
 def build_zip(files: dict[str, bytes]) -> bytes:
@@ -302,43 +323,48 @@ def build_zip(files: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--original", type=Path, help="ZIP 1.0.2 aprovado exportado do portal (somente leitura)")
-    parser.add_argument("--with-review", action="store_true", help="embute review.test_cases (exige --demo-url)")
-    parser.add_argument("--demo-url", help="URL HTTPS acessível do vídeo de demonstração")
-    parser.add_argument("--check-only", action="store_true", help="valida sem gravar artefatos")
-    args = parser.parse_args()
-    report = Report()
+def variant_plugin(variant: str, source_plugin: dict, original: dict, report: Report) -> dict:
+    approved = original["manifest"]
+    if variant == "minimal":
+        plugin: dict = {}
+        for key, value in approved.items():
+            plugin[key] = json.loads(json.dumps(value))
+            if key == "version":
+                plugin["version"] = source_plugin["version"]
+                plugin["mcpServers"] = "./.mcp.json"
+        plugin.setdefault("version", source_plugin["version"])
+        plugin.setdefault("mcpServers", "./.mcp.json")
+        return plugin
+    return merge_identity(source_plugin, original, report)
 
-    plugin = json.loads((SOURCE / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
+
+def build_variant(variant: str, transport: str, original: dict, args, report: Report):
+    source_plugin = json.loads((SOURCE / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
     mcp = json.loads((SOURCE / ".mcp.json").read_text(encoding="utf-8"))
-    icon_rel = plugin["interface"]["logo"][2:]
-    icon_bytes = (SOURCE / icon_rel).read_bytes()
+    for server in mcp["mcpServers"].values():
+        server.pop("type", None)
+        if transport == "http":
+            ordered = {"type": "http", **server}
+            server.clear()
+            server.update(ordered)
+    plugin = variant_plugin(variant, source_plugin, original, report)
 
-    original: dict = {}
-    if args.original:
-        original = read_original(args.original, report)
-        plugin = merge_identity(plugin, original, report)
-        if original.get("icon_bytes") is not None:
-            if original["icon_path"] != icon_rel:
-                report.warn(f"ícone aprovado está em {original['icon_path']}; fonte usa {icon_rel}")
-            icon_rel = original["icon_path"]
-            plugin["interface"]["logo"] = plugin["interface"]["composerIcon"] = "./" + icon_rel
-            icon_bytes = original["icon_bytes"]
-            report.note(f"ícone aprovado preservado byte a byte (sha256 {original['icon_sha256']})")
-        else:
-            report.warn("ZIP aprovado sem ícone legível; usando ícone da fonte")
-        if original.get("has_mcp_declaration"):
-            report.warn("ZIP aprovado já declarava MCP; confira a chave do servidor antes do envio")
+    icon_rel = original.get("icon_path")
+    if not icon_rel:
+        report.error("ZIP aprovado sem ícone legível")
+        icon_rel, icon_bytes = "assets/monitoria-icon.svg", b""
     else:
-        report.warn("ZIP 1.0.2 aprovado não fornecido: ícone e identidade não foram comparados byte a byte (provisório)")
+        icon_bytes = original["icon_bytes"]
+        source_icon = (SOURCE / icon_rel).read_bytes() if (SOURCE / icon_rel).exists() else b""
+        if source_icon != icon_bytes:
+            report.error(f"ícone da fonte difere do aprovado ({icon_rel})")
+        plugin["interface"]["logo"] = plugin["interface"]["composerIcon"] = "./" + icon_rel
 
     if args.with_review:
         if not https_url(args.demo_url):
             report.error("--with-review exige --demo-url HTTPS")
         cases = json.loads(REVIEW_CASES.read_text(encoding="utf-8"))
-        review = {
+        plugin.setdefault("extensions", {}).setdefault("com.openai", {})["review"] = {
             "test_cases": {
                 "positive": cases["positive"],
                 "negative": [{"description": c["description"], "prompt": c["prompt"]} for c in cases["negative"]],
@@ -347,18 +373,14 @@ def main() -> int:
             "commerce": False,
             "commerce_description": "A integração não vende produtos nem processa pagamentos; apenas consulta dados operacionais.",
         }
-        plugin.setdefault("extensions", {}).setdefault("com.openai", {})["review"] = review
 
-    tools = set(public_tool_names())
-    if len(tools) != 17:
-        report.error(f"esperadas 17 ferramentas públicas, encontradas {len(tools)}")
-    cases = json.loads(REVIEW_CASES.read_text(encoding="utf-8"))
-    if len(cases["positive"]) < 5 or len(cases["negative"]) < 3:
-        report.error("são necessários 5 casos positivos e 3 negativos")
-    for case in cases["positive"]:
-        for tool in case["tools_triggered"]:
-            if tool not in tools:
-                report.error(f"caso positivo cita ferramenta inexistente: {tool}")
+    diff = diff_fields(original["manifest"], plugin)
+    allowed = set(VARIANT_ALLOWED_DIFF[variant])
+    if args.with_review:
+        allowed |= {row["field"] for row in diff if row["field"].startswith("extensions.com.openai.review.")}
+    extra = [row["field"] for row in diff if row["field"] not in allowed]
+    if extra:
+        report.error(f"variante {variant} altera campos aprovados fora da lista permitida: {extra}")
 
     files = {
         ".codex-plugin/plugin.json": (json.dumps(plugin, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
@@ -371,11 +393,55 @@ def main() -> int:
     unexpected = set(files) - ALLOWED_FILES - {icon_rel}
     if unexpected:
         report.error(f"arquivos inesperados: {sorted(unexpected)}")
+    return files, plugin, diff
 
-    payload = build_zip(files)
-    digest = hashlib.sha256(payload).hexdigest()
-    zip_name = f"monitoria-openai-plugin-{plugin['version']}.zip"
 
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--original", type=Path, default=DEFAULT_ORIGINAL, help="ZIP 1.0.2 aprovado (somente leitura)")
+    parser.add_argument("--variant", choices=sorted(VARIANT_ALLOWED_DIFF), help="gera só uma variante")
+    parser.add_argument("--transport", choices=["http", "none"], default="http", help="type do servidor no .mcp.json")
+    parser.add_argument("--with-review", action="store_true", help="embute review.test_cases (exige --demo-url)")
+    parser.add_argument("--demo-url", help="URL HTTPS acessível do vídeo de demonstração")
+    parser.add_argument("--check-only", action="store_true", help="valida sem gravar artefatos")
+    args = parser.parse_args()
+    report = Report()
+
+    original = read_original(args.original, report)
+    if "manifest" not in original:
+        print("ERRO: ZIP aprovado ilegível")
+        return 1
+    if original.get("has_mcp_declaration"):
+        report.warn("ZIP aprovado já declarava MCP; confira a chave do servidor antes do envio")
+
+    tools = set(public_tool_names())
+    if len(tools) != 17:
+        report.error(f"esperadas 17 ferramentas públicas, encontradas {len(tools)}")
+    cases = json.loads(REVIEW_CASES.read_text(encoding="utf-8"))
+    if len(cases["positive"]) < 5 or len(cases["negative"]) < 3:
+        report.error("são necessários 5 casos positivos e 3 negativos")
+    for case in cases["positive"]:
+        for tool in case["tools_triggered"]:
+            if tool not in tools:
+                report.error(f"caso positivo cita ferramenta inexistente: {tool}")
+
+    builds = [(args.variant, args.transport)] if args.variant else CANONICAL_BUILDS
+    outputs = []
+    for variant, transport in builds:
+        files, plugin, diff = build_variant(variant, transport, original, args, report)
+        payload = build_zip(files)
+        name = f"monitoria-openai-plugin-{plugin['version']}-{variant}-{'http' if transport == 'http' else 'notype'}.zip"
+        outputs.append({
+            "zip": name, "variant": variant, "transport_type": "http" if transport == "http" else None,
+            "payload": payload, "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload),
+            "entries": [
+                {"path": path, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                for path, data in sorted(files.items())
+            ],
+            "original_vs_updated": diff,
+        })
+
+    report.note(f"ícone aprovado preservado byte a byte (sha256 {original.get('icon_sha256')})")
     for line in report.notes:
         print(f"nota: {line}")
     for line in report.warnings:
@@ -386,31 +452,31 @@ def main() -> int:
         print(f"{len(report.errors)} erro(s); nenhum artefato gravado.")
         return 1
 
-    print(f"OK {zip_name} sha256={digest} bytes={len(payload)}")
+    for out in outputs:
+        changed = ", ".join(row["field"] for row in out["original_vs_updated"])
+        print(f"OK {out['zip']} sha256={out['sha256']} bytes={out['bytes']} altera=[{changed}]")
     if args.check_only:
         return 0
-
-    ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    (ARTIFACTS / zip_name).write_bytes(payload)
-    (ARTIFACTS / "SHA256SUMS").write_text(f"{digest}  {zip_name}\n", encoding="utf-8")
+    if args.variant or args.with_review:
+        target = ARTIFACTS / "custom"
+    else:
+        target = ARTIFACTS
+        for stale in ARTIFACTS.glob("monitoria-openai-plugin-*.zip"):
+            stale.unlink()
+    target.mkdir(parents=True, exist_ok=True)
+    for out in outputs:
+        (target / out["zip"]).write_bytes(out["payload"])
+    (target / "SHA256SUMS").write_text("".join(f"{o['sha256']}  {o['zip']}\n" for o in outputs), encoding="utf-8")
     inventory = {
-        "zip": zip_name,
-        "sha256": digest,
-        "bytes": len(payload),
         "format": "codex-compatibility (.codex-plugin/plugin.json + .mcp.json)",
-        "provisional": not bool(args.original),
         "review_embedded": bool(args.with_review),
-        "entries": [
-            {"path": path, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-            for path, data in sorted(files.items())
-        ],
+        "original": {k: original[k] for k in ("path", "sha256", "bytes", "entries", "has_mcp_declaration") if k in original},
+        "original_icon_sha256": original.get("icon_sha256"),
+        "variants": [{k: v for k, v in o.items() if k != "payload"} for o in outputs],
         "warnings": report.warnings,
     }
-    if original:
-        inventory["original"] = {k: original[k] for k in ("path", "sha256", "bytes", "entries", "has_mcp_declaration") if k in original}
-        inventory["original_vs_updated"] = diff_interface(original, plugin)
-    (ARTIFACTS / "INVENTORY.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"artefatos gravados em {ARTIFACTS.relative_to(ROOT)}")
+    (target / "INVENTORY.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"artefatos gravados em {target.relative_to(ROOT)}")
     return 0
 
 
