@@ -33,9 +33,9 @@ export default function MonitoriaMcpPage() {
         <span>INTEGRAÇÃO OFICIAL · MCP</span>
         <h1>Converse com suas câmeras no seu aplicativo de IA favorito.</h1>
         <p>
-          O conector MonitorIA permite consultar eventos, estados e operações
-          diretamente em clientes compatíveis com Model Context Protocol,
-          usando login e autorização por organização.
+          A integração da MonitorIA permite consultar eventos, estados e operações
+          no ChatGPT, Claude e outros clientes compatíveis com Model Context
+          Protocol (MCP), usando login e autorização por organização.
         </p>
         <code>https://monitoria.cam/mcp</code>
       </section>
@@ -62,6 +62,43 @@ export default function MonitoriaMcpPage() {
             de curta duração.
           </p>
         </article>
+      </section>
+
+      <section className={styles.peoplePrivacy} aria-labelledby="people-privacy">
+        <h2 id="people-privacy">Pessoas nas imagens e privacidade</h2>
+        <p>
+          As câmeras podem registrar funcionários, clientes, prestadores de serviço
+          e visitantes, inclusive pessoas que não possuem conta na MonitorIA.
+          A organização responsável pelas câmeras define as finalidades e bases
+          legais do monitoramento, deve fornecer avisos adequados, informar as
+          pessoas envolvidas e obter consentimento quando exigido.
+        </p>
+        <p>
+          A MonitorIA disponibiliza um <Link href="/aviso-de-monitoramento">modelo de
+          aviso de monitoramento</Link> e, nos recursos de apoio disponíveis à
+          organização, modelos de sinalização e comunicado à equipe. A MonitorIA
+          não verifica automaticamente se esses materiais foram afixados ou
+          entregues, nem se cada pessoa consentiu com o monitoramento.
+        </p>
+        <p>
+          A integração não realiza reconhecimento facial nem identificação civil.
+          Correspondências visuais de pessoas e veículos são probabilísticas e
+          podem apresentar erros. A integração não deve ser usada para vigilância
+          clandestina, perseguição ou localização e rastreamento individual não
+          autorizados. Resultados da IA não devem fundamentar automaticamente
+          decisões disciplinares ou outras decisões relevantes sobre pessoas.
+        </p>
+        <p>
+          Ao consultar a MonitorIA no ChatGPT (OpenAI), no Claude (Anthropic) ou
+          em outro aplicativo compatível, os resultados autorizados de cada
+          consulta são enviados à plataforma escolhida. Os avisos de monitoramento
+          não substituem o consentimento quando exigido pela legislação ou pelos
+          requisitos do aplicativo conectado.
+        </p>
+        <div className={styles.policyLinks}>
+          <Link href="/integrations/monitoria-mcp/privacy">Política de Privacidade</Link>
+          <Link href="/integrations/monitoria-mcp/terms">Termos de Uso</Link>
+        </div>
       </section>
 
       <section className={styles.capabilities}>

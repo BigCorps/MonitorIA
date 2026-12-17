@@ -29,6 +29,7 @@ type Props = {
   canManage: boolean;
   trialCameraIds?: string[];
   cloudVmCameraIds?: string[];
+  hidePrices?: boolean;
 };
 
 function SubmitButton({
@@ -121,7 +122,9 @@ export function PlanSelector({
   canManage,
   trialCameraIds = [],
   cloudVmCameraIds = [],
+  hidePrices = false,
 }: Props) {
+  const displayPrice = (amountCents: number) => hidePrices ? "Consultar" : formatBrl(amountCents);
   const subscriptionByCamera = useMemo(
     () =>
       new Map(
@@ -251,8 +254,8 @@ export function PlanSelector({
             <h2>{plan.displayName}</h2>
             <p>{plan.shortDescription}</p>
             <strong className={styles.planPrice}>
-              {formatBrl(plan.amountCents)}
-              <small>/fonte a cada 30 dias</small>
+              {displayPrice(plan.amountCents)}
+              {!hidePrices ? <small>/fonte a cada 30 dias</small> : null}
             </strong>
             <ul>{planFeatures(plan)}</ul>
           </article>
@@ -392,7 +395,7 @@ export function PlanSelector({
                         >
                           <strong>{plan.displayName}</strong>
                           <small>
-                            {formatBrl(plan.amountCents)}
+                            {displayPrice(plan.amountCents)}
                           </small>
                         </button>
                       );
@@ -481,7 +484,7 @@ export function PlanSelector({
                         : ""}
                     </small>
                   </span>
-                  <b>{formatBrl(item.totalAmountCents)}</b>
+                  <b>{displayPrice(item.totalAmountCents)}</b>
                 </div>
               ))
             ) : (
@@ -507,7 +510,7 @@ export function PlanSelector({
                     <strong>MonitorIA Cloud (VM)</strong>
                     <small>{item.cameraName} · adicional por câmera</small>
                   </span>
-                  <b>{formatBrl(3990)}</b>
+                  <b>{displayPrice(3990)}</b>
                 </div>
               ))}
             </div>
@@ -516,17 +519,17 @@ export function PlanSelector({
           <dl className={styles.totals}>
             <div>
               <dt>Subtotal</dt>
-              <dd>{formatBrl(pricing.subtotalCents + cloudVmCents)}</dd>
+              <dd>{displayPrice(pricing.subtotalCents + cloudVmCents)}</dd>
             </div>
             <div>
               <dt>Desconto progressivo</dt>
               <dd>
-                − {formatBrl(pricing.discountCents)}
+                {!hidePrices ? "− " : ""}{displayPrice(pricing.discountCents)}
               </dd>
             </div>
             <div className={styles.totalRow}>
               <dt>Total a cada 30 dias</dt>
-              <dd>{formatBrl(pricing.totalCents + cloudVmCents)}</dd>
+              <dd>{displayPrice(pricing.totalCents + cloudVmCents)}</dd>
             </div>
           </dl>
 

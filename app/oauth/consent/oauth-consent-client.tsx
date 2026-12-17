@@ -65,7 +65,7 @@ export function OAuthConsentClient({
           <>
             <span className={styles.eyebrow}>AUTORIZAÇÃO SEGURA</span>
             <h1>Validando a conexão</h1>
-            <p className={styles.lead}>Conferindo sua solicitação para continuar no ChatGPT.</p>
+            <p className={styles.lead}>Conferindo sua solicitação para continuar no aplicativo de inteligência artificial.</p>
           </>
         )}
 
@@ -73,9 +73,10 @@ export function OAuthConsentClient({
           <>
             <h1>Solicitação já utilizada ou expirada</h1>
             <p className={styles.lead}>
-              A autorização não pode ser reutilizada. Volte ao ChatGPT e confira
-              se a MonitorIA já está conectada. Caso não esteja, inicie uma
-              nova conexão por lá. Isso não altera o acesso às suas câmeras.
+              A autorização não pode ser reutilizada. Volte ao aplicativo em
+              que iniciou a conexão e confira se a MonitorIA já está conectada.
+              Caso não esteja, inicie uma nova conexão por lá. Isso não altera
+              o acesso às suas câmeras.
             </p>
             <div className={styles.warning}>
               Por segurança, não reutilizamos autorizações antigas nem enviamos
@@ -115,7 +116,8 @@ export function OAuthConsentClient({
                   <li>listar locais e câmeras autorizadas;</li>
                   <li>consultar eventos, estados e sessões operacionais;</li>
                   <li>consultar resumos, comparações e insights;</li>
-                  <li>solicitar imagens temporárias quando necessário.</li>
+                  <li>consultar descrições probabilísticas de pessoas e veículos, quando presentes;</li>
+                  <li>solicitar evidências visuais disponíveis por links temporários.</li>
                 </ul>
                 {details.scopes.length ? (
                   <small>Escopos OAuth: {details.scopes.join(", ")}</small>
@@ -125,7 +127,10 @@ export function OAuthConsentClient({
               <div className={styles.warning}>
                 Pessoas e veículos são tratados como correspondências visuais
                 prováveis. A MonitorIA não oferece reconhecimento facial por este
-                conector.
+                conector. As imagens podem mostrar pessoas que não utilizam
+                a MonitorIA. Sua organização deve informar os envolvidos sobre
+                o monitoramento e cumprir os requisitos aplicáveis de privacidade
+                e consentimento.
               </div>
               <div className={styles.actions}>
                 <button name="decision" value="deny" className={styles.deny}>Cancelar</button>

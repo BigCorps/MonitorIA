@@ -177,7 +177,7 @@ export default async function PrivateAreaLayout({
       "/dashboard", "/dashboard/recordings", "/dashboard/cameras",
       "/dashboard/installer", "/dashboard/commercial-choice",
       "/dashboard/trial", "/dashboard/events", "/dashboard/search",
-      "/dashboard/plans", "/dashboard/billing", "/dashboard/support",
+      "/dashboard/plans", "/dashboard/billing", "/dashboard/support", "/dashboard/integrations",
       "/dashboard/administration", "/dashboard/settings",
       "/dashboard/account", "/dashboard/security", "/dashboard/admin", "/dashboard/avisos", "/dashboard/protect",
     ].some(prefix => pathname === prefix || pathname.startsWith(prefix + "/"))) {

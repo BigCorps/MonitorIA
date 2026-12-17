@@ -1,0 +1,35 @@
+{
+  "author": {
+    "name": "Bigcorps Tecnologia LTA"
+  },
+  "description": "MonitorIA transforma acontecimentos selecionados de câmeras de segurança em uma memória visual pesquisável. O app permite listar locais e câmeras, pesquisar eventos, consultar sessões operacionais, verificar estados visuais, comparar períodos, localizar rotinas, desvios, processos e condições de saúde das câmeras, sempre dentro das organizações autorizadas pelo usuário.",
+  "interface": {
+    "capabilities": [],
+    "category": "Business & Operations",
+    "defaultPrompt": [
+      "Resumir o que aconteceu",
+      "Verificar minhas câmeras",
+      "Encontrar um acontecimento"
+    ],
+    "developerName": "Bigcorps Tecnologia LTA",
+    "displayName": "MonitorIA",
+    "longDescription": "MonitorIA transforma acontecimentos selecionados de câmeras de segurança em uma memória visual pesquisável. O app permite listar locais e câmeras, pesquisar eventos, consultar sessões operacionais, verificar estados visuais, comparar períodos, localizar rotinas, desvios, processos e condições de saúde das câmeras, sempre dentro das organizações autorizadas pelo usuário.\n\nTodas as ferramentas são somente leitura: a MonitorIA não apaga registros, não altera configurações e não controla câmeras. Pessoas e veículos são tratados como correspondências visuais prováveis, nunca como identidades; não há reconhecimento facial, identificação civil nem leitura de placas. Imagens só são entregues quando solicitadas, por links temporários. A organização responsável pelas câmeras deve informar as pessoas sobre o monitoramento e obter consentimento quando a lei exigir. Os resultados são probabilísticos e devem ser revisados por uma pessoa antes de decisões relevantes.",
+    "privacyPolicyURL": "https://monitoria.cam/integrations/monitoria-mcp/privacy",
+    "shortDescription": "Memória visual de câmeras",
+    "supportURL": "https://monitoria.cam/integrations/monitoria-mcp/support",
+    "termsOfServiceURL": "https://monitoria.cam/integrations/monitoria-mcp/terms",
+    "websiteURL": "https://monitoria.cam",
+    "logo": "./assets/monitoria-icon.svg",
+    "composerIcon": "./assets/monitoria-icon.svg"
+  },
+  "name": "app-6a7212127dd881919903838689b8156b",
+  "version": "1.0.3",
+  "mcpServers": "./.mcp.json",
+  "extensions": {
+    "com.openai": {
+      "publication": {
+        "release_notes": "Restaura a declaração do servidor MCP existente (https://monitoria.cam/mcp) com OAuth 2.1, PKCE S256 e registro dinâmico de cliente, conforme o formato de pacote vigente. Acrescenta à descrição os avisos de privacidade, os limites probabilísticos e a responsabilidade da organização pelo aviso às pessoas monitoradas. Identidade, ferramentas, permissões e endpoint permanecem os mesmos; todas as ferramentas continuam somente leitura."
+      }
+    }
+  }
+}

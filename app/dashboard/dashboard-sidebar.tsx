@@ -1,3 +1,4 @@
+import { referralsEnabled, referralRoleAllowed } from "@/src/partners/partner-gate";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
@@ -111,8 +112,10 @@ export async function DashboardSidebar(props: Props) {
       {...props}
       organizationRole={organization?.role ?? "viewer"}
       isInternalOperator={isInternalOperatorEmail(user.email)}
+      referralsEnabled={referralsEnabled() && referralRoleAllowed(organization?.role)}
       variant={vipActive ? "vip" : "standard"}
       protectLink={organization ? await protectDashboardLink(organization.id) : null}
     />
   );
 }
+

@@ -1,5 +1,6 @@
 /** HTTP admission boundary; no database or environment access in this module. */
 import {MAX_CSV_BYTES} from "./csv-sales-diagnostic";
+import {readDiagnosticMultipart} from "./diagnostic-multipart";
 import {importAuthorizedDailyCsv,type CsvImportRepository} from "./csv-daily-ingestion";
 
 export type FileUploadActor={actorId:string;organizationId:string;role:string};
@@ -53,9 +54,15 @@ export async function handleDailyFileUpload(request:Request,deps:{
  if(!canUploadFiles(actor))return error("Somente administradores da empresa podem carregar relatórios.",403);
  if(!/^multipart\/form-data\s*;/i.test(request.headers.get("content-type")??""))return error("Envie um arquivo de vendas válido.",415);
  const length=request.headers.get("content-length"),size=Number(length);
- if(!length||!/^\d+$/.test(length)||!Number.isSafeInteger(size)||size<=0||size>MAX_BODY)return error("Envie um arquivo de até 750 KB.",413);
+ if(length!==null&&(!/^\d+$/.test(length)||!Number.isSafeInteger(size)||size<=0||size>MAX_BODY))return error("Envie um arquivo de até 750 KB.",413);
  let form:FormData;
- try{form=await boundedForm(request,size);}catch{return error("Não foi possível ler o envio. Selecione o arquivo novamente.",400);}
+ if(length===null){
+  const parsed=await readDiagnosticMultipart(request);
+  if(!parsed.ok)return error(parsed.message,parsed.status);
+  form=parsed.form;
+ }else{
+  try{form=await boundedForm(request,size);}catch{return error("Não foi possível ler o envio. Selecione o arquivo novamente.",400);}
+ }
  const moduleId=form.get("moduleId"),file=form.get("file");
  if([...form.keys()].length!==2||typeof moduleId!=="string"||!UUID.test(moduleId)||!(file instanceof File)||
     !file.size||file.size>MAX_CSV_BYTES||!/\.(csv|xlsx)$/i.test(file.name))

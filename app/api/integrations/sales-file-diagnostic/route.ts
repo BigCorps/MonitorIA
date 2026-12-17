@@ -6,6 +6,7 @@ import {notifyIntegrationRequest} from "@/src/lib/integration-request-notificati
 import {diagnoseSalesCsv,MAX_CSV_BYTES} from "@/src/pdv/csv-sales-diagnostic";
 
 import {diagnoseSalesXlsx} from "@/src/pdv/xlsx-sales-diagnostic";
+import {readDiagnosticMultipart} from "@/src/pdv/diagnostic-multipart";
 
 export const runtime="nodejs";
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -17,9 +18,10 @@ export async function POST(request:Request){
   if(!user)return reply({message:"Entre na sua conta novamente."},401);
   const org=await getCurrentOrganization(user.id);
   if(!org||!["owner","admin"].includes(org.role))return reply({message:"Somente administradores da empresa podem enviar o diagnóstico."},403);
-  const size=Number(request.headers.get("content-length"));
-  if(!Number.isSafeInteger(size)||size<=0||size>MAX_CSV_BYTES+16000)return reply({message:"O arquivo excede o limite de 750 KB."},413);
-  const form=await request.formData();
+  const parsed=await readDiagnosticMultipart(request);
+  if(!parsed.ok)return reply({message:parsed.message},parsed.status);
+  const form=parsed.form;
+  if(form.getAll("provider").length!==1||form.getAll("file").length!==1||form.getAll("action").length>1||[...form.keys()].some(key=>!["provider","file","action"].includes(key)))return reply({message:"Envie apenas um relatório e o nome do sistema."},400);
   const provider=form.get("provider"),file=form.get("file"),action=form.get("action");
   if(action!==null&&action!=="preview"&&action!=="submit")return reply({message:"Operação inválida."},400);
   if(typeof provider!=="string"||!provider.trim()||provider.trim().length>120||!(file instanceof File)||!file.size||file.size>MAX_CSV_BYTES||!/\.(csv|xlsx)$/i.test(file.name))return reply({message:"Informe o sistema e um CSV ou Excel (.xlsx) válido de até 750 KB."},400);

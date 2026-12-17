@@ -17,7 +17,7 @@ export default async function OAuthConsentPage({ searchParams }: { searchParams:
   if (!authorizationId) {
     return <main className={styles.page}><section className={styles.card}>
       <h1>Solicitação inválida</h1>
-      <p>Inicie uma nova conexão com a MonitorIA a partir do ChatGPT.</p>
+      <p className={styles.lead}>Inicie uma nova conexão com a MonitorIA a partir do aplicativo de inteligência artificial que deseja utilizar.</p>
     </section></main>;
   }
 
@@ -44,7 +44,7 @@ export default async function OAuthConsentPage({ searchParams }: { searchParams:
   if (membershipsError) {
     return <main className={styles.page}><section className={styles.card}>
       <h1>Não foi possível carregar suas organizações</h1>
-      <p>Atualize a página ou tente conectar novamente pelo ChatGPT.</p>
+      <p className={styles.lead}>Atualize a página ou tente conectar novamente pelo aplicativo em que iniciou a conexão.</p>
     </section></main>;
   }
 

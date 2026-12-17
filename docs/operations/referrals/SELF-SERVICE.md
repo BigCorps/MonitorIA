@@ -1,0 +1,12 @@
+# Indicações — evolução de 16/12
+- Nome plural, layout responsivo e compartilhamento nativo com copiar como fallback.
+- Cadastro automático de proprietário verificado por empresa, com link estável, preservando recusas, revogações e vínculos legados; sem criar oportunidade fictícia SDR.
+- Contatos indicados: email + telefone, autorização, confirmação de identidade do solicitante, limite 10/dia/empresa, deduplicação, fila e alerta para o mesmo destinatário da Cloud Assistida. O envio não representa recebimento nem conversão.
+- Regra aprovada: 5% na primeira indicação convertida, 10% na segunda, 15% na terceira, 20% da quarta em diante. Cada conversão recebe uma alíquota própria, sem recalcular as anteriores. Condições legadas negociadas ficam intactas.
+- Dependência: migration minhAi 20261217023000 e migration MonitorIA 20261217023001. Flags independentes MONITORIA_REFERRALS_SELF_SERVICE_ENABLED e MONITORIA_REFERRAL_CONTACT_ENABLED, ambas false por padrão; a flag existente de atribuição e segredo também precisam estar habilitados para o link operar.
+- A verificação de CNPJ continua obrigatória antes da captura no hub. O novo participante pode compartilhar o link imediatamente, sem aprovação da adesão. Não liberar atributo a empresa já existente nem alterar fluxo anterior.
+- O contrato de conversão é deliberadamente sem EXECUTE para service_role até validar origem do primeiro recebimento (inclusive gerenciado/fiscal), deduplicação, ordem cronológica, refunds e integração ledger. Não ativar concessão ou repasse nesta revisão. Não anunciar saldo que não existe.
+- Antes de merge/deploy: testar migrações em PostgreSQL descartável, RLS, duplo clique, duas organizações/abas, owner/admin/viewer, conta histórica Dreams Foods, desktop e 320/360/390/430 px mobile, registro de contato, falha Resend e recuperação (com email sintético), link real Standard/VIP, primeiro toque e autoreferral. Verificar Next.js homologado, check/build e CI do HEAD.
+- Depois da homologação: aplicar migrations versionadas nos respectivos projetos, configurar flags na Vercel e testar cliente real com autorização. Nenhum serviço de Inference/VM/PDV é modificado.
+
+- O formulário direto preserva a origem no par organização/conta, sem fabricar atribuição por endereço de e-mail. Antes de ligar a concessão financeira, homologar o vínculo explícito do contato comercial com o cadastro novo, preservando o primeiro toque e evitando duplicidade entre formulário e link.

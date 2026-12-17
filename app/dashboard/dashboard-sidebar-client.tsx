@@ -17,6 +17,7 @@ export type DashboardSection =
   | "operational-profiles"
   | "camera-health"
   | "avisos"
+  | "referrals"
   | "integrations"
   | "search"
   | "trial"
@@ -36,6 +37,7 @@ type NavId =
   | "monitoring"
   | "cameras"
   | "avisos"
+  | "referrals"
   | "integrations"
   | "search"
   | "settings"
@@ -47,6 +49,7 @@ type Props = {
   active: DashboardSection;
   organizationRole: string;
   isInternalOperator: boolean;
+  referralsEnabled?: boolean;
   variant?: "standard" | "vip";
   preview?: boolean;
   protectLink?: { href: string; label: string } | null;
@@ -119,6 +122,12 @@ const baseItems: NavigationItem[] = [
     href: "/dashboard/avisos",
     label: "Avisos",
     icon: <Icon><path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4l2-2Z" /><path d="M10 21h4" /></Icon>,
+  },
+  {
+    id: "referrals",
+    href: "/dashboard/indicacao",
+    label: "Indicações",
+    icon: <Icon><circle cx="9" cy="8" r="3" /><path d="M3 20v-2a6 6 0 0 1 12 0M19 8v6m-3-3h6" /></Icon>,
   },
   {
     id: "integrations",
@@ -195,6 +204,7 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
   }
 
   if (pathname.startsWith("/dashboard/protect")) return "protect";
+  if (pathname.startsWith("/dashboard/indicacao")) return "referrals";
   if (pathname.startsWith("/dashboard/avisos")) return "avisos";
 
   if (pathname.startsWith("/dashboard/integrations")) {
@@ -212,6 +222,7 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
     pathname.startsWith("/dashboard/billing") ||
     pathname.startsWith("/dashboard/storage") ||
     pathname.startsWith("/dashboard/profile") ||
+    pathname === "/dashboard/media" ||
     pathname.startsWith("/dashboard/assistant-credits") ||
     pathname.startsWith("/dashboard/support")
   ) {
@@ -233,6 +244,7 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
     activity: "monitoring",
     intelligence: "monitoring",
     avisos: "avisos",
+    referrals: "referrals",
     integrations: "integrations",
     search: "search",
     trial: "settings",
@@ -390,6 +402,7 @@ export function DashboardSidebarClient({
   userEmail,
   active,
   isInternalOperator,
+  referralsEnabled = false,
   variant = "standard",
   preview = false,
   protectLink,
@@ -400,8 +413,8 @@ export function DashboardSidebarClient({
   const current = resolvedActive(pathname, active);
 
   const items = useMemo(
-    () => [...baseItems, ...(protectLink?.href.startsWith("/dashboard/protect") ? [{ id: "protect" as const, href: protectLink.href, label: "Protect", icon: <Icon><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6l8-3Z"/><path d="m8 12 3 3 5-6"/></Icon> }] : []), ...(isInternalOperator && !preview ? [adminItem] : [])],
-    [isInternalOperator, preview, protectLink],
+    () => [...baseItems.filter(item => item.id !== "referrals" || referralsEnabled), ...(protectLink?.href.startsWith("/dashboard/protect") ? [{ id: "protect" as const, href: protectLink.href, label: "Protect", icon: <Icon><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6l8-3Z"/><path d="m8 12 3 3 5-6"/></Icon> }] : []), ...(isInternalOperator && !preview ? [adminItem] : [])],
+    [isInternalOperator, preview, protectLink, referralsEnabled],
   );
 
   const navigationItems = items.map((item) => ({
@@ -513,3 +526,4 @@ export function DashboardSidebarClient({
     </>
   );
 }
+

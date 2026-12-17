@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getPdvPilotStatus } from "@/src/pdv-legal/pilot-access";
 import { PdvLegalCredentialsForm } from "./pdv-legal-form";
 import styles from "./integration-request.module.css";
@@ -7,7 +8,6 @@ export async function PdvLegalPilotCard(props: {
   organizationId: string; userId: string; canManage: boolean;
 }) {
   const status = await getPdvPilotStatus(props.organizationId, props.userId);
-  if (status === "disabled") return null;
   const configured = status === "configured";
   const now=new Date();
   const operational=configured ? await loadPdvMonitoringSales({
@@ -28,11 +28,12 @@ export async function PdvLegalPilotCard(props: {
       para facilitar a conferência, inclusive dos produtos cancelados.
       As informações ficam disponíveis após a venda ser registrada.</p>
     {status === "ready_for_configuration" || configured
-      ? operational.connected ? <details className={styles.integrationDetails}><summary>Gerenciar credencial</summary><PdvLegalCredentialsForm /></details> : <PdvLegalCredentialsForm />
+      ? <PdvLegalCredentialsForm />
       : <p className={styles.pdvPilotNote}>A conexão ainda não foi liberada. Nosso suporte pode ajudar a preparar a integração.
           {status === "restricted" ? " Somente o administrador pode gerenciar credenciais." : ""}
         </p>}
-
+    <p className={styles.pdvPilotNote}>Outros fornecedores podem ser solicitados abaixo, sem criar novos menus.{" "}
+      <Link href="#solicitar-integracao">Solicitar outra integração</Link>.
+    </p>
   </section>;
 }
-

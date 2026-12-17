@@ -29,6 +29,7 @@ type Props = {
   cameraStatus: string;
   canManage: boolean;
   workspace: CameraProfileWorkspace;
+  singleColumn?: boolean;
 };
 
 type Point = {
@@ -324,6 +325,7 @@ export function CameraProfilePanel({
   cameraStatus,
   canManage,
   workspace,
+  singleColumn = false,
 }: Props) {
   const router = useRouter();
   const profile = workspace.latestProfile;
@@ -686,7 +688,7 @@ export function CameraProfilePanel({
   ];
 
   return (
-    <section className={styles.shell}>
+    <section className={singleColumn ? `${styles.shell} ${styles.singleColumn}` : styles.shell}>
       <div className={styles.heading}>
         <div>
           <span>PERFIL INTELIGENTE</span>

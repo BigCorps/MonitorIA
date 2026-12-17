@@ -75,3 +75,13 @@ test("result contains only counts, repeated uploads deduplicate, invalid report 
  const invalid=await handleDailyFileUpload(await request({data:data.replace(";paid",";unknown")}),h.deps);
  assert.equal((await invalid.json()).state,"review_required");assert.equal(h.counts().commits,2);
 });
+
+test("accepts a streamed multipart upload without Content-Length, with bounded body",async()=>{
+ const h=harness(),r=await request(),body=await r.arrayBuffer();
+ const header=new Headers(r.headers);header.delete("content-length");
+ assert.equal((await handleDailyFileUpload(new Request(url,{method:"POST",headers:header,body}),h.deps)).status,200);
+ assert.equal(h.counts().commits,1);
+ const oversized=await request({data:"a".repeat(766001)}),header2=new Headers(oversized.headers);header2.delete("content-length");
+ assert.equal((await handleDailyFileUpload(new Request(url,{method:"POST",headers:header2,body:await oversized.arrayBuffer()}),h.deps)).status,413);
+ assert.equal(h.counts().commits,1);
+});

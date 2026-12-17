@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAuthenticatedUser } from "@/src/lib/auth";
-import { getCurrentOrganization } from "@/src/lib/dashboard-data";
+import { getCurrentOrganization, getOrganizationSites } from "@/src/lib/dashboard-data";
+import { leadWorkspaceStep } from "@/src/lib/lead-workspace-step";
+import { firstOnboardingWorkspaceId } from "@/src/lib/first-onboarding-workspace";
 import {
   BUSINESS_OPTIONS,
   DEFAULT_CAMERA_COUNT,
@@ -58,19 +60,16 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
   const vip = Boolean(invite.vipProjectId);
   const continuationPath = vip ? "/vip/onboarding" : "/dashboard";
 
-  if (
-    invite.status === "redeemed" &&
-    user &&
-    organization &&
-    invite.redeemedBy === user.id &&
-    invite.redeemedOrganizationId === organization.id
-  ) {
+  const sites = organization ? await getOrganizationSites(organization.id) : [];
+  const step = leadWorkspaceStep(invite, user?.id ?? null, organization, sites.length > 0);
+
+  if (step === "continue") {
     redirect(vip ? "https://vip.monitoria.cam/vip/onboarding" : continuationPath);
   }
 
   const message = firstValue(query.message);
   const error = firstValue(query.error);
-  const unavailable = invite.status !== "active";
+  const unavailable = step === "unavailable";
 
   return (
     <main className={`${styles.page} ${vip ? styles.vipPage : ""}`}>
@@ -126,7 +125,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
             </h2>
           </div>
           <span className={unavailable ? styles.badgeOff : styles.badgeOn}>
-            {invite.status === "active" ? "Disponível" : "Encerrado"}
+            {invite.status === "active" ? "Disponível" : unavailable ? "Encerrado" : "Em configuração"}
           </span>
         </div>
 
@@ -206,17 +205,26 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
               </button>
             </form>
           </div>
-        ) : !organization ? (
+        ) : step === "site_forbidden" ? (
+          <div className={styles.notice}>
+            <strong>O primeiro local ainda não foi cadastrado.</strong>
+            <p>Peça ao proprietário ou administrador desta empresa para concluir a configuração.</p>
+          </div>
+        ) : step === "create_workspace" || step === "recover_site" ? (
           <form action={createLeadWorkspaceAction} className={styles.form}>
             <input type="hidden" name="token" value={token} />
+            <input type="hidden" name="expected_user_id" value={user.id} />
+            <input type="hidden" name="expected_organization_id" value={organization?.id ?? firstOnboardingWorkspaceId(user.id)} />
+            <input type="hidden" name="workspace_form_mode" value={organization ? "existing" : "create"} />
             <span className={styles.step}>PASSO 1 DE 2</span>
-            <h3>{vip ? "Prepare seu Projeto VIP" : "Prepare seu negócio"}</h3>
+            <h3>{organization ? `Complete o primeiro local de ${organization.name}` : vip ? "Prepare seu Projeto VIP" : "Prepare seu negócio"}</h3>
             <p className={styles.helper}>
-              Vamos salvar os dados da empresa e do primeiro local. O teste
-              ainda não começa aqui.
+              {organization
+                ? "A empresa já está cadastrada. Salve o primeiro local para continuar sem criar outra empresa."
+                : "Vamos salvar os dados da empresa e do primeiro local. O teste ainda não começa aqui."}
             </p>
 
-            <label>
+            {!organization ? <label>
               <span>Nome da empresa</span>
               <input
                 name="organization_name"
@@ -226,7 +234,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
                 maxLength={160}
                 required
               />
-            </label>
+            </label> : null}
 
             <label>
               <span>Nome do primeiro local</span>
@@ -239,6 +247,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
               />
             </label>
 
+            {invite.status !== "redeemed" ? <>
             <label>
               <span>Tipo de negócio</span>
               <select name="industry" defaultValue="Outro">
@@ -262,6 +271,7 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
               />
             </label>
 
+            </> : null}
             <label>
               <span>Fuso horário</span>
               <select name="timezone" defaultValue="America/Sao_Paulo">
@@ -273,18 +283,21 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
               </select>
             </label>
 
-            <p className={styles.helper}>
+            {invite.status !== "redeemed" ? <p className={styles.helper}>
               A quantidade informada ajuda a preparar a implantação. No piloto
               você poderá escolher até {invite.maxCameras} câmera(s).
-            </p>
+            </p> : null}
 
             <button type="submit" className={styles.primaryButton}>
-              Salvar empresa e continuar
+              {organization ? "Salvar primeiro local e continuar" : "Salvar empresa e continuar"}
             </button>
           </form>
-        ) : (
+        ) : organization ? (
           <form action={redeemSalesTrialInviteAction} className={styles.activation}>
             <input type="hidden" name="token" value={token} />
+            <input type="hidden" name="expected_user_id" value={user.id} />
+            <input type="hidden" name="expected_organization_id" value={organization.id} />
+            <input type="hidden" name="workspace_form_mode" value="existing" />
             <span className={styles.step}>PASSO 2 DE 2</span>
             <h3>
               {vip
@@ -300,8 +313,9 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
               {vip ? "Continuar implantação VIP" : "Ativar e começar a configuração"}
             </button>
           </form>
-        )}
+        ) : null}
       </section>
     </main>
   );
 }
+
