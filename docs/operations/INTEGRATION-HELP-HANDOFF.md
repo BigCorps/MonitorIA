@@ -16,3 +16,14 @@ Os guias são públicos e ficam em `/ajuda`. O catálogo também inclui as pági
 - Accesys, Touchpay e Mercatus usam o formulário existente de avaliação. A configuração, a liberação e a forma de entrega de credenciais dependem da resposta do fornecedor e da avaliação técnica.
 - Para Onii, o repositório confirma o diagnóstico inicial por CSV ou Excel e o reconhecimento de campos nos relatórios de transações e de itens. O painel sinaliza que o carregamento diário aguarda validação. A referência secundária menciona Transações, filtros, Atualizar e Salvar; conferir na versão do cliente, priorizando transações com itens, e reproduzir o diagnóstico com um arquivo autorizado, com os dados pessoais removidos.
 - Para VMpay, o guia de geração direciona para o artigo da VM Tecnologia após a aprovação da API. A MonitorIA orienta a configuração pelo suporte. As pendências da liberação inicial estão no [repasse do VMpay](VMPAY-HELP-HANDOFF.md).
+
+## Integrações PDV em operação
+
+| Sistema | Rota | Fluxo documentado |
+| --- | --- | --- |
+| PDV Legal | `/ajuda/integracao-pdv-legal` | Autorização por filial, credencial oficial no painel, vínculo de terminal à zona e conferência da venda no Monitoramento. |
+| Syndata | `/ajuda/integracao-syndata` | Instalação Windows autorizada, leitura local pelo conector, vínculo assistido de terminal à zona e conferência da venda no Monitoramento. |
+
+- Para a PDV Legal, a referência do fluxo de cliente é [Integração por filial](../../app/dashboard/integrations/pdv-official-branch-form.tsx), a [validação da filial](../../app/dashboard/integrations/pdv-official-branch-actions.ts) e a [conferência de produtos em Câmeras](../../app/dashboard/cameras/%5BcameraId%5D/pdv-conference-settings.tsx).
+- Para a Syndata, a referência é a [instalação assistida](../../app/dashboard/syndata-pilot-installer-card.tsx), a [configuração pela equipe](../../app/dashboard/admin/pdv/page.tsx) e o [leitor local](../../pdv-connector/syndata_reader.py).
+- Os dois guias usam [Monitoramento](../../app/dashboard/events/page.tsx) e o [detalhe da venda](../../app/dashboard/events/pdv-sale/page.tsx) para comprovar separadamente a chegada do registro fiscal e a disponibilidade da evidência visual.
