@@ -5,6 +5,7 @@ import { z } from "zod";
 import { formatBrl } from "@/src/billing/pricing";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCommercialFoundationData } from "@/src/lib/billing-data";
+import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import {
   getCurrentOrganization,
   getOrganizationCameras,
@@ -82,10 +83,11 @@ export default async function PlansPage({
   if (!organization) redirect("/onboarding");
   if (await getManagedBilling(organization.id)) redirect("/dashboard/billing");
 
-  const [cameras, commercial, query] = await Promise.all([
+  const [cameras, commercial, query, standardState] = await Promise.all([
     getOrganizationCameras(organization.id),
     getCommercialFoundationData(organization.id),
     searchParams,
+    getStandardOnboardingState(organization.id),
   ]);
 
   const trialCameraIds =
@@ -93,6 +95,11 @@ export default async function PlansPage({
       organizationId: organization.id,
       trialId: query.trial,
     });
+
+  // No catalog or estimate amounts in onboarding while prices are reviewed.
+  // The billing page still displays actual invoice amounts before payment.
+  const hidePrices = standardState.required;
+  const displayPrice = (amountCents: number) => hidePrices ? "Consultar" : formatBrl(amountCents);
 
   const canManage =
     organization.role === "owner" ||
@@ -157,6 +164,7 @@ export default async function PlansPage({
           canManage={canManage}
           trialCameraIds={trialCameraIds}
           cloudVmCameraIds={commercial.cloudVmCameraIds}
+          hidePrices={hidePrices}
         />
 
         {commercial.draftInvoice ? (
@@ -169,7 +177,7 @@ export default async function PlansPage({
                 </h2>
               </div>
               <strong>
-                {formatBrl(
+                {displayPrice(
                   commercial.draftInvoice.totalCents,
                 )}
               </strong>
@@ -185,7 +193,7 @@ export default async function PlansPage({
                     {item.description}
                   </span>
                   <strong>
-                    {formatBrl(item.totalAmountCents)}
+                    {displayPrice(item.totalAmountCents)}
                   </strong>
                 </div>
               ))}
@@ -204,7 +212,7 @@ export default async function PlansPage({
               </span>
               <span>
                 Desconto total:{" "}
-                {formatBrl(
+                {displayPrice(
                   commercial.draftInvoice.discountCents,
                 )}
               </span>
