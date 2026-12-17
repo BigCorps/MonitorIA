@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deriveCameraProductState } from "../src/camera/product-state.js";
+import { cameraCardActions, deriveCameraProductState } from "../src/camera/product-state.js";
 
 const base = {
   id: "camera-1",
@@ -77,4 +77,34 @@ test("gravação local não exige computador para ficar pronta", () => {
   assert.equal(state.status, "ready_to_monitor");
   assert.equal(state.label, "Pronta para analisar");
   assert.equal(state.checklist.find((item) => item.key === "agent")?.applicable, false);
+});
+
+test("cartão de câmera operante tem um único botão Abrir câmera em Standard e VIP", () => {
+  for (const experience of ["standard", "vip"] as const) {
+    const camera = deriveCameraProductState({ ...base, id: "camera/1" }, { experience });
+    assert.deepEqual(cameraCardActions(camera), [
+      { label: "Abrir câmera", href: "/dashboard/cameras/camera%2F1" },
+    ]);
+  }
+});
+
+test("cartões preservam o atalho contextual distinto e Abrir câmera em Standard e VIP", () => {
+  for (const experience of ["standard", "vip"] as const) {
+    for (const changes of [
+      { profileReady: false },
+      { planReady: false },
+      { pipelineIssue: true },
+      { monitorActive: false },
+      { agentHeartbeatRecent: false },
+      { imageReceived: false },
+    ]) {
+      const camera = deriveCameraProductState({ ...base, ...changes }, { experience });
+      const actions = cameraCardActions(camera);
+      assert.deepEqual(actions, [
+        camera.action,
+        { label: "Abrir câmera", href: "/dashboard/cameras/camera-1" },
+      ]);
+      assert.notEqual(actions[0].href, actions[1].href);
+    }
+  }
 });

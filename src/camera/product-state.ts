@@ -59,6 +59,19 @@ export type CameraProductState = CameraProductInput & {
   };
 };
 
+/** Keep the contextual action first and omit the redundant camera-detail link. */
+export function cameraCardActions(
+  camera: Pick<CameraProductState, "id" | "action">,
+): CameraProductState["action"][] {
+  const detail = {
+    label: "Abrir câmera",
+    href: `/dashboard/cameras/${encodeURIComponent(camera.id)}`,
+  };
+  return camera.action.href === detail.href
+    ? [camera.action]
+    : [camera.action, detail];
+}
+
 function liveAgentReady(input: CameraProductInput) {
   return (
     input.agentMapped &&
