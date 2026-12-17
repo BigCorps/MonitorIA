@@ -4,8 +4,8 @@ A Central de Ajuda lista o tutorial em `/ajuda`. O guia é público e estático 
 
 ## Validação com a VMpay
 
-- Confirmar com a equipe de integrações da Nayax Brasil o URL de início da solicitação, os campos atuais do Pipefy e o prazo que a VMpay divulga. O tutorial encaminha à central da VM Tecnologia enquanto o link inicial aguarda validação. Um link de retorno de uma pendência é específico do protocolo correspondente.
-- O guia de geração da chave indicado pelo solicitante é o artigo 53645801387931 da central da VM Tecnologia. A documentação externa e a referência da TrackMarket ficaram inacessíveis no proxy do ambiente de desenvolvimento. A etapa 7 encaminha o cliente ao artigo para a sequência de menus vigente.
+- Revisão de 17/12/2026: o artigo oficial da VM Tecnologia aponta para [Solicitação de Acesso à API do VMpay](https://app.pipefy.com/public/form/HCEEqWwm), correspondente ao endereço referenciado no material consultado. O tutorial usa esse link, sem enviar dados automaticamente. O prazo e os campos atuais do formulário não foram confirmados diretamente com a Nayax. Links de pendências são específicos do protocolo.
+- O [artigo oficial 53645801387931](https://vmtecnologiasupport.zendesk.com/hc/pt-br/articles/53645801387931-Como-gerar-uma-Chave-de-API-no-VMpay) foi consultado na revisão e confirma o perfil administrador, Configurações → Chaves de Operador e cadastro de nova chave. O tutorial mantém o link para a referência atualizada.
 - As três imagens WebP foram criadas para o tutorial da MonitorIA e identificadas como ilustrações. A captura do formulário atual pode substituí-las após confirmação de acesso e permissão de reutilização.
 
 ## Documentos e liberação por conta

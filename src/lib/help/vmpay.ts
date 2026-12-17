@@ -4,6 +4,7 @@ export const vmpayPurpose =
   "Integrar o sistema de vendas VMpay à MonitorIA para conciliação automática de vendas com imagens das câmeras, análise de produtos registrados, identificação de divergências operacionais e prevenção de perdas.";
 
 export const vmpaySupport = {
+  accessRequestForm: "https://app.pipefy.com/public/form/HCEEqWwm",
   helpCenter: "https://vmtecnologiasupport.zendesk.com/hc/pt-br",
   apiKeyGuide: "https://vmtecnologiasupport.zendesk.com/hc/pt-br/articles/53645801387931-Como-gerar-uma-Chave-de-API-no-VMpay",
 };
@@ -14,7 +15,7 @@ export const vmpaySupportMessage =
 export const bigCorpsPublicFields = [
   { label: "CNPJ", value: appConfig.legal.taxId },
   { label: "Razão social no Contrato Social", value: "BIGCORPS TECNOLOGIA LTDA" },
-  { label: "Endereço empresarial", value: "Rua Saguairu, 921, casa nº 925, Casa Verde, São Paulo/SP, CEP 02514-000" },
+  { label: "Endereço empresarial", value: appConfig.legal.address },
 ];
 
 export const vmpayDocumentSupportPath = "/dashboard/support#documentos-vmpay";

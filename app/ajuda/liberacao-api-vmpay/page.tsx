@@ -108,11 +108,14 @@ export default function VmpayTutorialPage() {
           </TutorialStep>
 
           <TutorialStep section={sections.form} tutorialPath={path}>
-            <p>Peça à equipe da VM Tecnologia/Nayax o link inicial para a solicitação de liberação da API VMpay no Pipefy. Abra o formulário encaminhado pela equipe e use-o para iniciar uma nova solicitação.</p>
+            <p>Abra a solicitação de acesso à API do VMpay publicada pela Nayax Brasil no Pipefy. Use esse formulário para iniciar um novo pedido.</p>
             <TutorialNotice>
               <p>Use o formulário de solicitação inicial. Links recebidos para corrigir pendências pertencem ao protocolo que já está em análise.</p>
             </TutorialNotice>
-            <TutorialAction href={vmpaySupport.helpCenter} external>Abrir a central da VM Tecnologia</TutorialAction>
+            <div className={styles.actions}>
+              <TutorialAction href={vmpaySupport.accessRequestForm} external>Abrir formulário oficial de liberação</TutorialAction>
+              <TutorialAction href={vmpaySupport.apiKeyGuide} external secondary>Conferir a referência oficial</TutorialAction>
+            </div>
           </TutorialStep>
 
           <TutorialStep section={sections.term} tutorialPath={path}>
@@ -185,7 +188,7 @@ export default function VmpayTutorialPage() {
           </TutorialStep>
 
           <TutorialStep section={sections.configure} tutorialPath={path}>
-            <p>Após a autorização, acesse o VMpay com a conta habilitada e siga o guia da VM Tecnologia para gerar a chave de API do operador. Use <strong>MonitorIA</strong> para identificar a chave e guarde-a em local seguro.</p>
+            <p>Após a autorização, entre no VMpay com o perfil de administrador habilitado e acesse Configurações → Chaves de Operador. Inicie o cadastro de uma chave e siga o guia abaixo. Use <strong>MonitorIA</strong> para identificar a chave e guarde-a em local seguro.</p>
             <div className={styles.actions}>
               <TutorialAction href={vmpayKeyTutorial.path} secondary>Ver como gerar a chave de API no VMpay</TutorialAction>
             </div>

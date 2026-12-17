@@ -26,7 +26,7 @@ export const procedures: Record<IntegrationTutorial["slug"], readonly [Step, ...
       id: "confirmar-liberacao",
       title: "Confirme que a API foi liberada",
       content: (
-        <p>Tenha em mãos a confirmação da VM Tecnologia/Nayax para o CNPJ da operação e acesse o VMpay com um usuário autorizado. Se o pedido ainda estiver em análise, acompanhe o protocolo do fornecedor ou consulte o <a href={vmpayTutorial.path} className={styles.textLink}>guia de liberação da API do VMpay</a>.</p>
+        <p>Tenha em mãos a confirmação da VM Tecnologia/Nayax para o CNPJ da operação e entre no VMpay com um perfil de administrador. Se o pedido ainda estiver em análise, acompanhe o protocolo do fornecedor ou consulte o <a href={vmpayTutorial.path} className={styles.textLink}>guia de liberação da API do VMpay</a>.</p>
       ),
     },
     {
@@ -34,7 +34,7 @@ export const procedures: Record<IntegrationTutorial["slug"], readonly [Step, ...
       title: "Gere a chave de API no VMpay",
       content: (
         <>
-          <p>Siga o artigo da VM Tecnologia para abrir a área de chaves e gerar uma chave de operador na conta autorizada. Se houver um campo de identificação, use <strong>MonitorIA</strong> para reconhecer a finalidade da chave depois.</p>
+          <p>No menu do VMpay, entre em <strong>Configurações → Chaves de Operador</strong>. Clique em <strong>+ Cadastrar</strong>, identifique a chave como <strong>MonitorIA</strong> e salve. Guarde o valor gerado em local seguro. Caso a área de chaves não apareça, confirme a aprovação do pedido com a Nayax.</p>
           <CopyFields fields={[{ label: "Identificação da chave", value: "MonitorIA" }]} />
           <TutorialAction href={vmpaySupport.apiKeyGuide} external>Consultar o passo a passo da VM Tecnologia</TutorialAction>
         </>
@@ -70,7 +70,7 @@ export const procedures: Record<IntegrationTutorial["slug"], readonly [Step, ...
       content: (
         <>
           <p>Peça ao suporte do Accesys a documentação vigente para o produto e o plano usados. Confirme se existe acesso de leitura para terceiros ou exportação de relatórios, quem pode habilitar o acesso e se ele pode ser limitado às lojas avaliadas.</p>
-          <p>Verifique se o meio oferecido identifica cada venda, a loja, o caixa, o horário, os itens e as quantidades. Pergunte como estornos e cancelamentos aparecem no retorno.</p>
+          <p>Peça também que a Accesys confirme quais credenciais serão necessárias para a MonitorIA (por exemplo, API-Key, API-Secret, X-Partner-Key) e o identificador do mercado, sem enviar essas chaves na solicitação de avaliação. Verifique se o meio oferecido identifica cada venda, a loja, o caixa, o horário, os itens e as quantidades. Pergunte como estornos e cancelamentos aparecem no retorno.</p>
         </>
       ),
     },
@@ -109,7 +109,7 @@ export const procedures: Record<IntegrationTutorial["slug"], readonly [Step, ...
             label: "Mensagem para o fornecedor",
             value: "Gostaria de solicitar a liberação de acesso de leitura à API do Touchpay para avaliar a conciliação de vendas e cancelamentos com a MonitorIA. Podem informar os pré-requisitos, a documentação vigente, como limitar o acesso às nossas unidades e como revogá-lo?",
           }]} />
-          <p>Antes de enviar documentos, confira o destinatário e os requisitos informados pelo Touchpay. Guarde o protocolo, a documentação e a indicação do escopo liberado.</p>
+          <p>Se a AMLabs disponibilizar o formulário de gestão de contratos, confirme com ela se a categoria para integração com terceiros se aplica ao seu pedido. O procedimento pode exigir assinatura de representantes e testemunhas; confirme os requisitos antes de coletar dados. Antes de enviar documentos, confira o destinatário e os requisitos informados pelo Touchpay. Guarde o protocolo, a documentação e a indicação do escopo liberado.</p>
         </>
       ),
     },
@@ -144,7 +144,7 @@ export const procedures: Record<IntegrationTutorial["slug"], readonly [Step, ...
       content: (
         <>
           <p>Peça à equipe do Mercatus a forma de consulta ou exportação disponível para seu produto. Confirme se o relatório identifica uma venda e seus itens, data e hora, situação do pagamento, filial e terminal. Pergunte como é possível reconhecer itens cancelados ou devolvidos.</p>
-          <p>Se o fornecedor oferecer arquivo, peça uma amostra estruturada com cabeçalhos. Preserve os identificadores da venda e dos itens na amostra e retire dados pessoais dos consumidores.</p>
+          <p>Se a eQuattro liberar API, confirme com ela os dados necessários (chave de acesso, identificador da empresa, subdomínio e código da unidade). Em versões que oferecem o Placar de Vendas, consulte o filtro de unidades para localizar o código do mercado. Não envie a chave no formulário de avaliação. Se o fornecedor oferecer arquivo, peça uma amostra estruturada com cabeçalhos. Preserve os identificadores da venda e dos itens na amostra e retire dados pessoais dos consumidores.</p>
         </>
       ),
     },
@@ -174,7 +174,7 @@ export const procedures: Record<IntegrationTutorial["slug"], readonly [Step, ...
       title: "Exporte uma amostra do Onii",
       content: (
         <>
-          <p>No painel do Onii, procure o relatório de transações da loja que será avaliada. Selecione um período curto e, se a opção estiver disponível, exporte o detalhamento por item. Inclua vendas concluídas e exemplos de cancelamentos ou recusas, quando houver, para a MonitorIA poder conferir os status.</p>
+          <p>Entre no painel da sua operação Onii e abra a área <strong>Transações</strong>. Filtre a unidade e o período, atualize a lista e use <strong>Salvar</strong> (ou a opção de exportação da sua versão). Prefira o relatório de <strong>transações com itens</strong>, quando disponível. Inclua vendas concluídas e exemplos de cancelamentos ou recusas, quando houver, para a MonitorIA poder conferir os status.</p>
           <p>Use CSV ou Excel (.xlsx). Para o diagnóstico, prepare um arquivo de até 750 KB, com cabeçalhos e uma única tabela. Retire nomes, CPF, e-mails, telefones e dados de cartões dos consumidores.</p>
         </>
       ),
