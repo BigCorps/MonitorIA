@@ -99,3 +99,15 @@ export async function reviewReferralDelivery(form: FormData) {
   } catch { /* preserve review on error */ }
   redirect(adminPath+(ok?"?salvo=1":"?erro=conferencia"));
 }
+
+export async function verifyCustomerPartnerIdentity(form: FormData) {
+  const { owner, hub } = await requirePartnerAdmin();
+  const member = z.string().uuid().safeParse(form.get("membership"));
+  const input = String(form.get("cnpj")??"");
+  const cnpj = input.trim().toUpperCase().replace(/[.\/ -]/g,"");
+  if (!member.success || !verifiedCnpjRoot(input) || form.get("identityConfirmed")!=="yes") redirect(adminPath+"?erro=campos");
+  const result = await hub.rpc("monitoria_verify_customer_partner_cnpj",{
+    p_membership:member.data,p_cnpj:cnpj,p_actor:owner.id
+  }).abortSignal(AbortSignal.timeout(4000));
+  redirect(adminPath+(!result.error&&result.data===true?"?salvo=1":"?erro=conferencia"));
+}

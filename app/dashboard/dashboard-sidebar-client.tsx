@@ -126,7 +126,7 @@ const baseItems: NavigationItem[] = [
   {
     id: "referrals",
     href: "/dashboard/indicacao",
-    label: "Indicação",
+    label: "Indicações",
     icon: <Icon><circle cx="9" cy="8" r="3" /><path d="M3 20v-2a6 6 0 0 1 12 0M19 8v6m-3-3h6" /></Icon>,
   },
   {

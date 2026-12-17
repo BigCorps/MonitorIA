@@ -73,3 +73,10 @@ export function verifiedCnpjRoot(input:string) {
      check(value.slice(0,13),[6,5,4,3,2,9,8,7,6,5,4,3,2])!==value[13])return null;
   return value.slice(0,8);
 }
+
+export function referralSelfServiceEnabled(env: PartnerEnvironment = process.env) {
+  return referralWritesEnabled(env) && env.MONITORIA_REFERRALS_SELF_SERVICE_ENABLED === "true";
+}
+export function referralContactEnabled(env: PartnerEnvironment = process.env) {
+  return referralWritesEnabled(env) && env.MONITORIA_REFERRAL_CONTACT_ENABLED === "true";
+}

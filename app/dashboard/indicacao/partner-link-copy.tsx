@@ -14,9 +14,15 @@ export function PartnerLinkCopy({ path, production }: { path: string; production
       setStatus("Não foi possível copiar. Selecione o endereço e copie manualmente.");
     }
   }
+  async function share() {
+    if (typeof navigator.share !== "function") { await copy(); return; }
+    try { await navigator.share({ title: "Conheça a MonitorIA", text: "Conheça a MonitorIA: inteligência artificial para suas câmeras.", url }); }
+    catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) await copy(); }
+  }
   return <div className={styles.copyField}>
     <label>Endereço de indicação<input type="url" readOnly value={url} onFocus={event => event.currentTarget.select()} /></label>
     <button className="panel-primary-action" type="button" onClick={copy}>Copiar link</button>
+    <button className="panel-secondary-action" type="button" onClick={share}>Compartilhar link</button>
     {status && <p role="status">{status}</p>}
   </div>;
 }
