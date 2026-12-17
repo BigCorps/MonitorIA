@@ -156,6 +156,7 @@ export function VipLandingFooter() {
           <a href="#inteligencia">Inteligência</a>
           <a href="#planos">Soluções</a>
           <a href="https://monitoria.cam/seguranca-e-privacidade">Segurança</a>
+          <a href="https://monitoria.cam/ajuda">Central de ajuda</a>
           <a href="https://monitoria.cam/contato">Contato</a>
           <a href="https://monitoria.cam/privacidade">Privacidade</a>
           <a href="https://monitoria.cam/termos">Termos</a>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
+import { vmpayDocuments, vmpayDocumentBasePath } from "@/src/lib/help/vmpay";
 import { appConfig } from "@/src/lib/app-config";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { DashboardSidebar } from "../dashboard-sidebar";
@@ -154,6 +155,24 @@ export default async function SupportPage() {
               <strong>Como conectar câmeras</strong>
               <span>Veja orientações para câmera IP e gravadores de câmeras.</span>
             </Link>
+          </div>
+        </section>
+
+        <section className={styles.linksSection} id="documentos-vmpay">
+          <div className={styles.sectionHeading}>
+            <h2>Documentos da BigCorps para o VMpay</h2>
+            <p>
+              Solicite a liberação pelo suporte para baixar os documentos ou receber,
+              por um canal seguro, os dados do representante legal exigidos pelo VMpay.
+            </p>
+          </div>
+          <div className={styles.linkCards}>
+            {vmpayDocuments.map(({ id, title }) => (
+              <a key={id} href={`${vmpayDocumentBasePath}/${id}`}>
+                <strong>Baixar {title}</strong>
+                <span>Download temporário para contas autorizadas.</span>
+              </a>
+            ))}
           </div>
         </section>
 

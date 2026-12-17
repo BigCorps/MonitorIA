@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/src/lib/supabase/proxy";
+import { helpPath, helpTutorials } from "@/src/lib/help/tutorials";
 import { appConfig } from "@/src/lib/app-config";
 import { vipConfig } from "@/src/vip/config";
 
@@ -94,6 +95,11 @@ export async function proxy(request: NextRequest) {
 
   // The scoped push worker must be public JavaScript even with an expired/MFA-pending session.
   if (pathname === "/onesignal/OneSignalSDKWorker.js") return NextResponse.next();
+
+  // Guias públicos são estáticos e não precisam consultar a sessão.
+  if (pathname === helpPath || helpTutorials.some(({ path }) => pathname === path)) {
+    return NextResponse.next();
+  }
 
   // Cabeçalho interno substituído pelo proxy: nunca aceitar caminho declarado pelo cliente.
   request.headers.set("x-monitoria-path", pathname);

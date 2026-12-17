@@ -96,6 +96,7 @@ export function LandingFooter() {
           <Link href="/recursos">Recursos</Link>
           <Link href="/artigos">Artigos</Link>
           <Link href="/seguranca-e-privacidade">Segurança</Link>
+          <Link href="/ajuda">Central de ajuda</Link>
           <Link href="/contato">Contato</Link>
           <Link href="/privacidade">Privacidade</Link>
           <Link href="/termos">Termos</Link>
