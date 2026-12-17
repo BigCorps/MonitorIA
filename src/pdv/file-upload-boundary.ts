@@ -23,6 +23,7 @@ export function gatedFileUploadRepository(repo:CsvImportRepository,format:FileUp
    return ctx;
   },
   commitIfCurrent:batch=>repo.commitIfCurrent(batch),
+  ...(repo.commitOniiSnapshotIfCurrent?{commitOniiSnapshotIfCurrent:batch=>repo.commitOniiSnapshotIfCurrent!(batch)}:{}),
  };
 }
 async function boundedForm(request:Request,declared:number){
@@ -75,11 +76,12 @@ export async function handleDailyFileUpload(request:Request,deps:{
   // Only aggregate committed counts. Do not disclose receipt content, raw
   // parser errors/values, internal grants or file names.
   return reply({state:result.state,rows:result.rows,rejected:result.rejected,
-   inserted:result.inserted,duplicates:result.duplicates,conflicts:result.conflicts,blocked:result.blocked});
+   inserted:result.inserted,duplicates:result.duplicates,conflicts:result.conflicts,blocked:result.blocked,...("missing" in result&&typeof result.missing==="number"?{missing:result.missing}:{})});
  }catch(e){
   const code=e instanceof Error?e.message:"";
   if(code==="csv_import_not_authorized")return error("Esta integração não está autorizada para carregamento diário.",403);
   if(code==="file_format_changed")return error("Use o formato de arquivo aprovado para esta integração.",422);
+  if(code.startsWith("onii_")&&code!=="onii_snapshot_repository_unavailable")return error("O relatório Onii requer revisão do formato, valores ou situação das transações.",422);
   if(code==="header_changed"||code==="encoding_changed"||code==="unbound_terminal"||code==="invalid_rows"||code==="invalid_file"||code==="invalid_file_size"||code==="invalid_value"||code.startsWith("Excel inválido ou não suportado.")||code==="Aspas inválidas no CSV."||code==="O arquivo contém aspas sem fechamento."||code==="O arquivo excede 100 colunas."||code==="O arquivo excede 10 mil linhas de dados.")
    return error("O relatório não corresponde ao formato ou aos caixas cadastrados. Confira a exportação.",422);
   return error("Não foi possível concluir o carregamento. Confira o formato ou tente novamente; se já enviado, o relatório não será duplicado.",503);

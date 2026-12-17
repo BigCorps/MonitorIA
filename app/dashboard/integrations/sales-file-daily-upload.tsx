@@ -3,12 +3,12 @@ import {useState} from "react";
 import type {FileUploadModule} from "@/src/pdv/file-upload-boundary";
 import {SalesCsvDropzone} from "./sales-csv-dropzone";
 import styles from "./sales-file-diagnostic.module.css";
-type Result={state:"committed"|"review_required";rows:number;inserted:number;duplicates:number;conflicts:number;rejected:number;blocked:number};
+type Result={state:"committed"|"review_required";rows:number;inserted:number;duplicates:number;conflicts:number;rejected:number;blocked:number;missing?:number};
 function isResult(value:unknown):value is Result{
  if(!value||typeof value!=="object")return false;
  const v=value as Record<string,unknown>;
  return (v.state==="committed"||v.state==="review_required")&&
- ["rows","inserted","duplicates","conflicts","rejected","blocked"].every(k=>typeof v[k]==="number"&&Number.isSafeInteger(v[k])&&Number(v[k])>=0);
+ ["rows","inserted","duplicates","conflicts","rejected","blocked"].every(k=>typeof v[k]==="number"&&Number.isSafeInteger(v[k])&&Number(v[k])>=0)&&(v.missing===undefined||(typeof v.missing==="number"&&Number.isSafeInteger(v.missing)&&v.missing>=0));
 }
 export function SalesFileDailyUpload({modules}:{modules:FileUploadModule[]}){
  const [moduleId,setModuleId]=useState(modules.length===1?modules[0].id:"");
@@ -56,7 +56,7 @@ export function SalesFileDailyUpload({modules}:{modules:FileUploadModule[]}){
   {result&&<div className={styles.result} aria-live="polite">
    <h3>{result.state==="committed"?"Relatório recebido":"Relatório requer revisão"}</h3>
    <p>{result.rows.toLocaleString("pt-BR")} linhas lidas · {result.inserted.toLocaleString("pt-BR")} registros novos · {result.duplicates.toLocaleString("pt-BR")} já recebidos</p>
-   {result.state==="review_required"&&<p className={styles.error}>Nenhum registro novo foi importado. {result.rejected} inválido(s), {result.conflicts} em conflito e {result.blocked} bloqueado(s). Confira a exportação e, se necessário, fale com o suporte.</p>}
+   {result.state==="review_required"&&<p className={styles.error}>Nenhum registro novo foi importado. {result.rejected} inválido(s), {result.conflicts} em conflito e {result.blocked} bloqueado(s). {result.missing!==undefined&&result.missing>0?result.missing+" registro(s) anterior(es) ausente(s) na nova exportação. ":""}Confira a exportação e, se necessário, fale com o suporte.</p>}
   </div>}
  </section>;
 }

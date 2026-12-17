@@ -143,6 +143,7 @@ begin
  if not found then raise exception 'file_import_not_authorized'; end if;
  ctx:=public.sales_file_load_context(p_actor,p_org,p_module);
  if ctx is null or (ctx->>'moduleRevision')::bigint is distinct from p_module_revision or (ctx->'profile'->>'revision')::bigint is distinct from p_profile_revision then raise exception 'file_import_stale_scope'; end if;
+ if ctx->'profile'->>'sourceFormat'='onii_daily_v1' then raise exception 'invalid_file_batch'; end if;
  if p_receipts is null or jsonb_typeof(p_receipts)<>'array' then raise exception 'invalid_file_batch'; end if;
  n:=jsonb_array_length(p_receipts);
  if n not between 1 and 10000 or pg_column_size(p_receipts)>16000000 then raise exception 'invalid_file_batch'; end if;

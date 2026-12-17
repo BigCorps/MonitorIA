@@ -82,3 +82,22 @@ test("multipart XLSX succeeds with ready approved profile and malformed XLSX nev
  const res=await upload(fixture());assert.equal(res.status,200);assert.equal((await res.json()).inserted,1);
  assert.equal((await upload(new TextEncoder().encode("not xlsx"))).status,422);assert.equal(committed,1);
 });
+
+import {importAuthorizedDailyCsv,type OniiImportContext,type OniiSnapshotBatch} from "../src/pdv/csv-daily-ingestion";
+test("Onii XLSX admission routes only to source staging, never generic paid receipts",async()=>{
+ const headers=["Data / Hora (GMT -3)","ID Transação","Status","Loja","Cliente/Nome social","E-mail","Celular","Item","Cód. de Barras","Qtd","Preço Un.","Total Item","Total Carrinho","Total Pago","Crédito Pré-pago","Demais formas de pagto.","Modalidade","Desconto (cashback)","Desconto (cupom)","Desconto Promoção"];
+ const row=["2026-12-17 16:38:48.152","A","Sucesso","Loja A","PRIVATE_NAME","private@example.invalid","PRIVATE_PHONE","Produto","001","1","2.50","2.50","2.50","2.50","0","2.50","pix","0","",""];
+ const xml=(values:string[],r:number)=>'<row r="'+r+'">'+values.map((v,i)=>inline(String.fromCharCode(65+i)+r,v)).join("")+'</row>';
+ const bytes=fixture(xml(headers,1)+xml(row,2));
+ const onii:OniiImportContext={...scope,provider:"csv",enabled:true,paused:false,approved:true,dailyUploadReady:true,moduleRevision:2,
+ grants:[{branchCode:"A",terminalId:"1",cameraId:"10000000-0000-4000-8000-000000000003",zoneId:"10000000-0000-4000-8000-000000000004",siteId:"10000000-0000-4000-8000-000000000005"}],
+ profile:{version:1,revision:1,sourceFormat:"onii_daily_v1",fileFormat:"xlsx",organizationId:scope.organizationId,moduleId:scope.moduleId,branchCode:"A",terminalId:"1",exportStore:"Loja A",headers}};
+ let commits=0;
+ const repo={loadAuthorizedContext:async()=>onii,commitIfCurrent:async()=>{throw Error("no_generic_receipt");},
+  commitOniiSnapshotIfCurrent:async(batch:OniiSnapshotBatch)=>{commits++;assert.equal(batch.snapshot.transactions[0].paidCents,"250");assert.equal(batch.snapshot.transactions[0].paymentCompletionAt,null);assert.ok(!JSON.stringify(batch).match(/PRIVATE_|private@example/));return {inserted:0,duplicates:0,conflicts:0,blocked:1,missing:1};}};
+ const result=await importAuthorizedDailyCsv(bytes,scope,repo);
+ assert.equal(result.state,"review_required");assert.equal(result.missing,1);assert.equal(commits,1);
+ await assert.rejects(importAuthorizedDailyCsv(bytes,{...scope,organizationId:"other"},repo),/not_authorized/);
+ await assert.rejects(importAuthorizedDailyCsv(bytes,scope,{...repo,loadAuthorizedContext:async()=>({...onii,dailyUploadReady:false})}),/not_authorized/);
+ assert.equal(commits,1);
+});

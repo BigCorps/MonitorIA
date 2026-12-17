@@ -117,3 +117,53 @@ test("staging SQL scopes grants, stores unpaid without payment, deduplicates and
   await db.exec("reset role");
  }finally{await db.close();}
 });
+
+import {normalizeOniiDailyRows} from "../src/pdv/onii-daily-snapshot";
+test("Onii source SQL is isolated, append-only, replay-safe and rejects changed/incomplete snapshots",async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+   create table public.organizations(id uuid primary key);
+   create table public.organization_members(organization_id uuid,user_id uuid,role text,primary key(organization_id,user_id));
+   create table public.sites(id uuid primary key,organization_id uuid);
+   create table public.cameras(id uuid primary key,site_id uuid,organization_id uuid);
+   create table public.camera_profiles(id uuid primary key,camera_id uuid,organization_id uuid,is_active boolean,reviewed_at timestamptz);
+   create table public.camera_zones(id uuid primary key,camera_profile_id uuid,organization_id uuid,zone_type text);
+   create table public.agent_pdv_modules(id uuid primary key,enabled boolean);
+   create table public.agent_pdv_terminals(module_id uuid,camera_id uuid);
+   grant select,update on all tables in schema public to service_role;`);
+  await db.exec(readFileSync("docs/integration/sql/sales-file-staging-draft.sql","utf8"));
+  await db.exec(readFileSync("docs/integration/sql/onii-source-staging-draft.sql","utf8"));
+  const headers=["Data / Hora (GMT -3)","ID Transação","Status","Loja","Item","Cód. de Barras","Qtd","Preço Un.","Total Item","Total Carrinho","Total Pago","Crédito Pré-pago","Demais formas de pagto.","Modalidade","Desconto (cashback)","Desconto (cupom)","Desconto Promoção"];
+  const p={organizationId:scope.organizationId,moduleId:scope.moduleId,branchCode:"A",terminalId:"1",exportStore:"Loja A",headers,sourceFormat:"onii_daily_v1",fileFormat:"xlsx",version:1,revision:1};
+  const line=(n:number,state="Sucesso")=>["2026-12-17 23:59:59.152",String(n),state,"Loja A","Produto","001","1","2","2","2","2","0","2","pix","0","",""];
+  const snap=(...lines:string[][])=>normalizeOniiDailyRows([headers,...lines],p);
+  await db.query("insert into organizations values($1),($2)",[scope.organizationId,id(9)]);
+  await db.query("insert into organization_members values($1,$2,'owner'),($3,$4,'owner')",[scope.organizationId,scope.actorId,id(9),id(8)]);
+  await db.query("insert into sites values($1,$2)",[grant.siteId,scope.organizationId]);
+  await db.query("insert into cameras values($1,$2,$3)",[grant.cameraId,grant.siteId,scope.organizationId]);
+  await db.query("insert into camera_profiles values($1,$2,$3,true,now())",[id(7),grant.cameraId,scope.organizationId]);
+  await db.query("insert into camera_zones values($1,$2,$3,'service')",[grant.zoneId,id(7),scope.organizationId]);
+  await db.query("insert into sales_file_modules(id,organization_id,enabled,paused,approved,profile,grants) values($1,$2,true,false,true,$3::jsonb,$4::jsonb)",[scope.moduleId,scope.organizationId,JSON.stringify(p),JSON.stringify([grant])]);
+  const priv=(await db.query("select has_table_privilege('authenticated','sales_file_source_receipts','select') customer_read,has_function_privilege('anon','sales_file_commit_onii_snapshot(uuid,uuid,uuid,bigint,bigint,jsonb,jsonb)','execute') anon_write,has_table_privilege('service_role','sales_file_source_receipts','update') overwrite")).rows[0];
+  assert.deepEqual(priv,{customer_read:false,anon_write:false,overwrite:false});
+  await db.exec("set role service_role");
+  const commit=async(snapshot:ReturnType<typeof snap>,rev=2,actor=scope.actorId,binding=grant)=>(await db.query<{data:unknown}>("select public.sales_file_commit_onii_snapshot($1,$2,$3,$4,1,$5::jsonb,$6::jsonb) data",[actor,scope.organizationId,scope.moduleId,rev,JSON.stringify(binding),JSON.stringify(snapshot)])).rows[0].data;
+  const first=snap(line(1),line(2,"Cancelada"));
+  await assert.rejects(commit(first,1),/file_import_stale_scope/);
+  await db.query("update sales_file_modules set daily_upload_ready=true,revision=2 where id=$1",[scope.moduleId]);
+  await assert.rejects(commit(first,2,id(8)),/file_import_stale_scope/);
+  await assert.rejects(commit(first,2,scope.actorId,{...grant,cameraId:id(10)}),/file_import_stale_scope/);
+  await assert.rejects(db.query("select public.sales_file_commit_batch($1,$2,$3,2,1,'[]'::jsonb)",[scope.actorId,scope.organizationId,scope.moduleId]),/invalid_file_batch/);
+  assert.deepEqual(await commit(first),{inserted:2,duplicates:0,conflicts:0,missing:0,blocked:0});
+  assert.deepEqual(await commit(first),{inserted:0,duplicates:2,conflicts:0,missing:0,blocked:0});
+  assert.deepEqual(await commit(snap(line(1),line(3))),{inserted:0,duplicates:1,conflicts:0,missing:1,blocked:1});
+  assert.deepEqual(await commit(snap(line(1,"Recusada"),line(2,"Cancelada"),line(3))),{inserted:0,duplicates:1,conflicts:1,missing:0,blocked:1});
+  assert.deepEqual(await commit(snap(line(1),line(2,"Cancelada"),line(3))),{inserted:1,duplicates:2,conflicts:0,missing:0,blocked:0});
+  assert.equal((await db.query<{n:number}>("select count(*)::int n from sales_file_receipts")).rows[0].n,0);
+  assert.equal((await db.query<{n:number}>("select count(*)::int n from sales_file_source_receipts")).rows[0].n,3);
+  await assert.rejects(db.query("delete from sales_file_source_receipts"));
+  await db.query("update sales_file_modules set daily_upload_ready=false,revision=3 where id=$1",[scope.moduleId]);
+  await assert.rejects(commit(first),/file_import_stale_scope/);
+ }finally{await db.close();}
+});
