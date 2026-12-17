@@ -1,3 +1,4 @@
+import { referralsEnabled } from "@/src/partners/partner-gate";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import styles from "./admin.module.css";
@@ -6,6 +7,7 @@ export type AdminSectionKey =
   | "overview"
   | "customers"
   | "finance"
+  | "referrals"
   | "ai"
   | "video-lab"
   | "operations"
@@ -27,6 +29,7 @@ const NAV: Array<{
 }> = [
   { key: "overview", label: "Visão Geral", href: "/dashboard/admin", icon: "◫" },
   { key: "customers", label: "Clientes", href: "/dashboard/admin/customers", icon: "◎" },
+  { key: "referrals", label: "Indicações", href: "/dashboard/admin/indicacoes", icon: "↗" },
   { key: "finance", label: "Financeiro", href: "/dashboard/admin/finance", icon: "R$" },
   { key: "ai", label: "IA & custos", href: "/dashboard/admin/ai", icon: "✦" },
   { key: "video-lab", label: "Vídeo Lab", href: "/dashboard/admin/video-lab", icon: "▶" },
@@ -73,7 +76,7 @@ export function AdminHeader({
       </div>
 
       <nav className={styles.adminNav}>
-        {NAV.map((item) => (
+        {NAV.filter(item => item.key !== "referrals" || referralsEnabled()).map((item) => (
           <Link
             key={item.key}
             href={item.href}
@@ -165,3 +168,4 @@ export function RelativeTime({ value }: { value: string | null }) {
     return <>{formatter.format(Math.round(diff / 3_600_000), "hour")}</>;
   return <>{formatter.format(Math.round(diff / 86_400_000), "day")}</>;
 }
+
