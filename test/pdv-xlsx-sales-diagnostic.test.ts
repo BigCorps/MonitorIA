@@ -41,3 +41,63 @@ test("rejects ZIP expansion and duplicate or out-of-range cell references",()=>{
  assert.throws(()=>readSalesXlsxRows(fixture(sample.replace('r="E2"','r="C2"'))));
  assert.throws(()=>readSalesXlsxRows(fixture(sample.replace('r="E2"','r="ZZ2"'))));
 });
+
+import {prepareAuthorizedCsvImport,type CsvImportContext} from "../src/pdv/csv-daily-ingestion";
+const scope={actorId:"actor",organizationId:"10000000-0000-4000-8000-000000000001",moduleId:"20000000-0000-4000-8000-000000000001"};
+const ctx:CsvImportContext={...scope,provider:"csv",enabled:true,paused:false,approved:true,moduleRevision:1,
+ grants:[{branchCode:"A",terminalId:"1",cameraId:"camera",zoneId:"zone",siteId:"site"}],
+ profile:{version:1,revision:1,...scope,fileFormat:"xlsx",delimiter:";",encoding:"UTF-8",headerRow:1,
+ headers:["ID Venda","Data hora","Quantidade","Status","Produto"],columns:{saleId:"ID Venda",closedAt:"Data hora",quantity:"Quantidade",status:"Status"},
+ dateFormat:"ymd",localOffset:"-03:00",decimalSeparator:".",granularity:"sale",quantitySemantics:"net",cancellationQuantity:"verified-no-item-cancellations",
+ statuses:[{value:"Pago",state:"paid"}],bindings:[{branchCode:"A",terminalId:"1"}]}};
+test("approved XLSX profiles use the same receipt normalization, timestamp and grant boundary as CSV",()=>{
+ const {batch}=prepareAuthorizedCsvImport(fixture(),scope,ctx);assert.equal(batch.receipts.length,1);
+ const receipt=batch.receipts[0];assert.equal(receipt.sourceSaleId,"0001");assert.equal(receipt.candidate.receipt.registeredUnits,"2.000");
+ assert.match(receipt.candidate.receipt.receivedAt!,/T15:00:00.000Z$/);assert.equal(receipt.binding.cameraId,"camera");
+ const csv=new TextEncoder().encode("ID Venda;Data hora;Quantidade;Status;Produto\n0001;"+readSalesXlsxRows(fixture())[1][1]+";2;Pago;P");
+ assert.throws(()=>prepareAuthorizedCsvImport(csv,scope,ctx));
+ const legacy={...ctx,profile:{...ctx.profile,fileFormat:"csv" as const}};
+ assert.equal(prepareAuthorizedCsvImport(csv,scope,legacy).batch.receipts[0].storageId,receipt.storageId);
+ assert.throws(()=>prepareAuthorizedCsvImport(fixture(),scope,legacy));
+ assert.throws(()=>prepareAuthorizedCsvImport(fixture(),scope,{...ctx,paused:true}));
+});
+
+test("multipart XLSX succeeds with ready approved profile and malformed XLSX never commits",async()=>{
+ const {handleDailyFileUpload}=await import("../src/pdv/file-upload-boundary");
+ const actorId="30000000-0000-4000-8000-000000000001", actor={actorId,organizationId:scope.organizationId,role:"admin"};
+ const url="https://monitoria.example/api/integrations/sales-file-import";
+ let committed=0;
+ const deps={enabled:true,authenticate:async()=>actor,repository:()=>({
+  loadAuthorizedContext:async()=>({...ctx,actorId,dailyUploadReady:true}),
+  commitIfCurrent:async(batch:import("../src/pdv/csv-daily-ingestion").CsvImportBatch)=>{
+   committed++;assert.equal(batch.receipts[0].candidate.receipt.registeredUnits,"2.000");
+   return {inserted:1,duplicates:0,conflicts:0,blocked:0};
+  }
+ })};
+ async function upload(bytes:Uint8Array){
+  const form=new FormData();form.set("moduleId",scope.moduleId);form.set("file",new Blob([new Uint8Array(bytes)]),"sales.xlsx");
+  const prepared=new Request(url,{method:"POST",body:form}),body=await prepared.arrayBuffer();
+  return handleDailyFileUpload(new Request(url,{method:"POST",headers:{origin:new URL(url).origin,"content-type":prepared.headers.get("content-type")!,"content-length":String(body.byteLength)},body}),deps);
+ }
+ const res=await upload(fixture());assert.equal(res.status,200);assert.equal((await res.json()).inserted,1);
+ assert.equal((await upload(new TextEncoder().encode("not xlsx"))).status,422);assert.equal(committed,1);
+});
+
+import {importAuthorizedDailyCsv,type OniiImportContext,type OniiSnapshotBatch} from "../src/pdv/csv-daily-ingestion";
+test("Onii XLSX admission routes only to source staging, never generic paid receipts",async()=>{
+ const headers=["Data / Hora (GMT -3)","ID Transação","Status","Loja","Cliente/Nome social","E-mail","Celular","Item","Cód. de Barras","Qtd","Preço Un.","Total Item","Total Carrinho","Total Pago","Crédito Pré-pago","Demais formas de pagto.","Modalidade","Desconto (cashback)","Desconto (cupom)","Desconto Promoção"];
+ const row=["2026-12-17 16:38:48.152","A","Sucesso","Loja A","PRIVATE_NAME","private@example.invalid","PRIVATE_PHONE","Produto","001","1","2.50","2.50","2.50","2.50","0","2.50","pix","0","",""];
+ const xml=(values:string[],r:number)=>'<row r="'+r+'">'+values.map((v,i)=>inline(String.fromCharCode(65+i)+r,v)).join("")+'</row>';
+ const bytes=fixture(xml(headers,1)+xml(row,2));
+ const onii:OniiImportContext={...scope,provider:"csv",enabled:true,paused:false,approved:true,dailyUploadReady:true,moduleRevision:2,
+ grants:[{branchCode:"A",terminalId:"1",cameraId:"10000000-0000-4000-8000-000000000003",zoneId:"10000000-0000-4000-8000-000000000004",siteId:"10000000-0000-4000-8000-000000000005"}],
+ profile:{version:1,revision:1,sourceFormat:"onii_daily_v1",fileFormat:"xlsx",organizationId:scope.organizationId,moduleId:scope.moduleId,branchCode:"A",terminalId:"1",exportStore:"Loja A",headers}};
+ let commits=0;
+ const repo={loadAuthorizedContext:async()=>onii,commitIfCurrent:async()=>{throw Error("no_generic_receipt");},
+  commitOniiSnapshotIfCurrent:async(batch:OniiSnapshotBatch)=>{commits++;assert.equal(batch.snapshot.transactions[0].paidCents,"250");assert.equal(batch.snapshot.transactions[0].paymentCompletionAt,null);assert.ok(!JSON.stringify(batch).match(/PRIVATE_|private@example/));return {inserted:0,duplicates:0,conflicts:0,blocked:1,missing:1};}};
+ const result=await importAuthorizedDailyCsv(bytes,scope,repo);
+ assert.equal(result.state,"review_required");assert.ok("missing" in result);assert.equal(result.missing,1);assert.equal(commits,1);
+ await assert.rejects(importAuthorizedDailyCsv(bytes,{...scope,organizationId:"other"},repo),/not_authorized/);
+ await assert.rejects(importAuthorizedDailyCsv(bytes,scope,{...repo,loadAuthorizedContext:async()=>({...onii,dailyUploadReady:false})}),/not_authorized/);
+ assert.equal(commits,1);
+});

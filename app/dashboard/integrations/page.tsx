@@ -11,6 +11,8 @@ import { IntegrationInstallerBanner } from "../integration-installer-banner";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { SalesFileDiagnostic } from "./sales-file-diagnostic";
 import fileStyles from "./sales-file-diagnostic.module.css";
+import { SalesFileDailyUpload } from "./sales-file-daily-upload";
+import { loadDailyFileUploadModules } from "@/src/lib/sales-file-upload-data";
 
 export const metadata = { title: "Integrações" };
 export const dynamic = "force-dynamic";
@@ -27,6 +29,7 @@ export default async function IntegrationsPage() {
     .eq("version_notes", "csv_sales_diagnostic/v1")
     .order("created_at", { ascending: false }).limit(1) : null;
   const csvRequest = csvRequests && !csvRequests.error ? csvRequests.data?.[0] : null;
+  const fileUpload = canManage ? await loadDailyFileUploadModules({actorId:user.id,organizationId:organization.id,role:organization.role}) : null;
 
   return (
     <main className="dashboard-shell">
@@ -87,12 +90,12 @@ export default async function IntegrationsPage() {
 
         {canManage ? <>
           <SalesFileDiagnostic previous={csvRequest ? {status:String(csvRequest.status),provider:String(csvRequest.other_system??""),createdAt:String(csvRequest.created_at)} : null} />
-          <section className={fileStyles.card} aria-labelledby="daily-sales-title">
+          {fileUpload && fileUpload.modules.length > 0 ? <SalesFileDailyUpload modules={fileUpload.modules} /> : <section className={fileStyles.card} aria-labelledby="daily-sales-title">
             <h2 id="daily-sales-title">Carregamento diário de vendas</h2>
-            <p className={fileStyles.pending}>Aguardando validação da integração</p>
+            <p className={fileStyles.pending}>{fileUpload?.state === "unavailable" ? "Não foi possível verificar a configuração da integração" : "Aguardando validação da integração"}</p>
             <p>Após validarmos o arquivo inicial e os vínculos das câmeras, esta área será liberada para enviar os relatórios de vendas em CSV ou Excel (.xlsx).</p>
             <button type="button" className={fileStyles.primary} disabled>Carregar relatório</button>
-          </section>
+          </section>}
         </> : null}
 
         <section className={styles.lossPreview}>

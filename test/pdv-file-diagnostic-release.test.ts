@@ -4,14 +4,16 @@ import {readFileSync} from "node:fs";
 import {readDiagnosticMultipart} from "../src/pdv/diagnostic-multipart";
 const read=(path:string)=>readFileSync(path,"utf8");
 
-test("diagnostic is available to administrators before cameras are connected, daily import stays locked",()=>{
+test("diagnostic is available to administrators before cameras are connected, daily import stays locked by default",()=>{
  const page=read("app/dashboard/integrations/page.tsx");
  assert.match(page,/const canManage = \["owner", "admin"\]\.includes\(organization\.role\)/);
  assert.match(page,/\{canManage \? <>\s*<SalesFileDiagnostic/);
  assert.match(page,/eq\("organization_id", organization\.id\)/);
  assert.match(page,/Aguardando validação da integração/);
  assert.match(page,/<button type="button" className=\{fileStyles\.primary\} disabled>Carregar relatório<\/button>/);
- assert.doesNotMatch(page,/SalesFileDailyUpload|loadDailyFileUploadModules|sales_file_modules/);
+ assert.match(page,/fileUpload && fileUpload\.modules\.length > 0 \? <SalesFileDailyUpload/);
+ assert.match(read("src/lib/sales-file-upload-data.ts"),/if\(!dailyFileUploadEnabled\(\)\)return \{state:"disabled",modules:\[\],configured:false\}/);
+ assert.match(read("src/pdv/file-upload-boundary.ts"),/if\(!deps\.enabled\)return error\(/);
  assert.match(read("app/dashboard/layout.tsx"),/"\/dashboard\/integrations"/);
  assert.match(read("app/dashboard/standard-onboarding-frame.tsx"),/href="\/dashboard\/integrations"/);
 });
