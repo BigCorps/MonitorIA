@@ -3,15 +3,15 @@ import { notFound } from "next/navigation";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { formatBrl } from "@/src/billing/pricing";
-import { getPartnerApplication, partnerDashboard } from "@/src/partners/monitoria-partner";
-import { referralsEnabled, referralWritesEnabled, referralAttributionEnabled, referralRoleAllowed } from "@/src/partners/partner-gate";
+import { getPartnerApplication, partnerDashboard, ensureCustomerPartner, customerPartnerProgress } from "@/src/partners/monitoria-partner";
+import { referralsEnabled, referralWritesEnabled, referralAttributionEnabled, referralRoleAllowed, referralSelfServiceEnabled, referralContactEnabled } from "@/src/partners/partner-gate";
 import { DashboardSidebar } from "../dashboard-sidebar";
-import { requestPartnerApplication } from "./actions";
+import { requestPartnerApplication, submitReferralContact } from "./actions";
 import styles from "./indicacao.module.css";
 import { PartnerLinkCopy } from "./partner-link-copy";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Indicação", robots: { index: false, follow: false } };
+export const metadata = { title: "Indicações", robots: { index: false, follow: false } };
 const time = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" });
 const referralLabels = { referred: "Cadastro atribuído", qualified: "Qualificado", converted: "Convertido", cancelled: "Cancelado" };
 const labels = { pending: "Pendente", available: "Disponível", paid: "Paga", reversed: "Estornada" };
@@ -23,18 +23,40 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
   const organization = await getCurrentOrganization(user.id);
   if (!organization || !referralRoleAllowed(organization.role)) notFound();
   const params = await searchParams;
-  const [data, application] = await Promise.all([
+  let [data, application] = await Promise.all([
     partnerDashboard(user,organization.id).catch(() => undefined), getPartnerApplication(user.id,organization.id).catch(() => undefined),
   ]);
 
-  return <main className="dashboard-shell">
+  const automatic = referralSelfServiceEnabled();
+  // No manual request or browser-provided membership ID. The Hub verifies and
+  // serializes enrollment, preserving declined/revoked and existing relationships.
+  if (automatic && data === null && application !== undefined && organization.role === "owner") {
+    if (await ensureCustomerPartner(user.id, organization.id).catch(() => false)) {
+      [data, application] = await Promise.all([
+        partnerDashboard(user, organization.id).catch(() => undefined),
+        getPartnerApplication(user.id, organization.id).catch(() => undefined),
+      ]);
+    }
+  }
+  const progress = data && automatic ? await customerPartnerProgress(user.id, organization.id).catch(() => null) : null;
+  return <main className={`dashboard-shell ${styles.shell}`}>
     <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="referrals" />
     <section className={`dashboard-content ${styles.page}`}>
-      <header className="dashboard-header"><div><h1>Indicação</h1><p>Indique a MonitorIA e acompanhe suas parcerias.</p></div></header>
+      <header className="dashboard-header"><div><h1>Indicações</h1><p>Indique a MonitorIA e ganhe com novos clientes.</p></div></header>
+      {automatic && (!data || progress) && <section className={`${styles.panel} ${styles.hero}`}>
+        <h2>Ganhe de 5% a 20% por indicação</h2>
+        <strong>{progress ? percent(progress.nextBasisPoints) : "5%"}</strong>
+        <p>Comissão da próxima indicação convertida. O percentual de cada indicação é definido na conversão, após confirmação do pagamento elegível.</p>
+        <div className={styles.tiers}>{[[5,"1ª indicação"],[10,"2ª indicação"],[15,"3ª indicação"],[20,"4ª em diante"]].map(([rate,label])=><div key={rate}><b>{rate}%</b><span>{label}</span></div>)}</div>
+        <p className={styles.disclosure}>A participação e o link são gratuitos. Conversões e comissões dependem da validação dos recebimentos; repasses ainda não estão habilitados.</p>
+      </section>}
+      {params.contato === "1" && <p className={styles.notice} role="status">Indicação registrada! Nossa equipe entrará em contato com a pessoa indicada.</p>}
+      {params.erro === "contato" && <p className={styles.notice} role="alert">Não conseguimos registrar esta indicação. Confira os contatos e tente novamente.</p>}
       {params.erro === "solicitacao" && <p className={styles.notice} role="status">Não foi possível enviar a solicitação. Tente novamente mais tarde.</p>}
       {data === undefined || application === undefined ? <section className={styles.panel} role="status">
         <h2>Programa temporariamente indisponível</h2><p>Não conseguimos consultar as informações da sua parceria. Tente novamente mais tarde.</p>
       </section> : data === null ?
+        automatic ? <section className={styles.panel}><h2>Seu link de indicação</h2><p>Não foi possível disponibilizar seu link agora. Caso tenha uma solicitação anterior recusada ou não seja proprietário desta empresa, fale com a equipe.</p><Link href="/contato" className="panel-secondary-action">Falar com a equipe</Link></section> :
         <section className={styles.panel}>
           <h2>Seja parceiro da MonitorIA</h2>
           <p>Apresente a MonitorIA a outras empresas e receba comissões sobre os recebimentos elegíveis, conforme a condição individual aprovada.</p>
@@ -61,7 +83,7 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
               <div><dt>Clientes em teste ativo</dt><dd>{data.trial ?? "—"}</dd></div>
               <div><dt>Clientes com período pago vigente</dt><dd>{data.paidCustomers ?? "—"}</dd></div>
               <div><dt>Câmeras com contratação vigente</dt><dd>{data.contractedCameras ?? "—"}</dd></div>
-              <div><dt>Comissão vigente</dt><dd>{data.commissionBasisPoints === null ? "Em negociação" : percent(data.commissionBasisPoints)}</dd></div>
+              <div><dt>{progress ? "Próxima comissão" : "Comissão vigente"}</dt><dd>{progress ? percent(progress.nextBasisPoints) + " na próxima indicação" : data.commissionBasisPoints === null ? "Em negociação" : percent(data.commissionBasisPoints)}</dd></div>
             </dl>
             {(data.trial === null || data.paidCustomers === null || data.contractedCameras === null) && <p className={styles.disclosure}>Indicadores sem fonte confirmada aparecem como —. Os totais refletem períodos atualmente vigentes.</p>}
           </section>
@@ -89,6 +111,17 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
             <Link href="/contato" className="panel-secondary-action">Falar com a equipe</Link>
           </section>
         </>}
+      {referralContactEnabled() && <section className={styles.panel}>
+        <h2>Indique uma pessoa</h2><p>Informe o contato de alguém que pode se interessar pela MonitorIA. Nossa equipe fará o atendimento.</p>
+        <form action={submitReferralContact} className={styles.form}>
+          <input type="hidden" name="organization" value={organization.id}/>
+          <input type="hidden" name="account" value={user.id}/>
+          <label>E-mail da pessoa indicada<input required name="email" type="email" maxLength={254} placeholder="nome@empresa.com" autoComplete="off"/></label>
+          <label>Telefone ou WhatsApp<input required name="phone" type="tel" inputMode="tel" maxLength={24} placeholder="(11) 99999-9999" autoComplete="off"/></label>
+          <label className={styles.consent}><input required name="consent" type="checkbox" value="yes"/> A pessoa indicada autorizou o compartilhamento destes dados para contato sobre a MonitorIA.</label>
+          <div className={styles.formActions}><button type="submit" className="panel-primary-action">Enviar indicação</button></div>
+        </form>
+      </section>}
     </section>
   </main>;
 }

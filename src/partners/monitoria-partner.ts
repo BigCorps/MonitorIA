@@ -1,5 +1,5 @@
 import "server-only";
-import { referralsEnabled, referralWritesEnabled, validatePartnerHubOrigin, referralRoleAllowed } from "./partner-gate";
+import { referralsEnabled, referralWritesEnabled, validatePartnerHubOrigin, referralRoleAllowed, referralSelfServiceEnabled } from "./partner-gate";
 
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -115,3 +115,25 @@ export async function listPartnerMemberships() {
   return z.array(adminMembership).max(200).parse(data);
 }
 
+
+export async function ensureCustomerPartner(expectedUser: string, expectedOrg: string) {
+  if (!referralSelfServiceEnabled()) return false;
+  const applicant = await getReferralApplicant();
+  if (!applicant || applicant.accountId !== expectedUser || applicant.organizationId !== expectedOrg) return false;
+  const hub = partnerHub();
+  if (!hub) return false;
+  const result = await hub.rpc("monitoria_enroll_customer_partner", {
+    p_user: applicant.accountId, p_org: applicant.organizationId, p_name: applicant.organizationName, p_email: applicant.email
+  }).abortSignal(AbortSignal.timeout(4000));
+  return !result.error && result.data === true;
+}
+export async function customerPartnerProgress(userId: string, organizationId: string) {
+  if (!referralSelfServiceEnabled()) return null;
+  const hub = partnerHub();
+  if (!hub) return null;
+  const { data, error } = await hub.rpc("monitoria_customer_partner_progress", {
+    p_user: userId, p_org: organizationId
+  }).abortSignal(AbortSignal.timeout(4000));
+  if (error || data === null) return null;
+  return z.object({ converted:z.number().int().nonnegative(), nextBasisPoints:z.union([z.literal(500),z.literal(1000),z.literal(1500),z.literal(2000)]) }).parse(data);
+}

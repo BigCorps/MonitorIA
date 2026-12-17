@@ -1,5 +1,6 @@
 import { drainReferralOutbox } from "@/src/partners/referral-outbox";
-import { referralAttributionEnabled } from "@/src/partners/partner-gate";
+import { drainReferralContactAlerts } from "@/src/partners/referral-contact-notification";
+import { referralAttributionEnabled, referralContactEnabled } from "@/src/partners/partner-gate";
 import { recommendedDesktopVersion } from "@/src/lib/installer-data";
 import { drainVipMosaicOperationalDelivery } from "@/src/lib/vip-mosaic-operational-server";
 import { after, NextResponse, type NextRequest } from "next/server";
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = createAdminClient();
+  if (referralContactEnabled()) after(() => drainReferralContactAlerts());
   if (referralAttributionEnabled()) {
     after(() => drainReferralOutbox(supabase));
   }
