@@ -20,6 +20,22 @@ export const vmpayKeyTutorial = {
 export const integrationTutorials = [
   vmpayKeyTutorial,
   {
+    slug: "integracao-pdv-legal",
+    path: "/ajuda/integracao-pdv-legal",
+    provider: "PDV Legal",
+    title: "Como conectar o PDV Legal à MonitorIA",
+    description: "Prepare a filial e os terminais, valide a API oficial no painel e confira as vendas com as imagens das câmeras.",
+    updatedAt: "2026-12-17",
+  },
+  {
+    slug: "integracao-syndata",
+    path: "/ajuda/integracao-syndata",
+    provider: "Syndata",
+    title: "Como conectar a Syndata à MonitorIA",
+    description: "Prepare a instalação Windows, combine a configuração do conector local com a MonitorIA e valide a primeira venda por caixa.",
+    updatedAt: "2026-12-17",
+  },
+  {
     slug: "integracao-accesys",
     path: "/ajuda/integracao-accesys",
     provider: "Accesys",

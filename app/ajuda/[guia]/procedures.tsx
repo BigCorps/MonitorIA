@@ -20,7 +20,126 @@ function RequestEvaluation({ provider, children }: { provider: string; children:
   );
 }
 
+function CheckPdvSales() {
+  return (
+    <>
+      <ol>
+        <li>No painel da MonitorIA, abra <strong>Monitoramento</strong> e selecione <strong>Vendas</strong>. Confira o local, a câmera e o período.</li>
+        <li>Abra uma venda recente do caixa em teste. Compare horário, terminal e itens com o cupom. Confira as quantidades e os cancelamentos quando estiverem disponíveis.</li>
+        <li>Abra a gravação e confira se ela corresponde à venda e ao caixa. O registro da venda pode aparecer antes do vídeo ou da conclusão da análise.</li>
+      </ol>
+      <p>Uma divergência de quantidade é um sinal para revisar o cupom e a gravação. Se a evidência estiver incompleta, aguarde a conferência ou peça ajuda à equipe.</p>
+      <TutorialAction href="/dashboard/events">Abrir Monitoramento</TutorialAction>
+    </>
+  );
+}
+
 export const procedures: Record<IntegrationTutorial["slug"], readonly [Step, ...Step[]]> = {
+  "integracao-pdv-legal": [
+    {
+      id: "preparar-filial",
+      title: "Prepare a filial e os terminais",
+      content: (
+        <>
+          <p>Com um administrador da sua organização, confirme com a equipe da MonitorIA quais filiais podem ser conectadas. Separe o código de cada loja no PDV Legal, os terminais em uso e a câmera que cobre cada caixa.</p>
+          <p>Para a API oficial, obtenha com o PDV Legal o <strong>Token API da filial</strong>. Mantenha a credencial guardada para uso no painel autenticado. Se a filial já estiver conectada, avance para a conferência das vendas.</p>
+        </>
+      ),
+    },
+    {
+      id: "vincular-caixas",
+      title: "Vincule cada terminal à área da câmera",
+      content: (
+        <>
+          <p>Em <strong>Câmeras</strong>, abra a câmera do caixa e confirme que está conectada. No <strong>perfil inteligente</strong>, aprove uma zona de serviço que cubra a área onde os produtos são registrados.</p>
+          <p>Quando a seção <strong>Conferência de produtos</strong> estiver disponível, selecione a filial, o <strong>Terminal do caixa</strong> e a <strong>Área de conferência</strong>, depois use <strong>Salvar configuração</strong>. Em uma câmera com dois caixas, mantenha uma zona por terminal. Se a seção estiver indisponível, confirme o vínculo com o suporte.</p>
+          <TutorialAction href="/dashboard/cameras" secondary>Abrir Câmeras</TutorialAction>
+        </>
+      ),
+    },
+    {
+      id: "validar-api-oficial",
+      title: "Valide a API oficial da filial",
+      content: (
+        <>
+          <ol>
+            <li>Abra <strong>Integrações</strong> no painel autenticado. Em <strong>Integração por filial</strong>, selecione <strong>Local e filial</strong> e confirme que corresponde à loja autorizada.</li>
+            <li>Preencha somente ali o <strong>Token API da filial</strong> e clique em <strong>Validar e salvar filial</strong>. A validação por filial procura pelo menos uma venda nas últimas 24 horas em cada terminal autorizado.</li>
+            <li>Se a equipe orientar o uso do cartão <strong>PDV Legal</strong> para uma filial já configurada, siga aquele fluxo com a opção <strong>PDV Legal — API oficial</strong>. Peça ajuda caso a filial ainda não esteja listada.</li>
+          </ol>
+          <TutorialNotice>
+            <p>Use a credencial individual da filial. Reserve o WhatsApp e o e-mail para combinar o atendimento. Digite a credencial no formulário autenticado.</p>
+          </TutorialNotice>
+          <TutorialAction href="/dashboard/integrations">Abrir Integrações</TutorialAction>
+        </>
+      ),
+    },
+    {
+      id: "conferir-vendas-pdv-legal",
+      title: "Confira a primeira venda de cada caixa",
+      content: <CheckPdvSales />,
+    },
+    {
+      id: "resolver-pendencias-pdv-legal",
+      title: "Identifique o que ficou pendente",
+      content: (
+        <ul>
+          <li><strong>Filial ausente ou credencial recusada:</strong> confirme a liberação com o suporte e revise se o código e a credencial são da mesma filial.</li>
+          <li><strong>Validação sem vendas:</strong> confira se cada terminal autorizado registrou uma venda recente e se está vinculado à câmera correta.</li>
+          <li><strong>Venda aparece, mas o vídeo está pendente:</strong> confira a câmera e o enquadramento da zona. Informe ao suporte a filial, o caixa, o horário e a referência da venda.</li>
+        </ul>
+      ),
+    },
+  ],
+  "integracao-syndata": [
+    {
+      id: "preparar-loja-syndata",
+      title: "Prepare a loja, os caixas e o computador",
+      content: (
+        <>
+          <p>Confirme com a equipe da MonitorIA o código da loja na Syndata, os códigos dos terminais que entrarão na integração e a câmera que cobre cada caixa. Identifique também o computador Windows autorizado a consultar o banco local da loja.</p>
+          <p>O conector lê as vendas da Syndata em modo somente leitura. A instalação precisa ter acesso à rede local da loja e ficar ligada durante a operação. A equipe combina essa preparação com o responsável pelo sistema.</p>
+        </>
+      ),
+    },
+    {
+      id: "conectar-computador-syndata",
+      title: "Instale e pareie o computador autorizado",
+      content: (
+        <>
+          <p>Se o Windows já estiver pareado com a MonitorIA, informe isso ao suporte para que a equipe confirme se pode usar a instalação existente.</p>
+          <p>Quando a instalação assistida estiver liberada no painel, use <strong>Baixar instalador Windows</strong> e <strong>Gerar código de conexão</strong> para parear o computador. Se o cartão de instalação não estiver disponível, peça ao suporte o pacote compatível com a sua loja.</p>
+          <TutorialAction href="/dashboard/installer" secondary>Abrir instalação no painel</TutorialAction>
+        </>
+      ),
+    },
+    {
+      id: "validar-conector-syndata",
+      title: "Valide a leitura local e os vínculos",
+      content: (
+        <>
+          <p>A equipe da MonitorIA configura o conector local da Syndata, confirma a leitura de vendas no banco e associa cada terminal à zona do caixa na câmera correspondente. Se dois caixas estiverem na mesma câmera, a equipe confirma uma zona própria para cada balcão.</p>
+          <p>As credenciais do banco são configuradas no computador autorizado. Use o atendimento para combinar o acesso seguro com seu responsável técnico. A ativação acontece depois da verificação local e dos vínculos.</p>
+        </>
+      ),
+    },
+    {
+      id: "conferir-vendas-syndata",
+      title: "Confira a primeira venda de cada caixa",
+      content: <CheckPdvSales />,
+    },
+    {
+      id: "resolver-pendencias-syndata",
+      title: "Verifique a leitura e o vídeo separadamente",
+      content: (
+        <ul>
+          <li><strong>Venda ausente:</strong> confira se o computador pareado está ligado e se o caixa registrou a venda na loja e no período selecionados. A equipe pode verificar a leitura local e a entrega da venda à MonitorIA.</li>
+          <li><strong>Venda aparece, mas faltam itens ou vídeo:</strong> compare com o cupom e verifique a câmera do caixa. O recebimento da venda e a disponibilidade do vídeo são verificações distintas.</li>
+          <li><strong>Ao pedir ajuda:</strong> informe loja, caixa, horário e referência da venda. Esses dados ajudam a localizar o registro para revisão.</li>
+        </ul>
+      ),
+    },
+  ],
   "gerar-chave-api-vmpay": [
     {
       id: "confirmar-liberacao",
