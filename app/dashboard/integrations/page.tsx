@@ -8,6 +8,9 @@ import styles from "./integration-request.module.css";
 import { PdvLegalPilotCard } from "./pdv-legal-pilot-card";
 import { PdvOfficialBranchCard } from "./pdv-official-branch-card";
 import { IntegrationInstallerBanner } from "../integration-installer-banner";
+import { createAdminClient } from "@/src/lib/supabase/admin";
+import { SalesFileDiagnostic } from "./sales-file-diagnostic";
+import fileStyles from "./sales-file-diagnostic.module.css";
 
 export const metadata = { title: "Integrações" };
 export const dynamic = "force-dynamic";
@@ -16,6 +19,14 @@ export default async function IntegrationsPage() {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
   if (!organization) redirect("/onboarding");
+
+  const canManage = ["owner", "admin"].includes(organization.role);
+  const csvRequests = canManage ? await createAdminClient().from("integration_requests")
+    .select("status,created_at,other_system")
+    .eq("organization_id", organization.id)
+    .eq("version_notes", "csv_sales_diagnostic/v1")
+    .order("created_at", { ascending: false }).limit(1) : null;
+  const csvRequest = csvRequests && !csvRequests.error ? csvRequests.data?.[0] : null;
 
   return (
     <main className="dashboard-shell">
@@ -73,6 +84,16 @@ export default async function IntegrationsPage() {
             <a href="#solicitar-integracao">Solicitar avaliação</a>
           </article>
         </section>
+
+        {canManage ? <>
+          <SalesFileDiagnostic previous={csvRequest ? {status:String(csvRequest.status),provider:String(csvRequest.other_system??""),createdAt:String(csvRequest.created_at)} : null} />
+          <section className={fileStyles.card} aria-labelledby="daily-sales-title">
+            <h2 id="daily-sales-title">Carregamento diário de vendas</h2>
+            <p className={fileStyles.pending}>Aguardando validação da integração</p>
+            <p>Após validarmos o arquivo inicial e os vínculos das câmeras, esta área será liberada para enviar os relatórios de vendas em CSV ou Excel (.xlsx).</p>
+            <button type="button" className={fileStyles.primary} disabled>Carregar relatório</button>
+          </section>
+        </> : null}
 
         <section className={styles.lossPreview}>
           <div>

@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {deflateRawSync} from "node:zlib";
+import {diagnoseSalesXlsx,readSalesXlsxRows} from "../src/pdv/xlsx-sales-diagnostic";
+
+function crc(bytes:Buffer){let n=0xffffffff;for(const b of bytes){n^=b;for(let j=0;j<8;j++)n=(n>>>1)^((n&1)?0xedb88320:0);}return (n^0xffffffff)>>>0;}
+function zip(files:Record<string,string>){
+ const local:Buffer[]=[],central:Buffer[]=[];let offset=0;
+ for(const [path,body] of Object.entries(files)){
+  const name=Buffer.from(path),data=Buffer.from(body),compressed=deflateRawSync(data),checksum=crc(data);
+  const h=Buffer.alloc(30);h.writeUInt32LE(0x04034b50);h.writeUInt16LE(20,4);h.writeUInt16LE(8,8);h.writeUInt32LE(checksum,14);h.writeUInt32LE(compressed.length,18);h.writeUInt32LE(data.length,22);h.writeUInt16LE(name.length,26);
+  const c=Buffer.alloc(46);c.writeUInt32LE(0x02014b50);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt16LE(8,10);c.writeUInt32LE(checksum,16);c.writeUInt32LE(compressed.length,20);c.writeUInt32LE(data.length,24);c.writeUInt16LE(name.length,28);c.writeUInt32LE(offset,42);
+  local.push(h,name,compressed);central.push(c,name);offset+=h.length+name.length+compressed.length;
+ }
+ const index=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(central.length/2,8);end.writeUInt16LE(central.length/2,10);end.writeUInt32LE(index.length,12);end.writeUInt32LE(offset,16);
+ return Buffer.concat([...local,index,end]);
+}
+const inline=(ref:string,value:string)=>'<c r="'+ref+'" t="inlineStr"><is><t>'+value+'</t></is></c>';
+const sample='<row r="1">'+["ID Venda","Data hora","Quantidade","Status","Produto"].map((v,i)=>inline(String.fromCharCode(65+i)+"1",v)).join("")+'</row><row r="2">'+inline("A2","0001")+'<c r="B2" s="1"><v>46372.5</v></c><c r="C2"><v>2</v></c>'+inline("D2","Pago")+inline("E2","Açúcar &amp; café")+'</row>';
+function fixture(rows=sample,extra:Record<string,string>={}){
+ return zip({"xl/workbook.xml":'<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Vendas" r:id="rId1"/></sheets></workbook>',
+ "xl/_rels/workbook.xml.rels":'<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/></Relationships>',
+ "xl/styles.xml":'<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="22"/></cellXfs></styleSheet>',
+ "xl/worksheets/sheet1.xml":'<worksheet><sheetData>'+rows+'</sheetData></worksheet>',...extra});
+}
+test("reads compressed Excel, dates, text identifiers and entities without exposing rows in diagnosis",()=>{
+ const file=fixture(),rows=readSalesXlsxRows(file);assert.equal(rows[1][0],"0001");assert.match(rows[1][1],/^2026-\d\d-\d\d 12:00:00/);assert.equal(rows[1][4],"Açúcar & café");
+ const report=diagnoseSalesXlsx(file);assert.equal(report.rows,1);assert.equal(report.columns,5);assert.deepEqual(report.blocking,[]);assert.ok(!JSON.stringify(report).includes("Açúcar"));
+});
+test("resolves shared strings and rejects missing indexes",()=>{
+ const rows=sample.replace(inline("E2","Açúcar &amp; café"),'<c r="E2" t="s"><v>0</v></c>');
+ const extra={"xl/sharedStrings.xml":'<sst><si><t>Produto &lt; X</t></si></sst>'};
+ assert.equal(readSalesXlsxRows(fixture(rows,extra))[1][4],"Produto < X");
+ assert.throws(()=>readSalesXlsxRows(fixture(rows.replace("<v>0</v>","<v>1</v>"),extra)));
+});
+test("rejects formulas, multiple worksheets, external relationships, malformed ZIP and XML",()=>{
+ for(const file of [fixture(sample.replace("<v>2</v>","<f>1+1</f><v>2</v>")),fixture(sample,{"xl/workbook.xml":'<workbook><sheets><sheet/><sheet/></sheets></workbook>'}),fixture(sample,{"xl/_rels/workbook.xml.rels":'<Relationships><Relationship TargetMode="External"/></Relationships>'}),fixture(sample,{"xl/sharedStrings.xml":'<!DOCTYPE x [<!ENTITY a "test">]><sst/>'}),Buffer.from("not zip"),fixture().subarray(0,200)])assert.throws(()=>readSalesXlsxRows(file));
+});
+test("rejects ZIP expansion and duplicate or out-of-range cell references",()=>{
+ assert.throws(()=>readSalesXlsxRows(fixture(sample,{"huge.xml":"a".repeat(8_000_001)})));
+ assert.throws(()=>readSalesXlsxRows(fixture(sample.replace('r="E2"','r="C2"'))));
+ assert.throws(()=>readSalesXlsxRows(fixture(sample.replace('r="E2"','r="ZZ2"'))));
+});

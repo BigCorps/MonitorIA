@@ -44,6 +44,7 @@ export function StandardOnboardingFrame({
         </Link>
         <div className="standard-onboarding-account">
           <span>{organizationName}</span>
+          <Link href="/dashboard/integrations" aria-current={pathname === "/dashboard/integrations" ? "page" : undefined}>Integrações</Link>
           <a href={appConfig.whatsappUrl} target="_blank" rel="noopener noreferrer">WhatsApp</a>
           <button type="button" data-monitoria-support-open="monitoria">Suporte</button>
           <form action="/auth/signout" method="post"><button type="submit">Sair</button></form>
