@@ -1075,3 +1075,54 @@
     flex: 1;
   }
 }
+
+/* Guided setup has less available width than the full camera page. Never
+ * nest a fixed two-column editor within the onboarding review. */
+.singleColumn {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.singleColumn .grid,
+.singleColumn .detailColumns,
+.singleColumn .editorColumns,
+.singleColumn .zoneList > div,
+.singleColumn .aiGuidance,
+.singleColumn .aiGuidance form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.singleColumn .contentColumn {
+  min-width: 0;
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+.singleColumn .previewColumn,
+.singleColumn .editor,
+.singleColumn .zoneEditor,
+.singleColumn .zoneEditorList article,
+.singleColumn .editorColumns > *,
+.singleColumn .aiGuidance > *,
+.singleColumn .aiGuidance textarea {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.singleColumn .heading,
+.singleColumn .modeActions,
+.singleColumn .editorHeading,
+.singleColumn .zoneEditorHeading,
+.singleColumn .zoneEditorList article header,
+.singleColumn .actions,
+.singleColumn .zoneToolbar,
+.singleColumn .zoneToolbar > div,
+.singleColumn .zoneCardActions,
+.singleColumn .actionButtons,
+.singleColumn .frameMeta {
+  flex-wrap: wrap;
+}
+.singleColumn .zoneToolbar > span { flex-basis: 100%; }
+.singleColumn .actionButtons { max-width: 100%; }
+.singleColumn .summaryBar { grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); }
+.singleColumn .frameGallery { min-width: 0; }
+.singleColumn .frameStrip { max-width: 100%; }

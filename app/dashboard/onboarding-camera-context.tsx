@@ -324,7 +324,7 @@ export function OnboardingCameraContext({
             <div>
               <h3>Como deseja chamar esta câmera?</h3>
               <p>
-                Use a imagem ao lado para saber exatamente qual câmera está
+                Use a imagem acima para saber exatamente qual câmera está
                 configurando. O Local já é o mesmo escolhido para este computador.
               </p>
             </div>
