@@ -222,6 +222,7 @@ function resolvedActive(pathname: string, fallback: DashboardSection): NavId {
     pathname.startsWith("/dashboard/billing") ||
     pathname.startsWith("/dashboard/storage") ||
     pathname.startsWith("/dashboard/profile") ||
+    pathname === "/dashboard/media" ||
     pathname.startsWith("/dashboard/assistant-credits") ||
     pathname.startsWith("/dashboard/support")
   ) {
