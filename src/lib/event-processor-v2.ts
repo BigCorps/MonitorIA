@@ -1,3 +1,4 @@
+import { orderCompleteTemporalEvidence, usesCompleteTemporalEvidence } from "@/src/lib/complete-temporal-evidence";
 import {selectViaNorteTemporalFrames} from "@/src/lib/via-norte-temporal-gesture";
 import {guardDreamsMarketConcealment,guardDreamsMarketAccess,resolveMarketVisualScope} from "@/src/lib/dreams-market-visual-pilot";
 import { VisionRecoveryError } from "@/src/vision/openai-provider";
@@ -619,11 +620,17 @@ export async function processMonitoriaEventCore(
           },
         ),
       ) as typeof finalAnalysis.event;
+      // The guard may use only frames actually shown to the model on the market path.
+      const marketGuardFrames = usesCompleteTemporalEvidence(cameraId, visionInput.profile)
+        ? orderCompleteTemporalEvidence(visionInput.frames)
+        : resolveMarketVisualScope(organizationId,cameraId,visionInput.profile)
+          ? selectViaNorteTemporalFrames(visionInput.frames)
+          : visionInput.frames;
       normalizedEvent = sanitizePostgresJson(guardDreamsMarketConcealment(normalizedEvent,{
-        organizationId,cameraId,startedAt,profile:visionInput.profile,frames:(resolveMarketVisualScope(organizationId,cameraId,visionInput.profile)?selectViaNorteTemporalFrames(visionInput.frames):visionInput.frames).map(f=>({capturedAt:f.capturedAt})),
+        organizationId,cameraId,startedAt,profile:visionInput.profile,frames:marketGuardFrames.map(f=>({capturedAt:f.capturedAt})),
       })) as typeof normalizedEvent;
       normalizedEvent = sanitizePostgresJson(guardDreamsMarketAccess(normalizedEvent,{
-        organizationId,cameraId,startedAt,profile:visionInput.profile,frames:(resolveMarketVisualScope(organizationId,cameraId,visionInput.profile)?selectViaNorteTemporalFrames(visionInput.frames):visionInput.frames).map(f=>({capturedAt:f.capturedAt})),
+        organizationId,cameraId,startedAt,profile:visionInput.profile,frames:marketGuardFrames.map(f=>({capturedAt:f.capturedAt})),
       })) as typeof normalizedEvent;
       finalAnalysis = { ...finalAnalysis, event: normalizedEvent };
       outcome = { ...outcome, final: finalAnalysis };

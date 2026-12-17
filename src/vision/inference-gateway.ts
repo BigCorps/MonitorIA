@@ -1,3 +1,4 @@
+import { orderCompleteTemporalEvidence, usesCompleteTemporalEvidence } from "@/src/lib/complete-temporal-evidence";
 import { DeepInfraRequestError, DeepInfraResponseError, describeDeepInfraFailure } from "./deepinfra-provider";
 import { randomUUID } from "node:crypto";
 import {resolveMarketVisualScope} from "@/src/lib/dreams-market-visual-pilot";
@@ -212,13 +213,15 @@ export async function analyzeEventThroughGateway(
   const postoEmerson = input.organizationId === "a9916a63-3476-42c9-b2a0-082e8ef87e63" &&
     input.profile.cameraId === "c927eeda-ba4f-4ab7-9a60-d5a96f73227a";
   const marketPilot=resolveMarketVisualScope(input.organizationId,input.profile.cameraId,input.profile)!==null;
+  const completeTemporalEvidence = usesCompleteTemporalEvidence(input.profile.cameraId, input.profile);
   const routedInput: AnalyzeEventInput = {
     ...input,
     // Temporal evidence is sent together, not in separate provider calls.
     // The economic route may still use a compact output, but must not
     // discard evidence available under the contracted plan.
     analysisMode: viaNorteGesturePilot ? "detailed" : execution.mode,
-    frames: postoEmerson && execution.maximumFrames >= 4 && input.frames.length === 4
+    frames: completeTemporalEvidence ? orderCompleteTemporalEvidence(input.frames)
+      : postoEmerson && execution.maximumFrames >= 4 && input.frames.length === 4
       ? [...input.frames].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
       : viaNorteGesturePilot || postoEmerson || marketPilot
       ? selectViaNorteTemporalFrames(input.frames)
@@ -338,7 +341,8 @@ export async function analyzeEventThroughGateway(
     const verifierInput: AnalyzeEventInput = {
       ...input,
       analysisMode: "detailed",
-      frames: marketPilot?selectViaNorteTemporalFrames(input.frames):selectFrames(
+      frames: completeTemporalEvidence ? orderCompleteTemporalEvidence(input.frames)
+        : marketPilot?selectViaNorteTemporalFrames(input.frames):selectFrames(
         input,
         "strong",
         Math.min(input.frames.length, planCode === "intensive" ? 4 : 3),
