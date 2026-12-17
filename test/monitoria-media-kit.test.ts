@@ -38,7 +38,7 @@ test("media SQL: private originals, paid-current membership only, no role bypass
       CREATE TABLE public.vip_contracts(organization_id uuid,invoice_id uuid,status text,activated_at timestamptz,paid_at timestamptz,base_period_start timestamptz,base_period_end timestamptz,base_amount_cents int);
       GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role;
     `);
-    await db.exec(readFileSync("supabase/migrations/20261217030300_monitoria_media_kit.sql", "utf8"));
+    await db.exec(readFileSync("supabase/migrations/20261217030642_monitoria_media_kit.sql", "utf8"));
     await db.query("INSERT INTO public.organization_members VALUES ($1,$2)", [user,org]);
     await db.query("INSERT INTO public.monitoria_media_assets VALUES ($1,convert_to('%PDF-fixture','UTF8'),encode(sha256(convert_to('%PDF-fixture','UTF8')),'hex'))", [filename]);
     await db.query("INSERT INTO public.camera_subscriptions VALUES ($1,$2,'active',now()-interval '1 day',now()+interval '1 day')", [org,camera]);
