@@ -10,7 +10,7 @@ import {
   slugify,
 } from "@/src/lib/auth";
 import { getCurrentOrganization, getOrganizationSites } from "@/src/lib/dashboard-data";
-import { leadWorkspaceStep } from "@/src/lib/lead-workspace-step";
+import { leadWorkspaceStep, leadWorkspaceFormMatches } from "@/src/lib/lead-workspace-step";
 import {
   cleanText,
   normalizeCameraCount,
@@ -216,6 +216,9 @@ export async function createLeadWorkspaceAction(formData: FormData) {
   const user = await requireAuthenticatedUser();
   const invite = await getSalesTrialInvite(token);
   const existing = await getCurrentOrganization(user.id);
+  if (!leadWorkspaceFormMatches(formData, user.id, existing, "workspace")) {
+    leadRedirect(token, "error", "A empresa selecionada mudou. Confira a empresa exibida e tente novamente.");
+  }
   const sites = existing ? await getOrganizationSites(existing.id) : [];
   const step = leadWorkspaceStep(invite, user.id, existing, sites.length > 0);
   if (!invite || step === "unavailable") {
@@ -226,8 +229,8 @@ export async function createLeadWorkspaceAction(formData: FormData) {
     leadRedirect(token, "error", "Peça ao proprietário ou administrador para cadastrar o primeiro local.");
   }
 
-  // Recovery uses the server-selected company, never a company ID or name
-  // submitted by the browser. Existing sites and company data are preserved.
+  // The form context matched the server-selected company. The submitted
+  // ID is never used as a write target. Preserve existing sites and company data.
   const organizationName = existing?.name ?? cleanText(formData.get("organization_name"), 160);
   const siteName = cleanText(formData.get("site_name"), 160);
   const industry = normalizeIndustry(formData.get("industry"));
@@ -361,6 +364,9 @@ export async function redeemSalesTrialInviteAction(formData: FormData) {
 
   if (!organization) {
     leadRedirect(token, "error", "Cadastre sua empresa antes de ativar o teste.");
+  }
+  if (!leadWorkspaceFormMatches(formData, user.id, organization, "activate")) {
+    leadRedirect(token, "error", "A empresa selecionada mudou. Confira a empresa exibida e tente novamente.");
   }
 
   const invite = await getSalesTrialInvite(token);

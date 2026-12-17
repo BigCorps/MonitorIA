@@ -31,7 +31,10 @@ CREATE INDEX monitoria_referral_outbox_due ON public.monitoria_referral_outbox(n
 -- Reserved before the ordinary authenticated INSERT, with a preallocated UUID.
 -- No FK to organizations: the exact reserved organization may not exist yet.
 CREATE TABLE public.monitoria_referral_intents (
- organization_id uuid PRIMARY KEY,
+ -- Each historical reservation has its own ID. Expired reservations may
+ -- share the stable initial workspace ID, but only one can be active.
+ intent_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ organization_id uuid NOT NULL,
  owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
  referral_reference text NOT NULL CHECK (referral_reference ~ '^[a-f0-9]{24}$' OR referral_reference ~ '^pending:[a-z0-9][a-z0-9-]{2,63}$'),
  source text NOT NULL CHECK (source IN ('direct','seller_invite')),
@@ -45,6 +48,7 @@ REVOKE ALL ON public.monitoria_referral_intents FROM PUBLIC,anon,authenticated;
 GRANT SELECT,INSERT ON public.monitoria_referral_intents TO service_role;
 GRANT UPDATE (state,referral_reference) ON public.monitoria_referral_intents TO service_role;
 CREATE UNIQUE INDEX monitoria_referral_intents_owner_active ON public.monitoria_referral_intents(owner_id) WHERE state<>'expired';
+CREATE UNIQUE INDEX monitoria_referral_intents_workspace_active ON public.monitoria_referral_intents(organization_id) WHERE state<>'expired';
 CREATE INDEX monitoria_referral_intents_reserved ON public.monitoria_referral_intents(reserved_at) WHERE state='reserved';
 
 -- Internal service-only reservation; independently enforce first-workspace
@@ -114,7 +118,7 @@ BEGIN
     AND (o.referral_reference=intent.referral_reference OR EXISTS(
       SELECT 1 FROM public.monitoria_referral_outbox_reviews v WHERE v.organization_id=o.organization_id AND v.previous_reference=intent.referral_reference))
     AND o.source=intent.source
-  ) THEN 'queued' ELSE 'conflict' END WHERE j.organization_id=intent.organization_id;
+  ) THEN 'queued' ELSE 'conflict' END WHERE j.intent_id=intent.intent_id;
   processed:=processed+1;
  END LOOP;
  RETURN processed;

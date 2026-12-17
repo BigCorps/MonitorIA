@@ -43,9 +43,14 @@ antes de fechá-las; não apagar seus outros trabalhos.
   do vendedor continua funcionando e não substitui a primeira indicação válida. Se o hub estiver indisponível no clique,
   preserva o slug não confirmado para revisão humana, sem gerar crédito.
   Não concede direito, desconto ou teste; a criação de empresa genuinamente
-  nova nos três caminhos existentes (onboarding, guiado, convite) reserva a referência antes de criar a empresa, com UUID único pré-alocado.
+  nova nos três caminhos existentes (onboarding, guiado, convite) reserva a referência antes de criar a empresa, com o mesmo UUIDv5 estável do cadastro inicial sem indicação.
   A criação usa o INSERT autenticado original, com esse UUID, conservando
   RLS/gatilhos existentes e sem depender de RPC ou tabela da fila de entrega.
+  Reenvio simultâneo, slug ocupado ou perda da resposta não cria outro ID;
+  a leitura de recuperação exige o UUID e o proprietário exatos. A criação
+  posterior de empresas adicionais continua independente deste mecanismo.
+  A reserva possui seu próprio intent_id para preservar histórico expirado
+  sem impedir nova reserva válida para o mesmo UUID estável.
   O primeiro local nos caminhos manual, guiado, recuperação e convite usa
   UUIDv5 determinístico por organização e INSERT com ON CONFLICT(id) DO
   NOTHING; confirma o mesmo tenant/UUID após resposta perdida. Um local
@@ -53,6 +58,9 @@ antes de fechá-las; não apagar seus outros trabalhos.
   a criação de locais adicionais, sem apagar duplicatas históricas.
   Convites Standard e VIP retomam a empresa existente com zero locais pelo
   formulário de primeiro local, para owner/admin, sem nova organização.
+  O contexto obrigatório do formulário (usuário, empresa e modo) precisa
+  coincidir com a seleção autenticada no envio, inclusive na ativação.
+  Uma aba antiga não pode cadastrar local nem resgatar convite noutra empresa.
   A ação de ativação exige leitura autenticada bem-sucedida de um local;
   convites já resgatados só retomam para o mesmo usuário e organização e
   não repetem a ativação. Erro de consulta não equivale a ausência de local.

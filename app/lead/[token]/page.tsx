@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getAuthenticatedUser } from "@/src/lib/auth";
 import { getCurrentOrganization, getOrganizationSites } from "@/src/lib/dashboard-data";
 import { leadWorkspaceStep } from "@/src/lib/lead-workspace-step";
+import { firstOnboardingWorkspaceId } from "@/src/lib/first-onboarding-workspace";
 import {
   BUSINESS_OPTIONS,
   DEFAULT_CAMERA_COUNT,
@@ -212,6 +213,9 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
         ) : step === "create_workspace" || step === "recover_site" ? (
           <form action={createLeadWorkspaceAction} className={styles.form}>
             <input type="hidden" name="token" value={token} />
+            <input type="hidden" name="expected_user_id" value={user.id} />
+            <input type="hidden" name="expected_organization_id" value={organization?.id ?? firstOnboardingWorkspaceId(user.id)} />
+            <input type="hidden" name="workspace_form_mode" value={organization ? "existing" : "create"} />
             <span className={styles.step}>PASSO 1 DE 2</span>
             <h3>{organization ? `Complete o primeiro local de ${organization.name}` : vip ? "Prepare seu Projeto VIP" : "Prepare seu negócio"}</h3>
             <p className={styles.helper}>
@@ -291,6 +295,9 @@ export default async function SalesLeadPage({ params, searchParams }: Props) {
         ) : organization ? (
           <form action={redeemSalesTrialInviteAction} className={styles.activation}>
             <input type="hidden" name="token" value={token} />
+            <input type="hidden" name="expected_user_id" value={user.id} />
+            <input type="hidden" name="expected_organization_id" value={organization.id} />
+            <input type="hidden" name="workspace_form_mode" value="existing" />
             <span className={styles.step}>PASSO 2 DE 2</span>
             <h3>
               {vip

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { firstOnboardingWorkspaceId } from "../src/lib/first-onboarding-workspace";
 import { managedAssistedSetupState } from "../src/lib/managed-assisted-setup";
 import { isReferralReference } from "../src/partners/partner-gate";
 
@@ -19,8 +20,8 @@ test("durable first workspace intent, queue outage, original RLS, retries and st
  const one=async(sql:string,args:unknown[]=[])=>(await query(sql,args))[0];
  const asUser=async(n:number)=>{await db.exec("RESET ROLE; SET ROLE authenticated;");await query("select set_config('request.jwt.claim.sub',$1,false)",[uid(n)]);};
  const admin=async()=>db.exec("RESET ROLE; SET ROLE service_role;");
- const reserve=(n:number,reference=code,source="direct")=>one("insert into monitoria_referral_intents(organization_id,owner_id,referral_reference,source,expires_at) values($1,$2,$3,$4,now()+interval '29 days') returning organization_id",[uid(n+100),uid(n),reference,source]);
- const newWorkspace=(n:number,slug:string)=>one("insert into organizations(id,name,slug,created_by) values($1,'Empresa',$2,$3) returning id",[uid(n+100),slug,uid(n)]);
+ const reserve=(n:number,reference=code,source="direct")=>one("insert into monitoria_referral_intents(organization_id,owner_id,referral_reference,source,expires_at) values($1,$2,$3,$4,now()+interval '29 days') returning organization_id",[firstOnboardingWorkspaceId(uid(n)),uid(n),reference,source]);
+ const newWorkspace=(n:number,slug:string)=>one("insert into organizations(id,name,slug,created_by) values($1,'Empresa',$2,$3) returning id",[firstOnboardingWorkspaceId(uid(n)),slug,uid(n)]);
  const materialize=()=>one("select monitoria_materialize_referral_intents(10) processed");
  try {
   // Match the live org INSERT/SELECT RLS and ordinary bootstrap execution
@@ -242,5 +243,23 @@ test("durable first workspace intent, queue outage, original RLS, retries and st
   assert.deepEqual((await metrics([...scope,...validScope])).m,{trial:null,paidCustomers:null,contractedCameras:null});
   // Unknown aggregate coverage is intentional; the valid scope remains readable.
   assert.deepEqual((await metrics(validScope)).m,{trial:1,paidCustomers:1,contractedCameras:6});
+  // A new reservation may use the same stable workspace ID after expiry;
+  // history stays immutable and materialization only updates the active row.
+  const stable=firstOnboardingWorkspaceId(uid(7));
+  await reserve(7,"pending:expired");
+  await db.exec("RESET ROLE;");
+  await query("UPDATE monitoria_referral_intents SET reserved_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE organization_id=$1",[stable]);
+  await admin();
+  await query("UPDATE monitoria_referral_intents SET state='expired' WHERE organization_id=$1 AND state='reserved'",[stable]);
+  await reserve(7,code);
+  await assert.rejects(reserve(7,"b".repeat(24)),{code:"23505"});
+  await asUser(7);
+  await newWorkspace(7,"after-expiry");
+  await admin();
+  assert.equal((await materialize()).processed,1);
+  assert.deepEqual((await query("SELECT state,referral_reference FROM monitoria_referral_intents WHERE organization_id=$1 ORDER BY reserved_at",[stable])),[
+    {state:"expired",referral_reference:"pending:expired"},{state:"queued",referral_reference:code}
+  ]);
+  assert.equal((await one("SELECT count(*)::int n FROM monitoria_referral_outbox WHERE organization_id=$1",[stable])).n,1);
  } finally { await db.close(); }
 });

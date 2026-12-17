@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { firstOnboardingWorkspaceId, insertFirstOnboardingWorkspace } from "@/src/lib/first-onboarding-workspace";
 import { cookies,headers } from "next/headers";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -11,7 +11,7 @@ import { openReferralCookie,referralCookieFromRequest } from "./referral-cookie"
 
 type Workspace = { name: string; slug: string; created_by: string };
 
-const intentSchema=z.object({organization_id:z.string().uuid(),owner_id:z.string().uuid(),
+const intentSchema=z.object({intent_id:z.string().uuid(),organization_id:z.string().uuid(),owner_id:z.string().uuid(),
   referral_reference:z.string(),expires_at:z.string().datetime({offset:true}),state:z.enum(["reserved","queued","conflict"])});
 
 /** Preserve first touch durably BEFORE ordinary authenticated workspace INSERT.
@@ -23,7 +23,7 @@ export async function insertReferralAwareWorkspace(db: SupabaseClient, workspace
   const requestHeaders=jar ? await headers() : null;
   const signed=requestHeaders && referralHostAllowed(requestHeaders.get("host")??"") ?
     openReferralCookie(referralCookieFromRequest(requestHeaders,policy.name)) : null;
-  const ordinary=()=>db.from("organizations").insert(workspace).select("id").single();
+  const ordinary=()=>insertFirstOnboardingWorkspace(db,workspace);
   if(!jar || !requestHeaders || !referralHostAllowed(requestHeaders.get("host")??"")) return ordinary();
   const errorResult=(code:string)=>({data:null,error:{code,message:"referral_intent_unavailable",details:"",hint:""}});
   // Service role is used only for the private journal, never for workspace creation.
@@ -31,7 +31,7 @@ export async function insertReferralAwareWorkspace(db: SupabaseClient, workspace
   if(checked.error || checked.data.user?.id!==workspace.created_by || !checked.data.user.email_confirmed_at) return signed ? errorResult("42501") : ordinary();
   const admin=createAdminClient();
   const getIntent=()=>admin.from("monitoria_referral_intents")
-    .select("organization_id,owner_id,referral_reference,expires_at,state")
+    .select("intent_id,organization_id,owner_id,referral_reference,expires_at,state")
     .eq("owner_id",workspace.created_by).neq("state","expired").abortSignal(AbortSignal.timeout(4000)).maybeSingle();
   try {
     let found=await getIntent();
@@ -43,7 +43,7 @@ export async function insertReferralAwareWorkspace(db: SupabaseClient, workspace
       if(prior.error) return errorResult("referral_workspace_unavailable");
       if(!prior.data){
         const expired=await admin.from("monitoria_referral_intents").update({state:"expired"})
-          .eq("organization_id",found.data.organization_id).eq("state","reserved").lte("expires_at",new Date().toISOString()).abortSignal(AbortSignal.timeout(4000));
+          .eq("intent_id",found.data.intent_id).eq("state","reserved").lte("expires_at",new Date().toISOString()).abortSignal(AbortSignal.timeout(4000));
         if(expired.error) return errorResult("referral_intent_unavailable");
         found=await getIntent();
         if(found.error) return errorResult("referral_intent_unavailable");
@@ -53,7 +53,7 @@ export async function insertReferralAwareWorkspace(db: SupabaseClient, workspace
       if(!signed) return ordinary();
       // INSERT only, no update: concurrent/second submissions cannot replace the first reference.
       const reserved=await admin.from("monitoria_referral_intents").insert({
-        organization_id:randomUUID(),owner_id:workspace.created_by,referral_reference:signed.reference,
+        organization_id:firstOnboardingWorkspaceId(workspace.created_by),owner_id:workspace.created_by,referral_reference:signed.reference,
         source,expires_at:new Date((signed.issuedAt+partnerCookieLifetime)*1000).toISOString(),
       }).abortSignal(AbortSignal.timeout(4000));
       // Even if the reply was lost, resolve the reservation by its unique owner.
@@ -61,7 +61,7 @@ export async function insertReferralAwareWorkspace(db: SupabaseClient, workspace
       if(found.error || !found.data) return errorResult(reserved.error?.code??found.error?.code??"referral_intent_unavailable");
     }
     const intent=intentSchema.parse(found.data);
-    if(intent.owner_id!==workspace.created_by || intent.state==="conflict") return errorResult("referral_intent_conflict");
+    if(intent.owner_id!==workspace.created_by || intent.organization_id!==firstOnboardingWorkspaceId(workspace.created_by) || intent.state==="conflict") return errorResult("referral_intent_conflict");
     const existing=()=>db.from("organizations").select("id").eq("id",intent.organization_id)
       .eq("created_by",workspace.created_by).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
     const current=await existing();
@@ -73,10 +73,10 @@ export async function insertReferralAwareWorkspace(db: SupabaseClient, workspace
     if(intent.state!=="reserved" || Date.parse(intent.expires_at)<=Date.now()) return errorResult("referral_intent_expired");
     if(intent.referral_reference.startsWith("pending:") && signed && partnerCodePattern.test(signed.reference)){
       const upgraded=await admin.from("monitoria_referral_intents").update({referral_reference:signed.reference})
-        .eq("organization_id",intent.organization_id).eq("state","reserved").eq("referral_reference",intent.referral_reference).abortSignal(AbortSignal.timeout(4000));
+        .eq("intent_id",intent.intent_id).eq("state","reserved").eq("referral_reference",intent.referral_reference).abortSignal(AbortSignal.timeout(4000));
       if(upgraded.error) return errorResult("referral_intent_unavailable");
     }
-    const result=await db.from("organizations").insert({...workspace,id:intent.organization_id}).select("id").single();
+    const result=await insertFirstOnboardingWorkspace(db,workspace);
     if(result.error){
       // The response may be lost after commit. Never create a different UUID.
       const committed=await existing();
