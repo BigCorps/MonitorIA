@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { helpTutorials } from "@/src/lib/help/tutorials";
 import { appConfig } from "@/src/lib/app-config";
 import { getPublishedArticles } from "@/src/lib/marketing/public-articles";
 
@@ -37,6 +38,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: page.changeFrequency,
     priority: page.priority,
   }));
+  institutional.push(...helpTutorials.map(({ path, updatedAt }) => ({
+    url: new URL(path, appConfig.url).toString(),
+    lastModified: new Date(updatedAt),
+    changeFrequency: "monthly" as const,
+    priority: 0.7,
+  })));
   if (articles.length === 0) return institutional;
   return [
     ...institutional,

@@ -42,6 +42,10 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/dashboard/support/documentos-vmpay/:document",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };

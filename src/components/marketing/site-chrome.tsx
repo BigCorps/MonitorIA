@@ -62,7 +62,7 @@ export function MarketingFooter() {
           <nav className={styles.footerLinks} aria-label="Links do rodapé">
             <Link href="/sobre">Sobre</Link>
             <Link href="/contato">Contato</Link>
-            <Link href="/ajuda">Ajuda</Link>
+            <Link href="/ajuda">Central de ajuda</Link>
             <Link href="/artigos">Artigos</Link>
             <Link href="/status">Status</Link>
             <Link href="/privacidade">Privacidade</Link>
