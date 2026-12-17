@@ -1,3 +1,4 @@
+import { readLegacyPdvSql } from "./support/pdv-legacy-sql";
 import test from "node:test";import assert from "node:assert/strict";import {readFileSync} from "node:fs";import {PGlite} from "@electric-sql/pglite";
 import {makeTemporalStorage,parseStoredTemporalVisual} from "../src/pdv-legal/temporal-storage";import {temporalVisualDigest} from "../src/pdv-legal/temporal-session-executor";
 const org="00000000-0000-4000-8000-000000000001",session="00000000-0000-4000-8000-000000000002",cam="00000000-0000-4000-8000-000000000003",zone="00000000-0000-4000-8000-000000000004",e1="00000000-0000-4000-8000-000000000005",e2="00000000-0000-4000-8000-000000000006";
@@ -6,7 +7,7 @@ const frames=sequence.frames.map(f=>({evidenceId:f.evidenceId,sha256:"a".repeat(
 test("temporal session queue OFF, immutable replay, fencing and persistent actual usage",async()=>{
  const db=new PGlite();try{
  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(bucket_id text);alter table storage.objects enable row level security;create table organizations(id uuid primary key);create table cameras(id uuid primary key,organization_id uuid);create table pdv_legal_camera_bindings(organization_id uuid,camera_id uuid,zone_id uuid,branch_code text,terminal_id text,status text);`);
- await db.exec(readFileSync("supabase/migrations/20261028134816_pdv_temporal_sessions_off.sql","utf8"));
+ await db.exec(readLegacyPdvSql("20261028134816_pdv_temporal_sessions_off.sql"));
  await db.exec(readFileSync("supabase/migrations/20261111174500_pdv_temporal_openai_usage.sql","utf8"));
  await db.query("insert into organizations values($1)",[org]);await db.query("insert into cameras values($1,$2)",[cam,org]);await db.query("insert into pdv_legal_camera_bindings values($1,$2,$3,'37766','8CFE728B0857','draft')",[org,cam,zone]);await db.query("insert into pdv_temporal_gates(organization_id) values($1)",[org]);
  const rpc=async(name:string,args:Record<string,unknown>)=>{

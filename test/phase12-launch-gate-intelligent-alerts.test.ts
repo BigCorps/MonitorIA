@@ -25,7 +25,9 @@ test("alertas inteligentes reutilizam evidências sem nova chamada de modelo", (
 
 test("catálogo cobre os doze alertas inteligentes da Fase 12", () => {
   const codes = new Set(supportErrorCatalog.map((entry) => entry.code));
-  assert.equal(codes.size, 25);
+  assert.equal(codes.size, supportErrorCatalog.length, "support error codes must be unique");
+  assert.equal(codes.size, 26);
+  assert.ok(codes.has("pdv_sync_delayed"));
   for (const code of [
     "opening_late", "closing_missing", "reopened_activity", "restricted_access",
     "object_removed", "equipment_after_hours", "queue_excessive", "session_long",

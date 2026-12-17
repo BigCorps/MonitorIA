@@ -20,7 +20,10 @@ test("landing Standard: oito diferenciais e integrações descritas com responsa
 
 test("cards aparecem após o hero, antes da demonstração, sem alterar VIP", () => {
   const standard = read("app/page.tsx");
-  assert.match(standard, /<Hero\s*\/>(?:\s*)<StandardAdvantages\s*\/>(?:\s*)<SearchDemonstration experience="standard"/);
+  const hero = standard.indexOf("<Hero />");
+  const advantages = standard.indexOf("<StandardAdvantages />");
+  const demonstration = standard.indexOf('<SearchDemonstration experience="standard"');
+  assert.ok(hero >= 0 && hero < advantages && advantages < demonstration);
   assert.match(standard, /from "@\/src\/components\/landing\/advantages"/);
   const vip = read("app/vip/landing/page.tsx");
   assert.doesNotMatch(vip, /StandardAdvantages/);

@@ -15,7 +15,14 @@ test("RTSP público com ou sem autenticação; cifra ligada a job/request", () =
     assert.equal(JSON.stringify(sealed).includes("p%40ssword"), false);
     assert.throws(() => openRtspSource(sealed, Buffer.alloc(32, 1), job, request));
     assert.throws(() => openRtspSource(sealed, secret, job, "00000000-0000-4000-8000-000000000003"));
-    assert.throws(() => openRtspSource({...sealed,ct: sealed.ct.slice(0,-1) + (sealed.ct.endsWith("A") ? "B" : "A")}, secret, job, request));
+    // Changing a trailing base64url character can flip only unused padding bits.
+    // Change an actual ciphertext byte and, independently, an authentication-tag byte.
+    const sealedBytes = Buffer.from(sealed.ct, "base64url");
+    for (const index of [0, sealedBytes.length - 1]) {
+      const tampered = Buffer.from(sealedBytes);
+      tampered[index] ^= 1;
+      assert.throws(() => openRtspSource({ ...sealed, ct: tampered.toString("base64url") }, secret, job, request));
+    }
   }
 });
 

@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import { register } from "node:module";
 import type {PdvMonitoringSale} from "../src/pdv-legal/monitoring-sales";
-import {selectAdjacentPdvSales,pdvSaleDetailHref} from "../src/pdv-legal/sale-adjacent-navigation";
+register(new URL("./support/server-only-conditions.mjs", import.meta.url));
+const { selectAdjacentPdvSales, pdvSaleDetailHref } = await import("../src/pdv-legal/sale-adjacent-navigation");
 
 const make=(id:string,minute:number,cameraId="cam-a"):PdvMonitoringSale=>({
  key:`org:branch:terminal:${id}`,
@@ -39,7 +41,7 @@ test("sale page always renders images, video and complete AI interpretation",()=
  assert.match(page,/<h4>Explicação detalhada da IA<\/h4>/);
  assert.match(page,/<h4>Movimentos identificados \(\{visual\.movements\.length\}\)<\/h4>/);
  assert.doesNotMatch(page,/<summary>Ver explicação detalhada da IA<\/summary>/);
- assert.match(page,/<SaleNavigationBar navigation=\{navigation\}\/>/);
+ assert.match(page,/<SaleNavigationBar navigation=\{navigation\} context=\{context\}\/>/);
  assert.match(page,/Acontecimento anterior/);
  assert.match(page,/Próximo acontecimento/);
 });

@@ -31,10 +31,11 @@ test("vip.monitoria.cam usa landing pública na raiz e mantém áreas do cliente
 });
 
 test("landing VIP é consultiva e não cria conta nem inicia trial diretamente", async () => {
-  const [page, hero, commerce] = await Promise.all([
+  const [page, hero, commerce, projectConfig] = await Promise.all([
     read("app/vip/landing/page.tsx"),
     read("src/components/vip-landing/hero.tsx"),
     read("src/components/vip-landing/commerce.tsx"),
+    read("src/vip/config.ts"),
   ]);
   const landing = `${page}\n${hero}\n${commerce}`;
 
@@ -43,7 +44,8 @@ test("landing VIP é consultiva e não cria conta nem inicia trial diretamente",
   assert.match(landing, /min=\{10\}/);
   assert.match(landing, /60 minutos/);
   assert.match(landing, /Até 6/);
-  assert.match(landing, /Intensive/);
+  assert.match(projectConfig, /technicalPlanCode:\s*"intensive"/);
+  assert.doesNotMatch(landing, /\bIntensive\b/, "the technical tier is internal to the VIP project");
   assert.match(landing, /Você não precisa criar conta agora/);
   assert.match(page, /ClarityScript/);
   assert.doesNotMatch(landing, /login\?criar=1/);

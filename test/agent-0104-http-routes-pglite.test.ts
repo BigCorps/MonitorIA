@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { register } from "node:module";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { NextRequest } from "next/server";
 import { generateInstallationIdentity } from "../src/lib/agent-installation-proof";
 import { hashAgentToken } from "../src/lib/agent-security";
 import { encodeInstallationProofHeader, signInstallationHttpRequest } from "../agent/src/v104/request-proof";
+
+register(new URL("./support/server-only-conditions.mjs", import.meta.url));
 
 const AGENT_ID = "6a933147-77ba-4b44-8b90-a52dd119bad3";
 const ORG = "60d4db35-af88-46d9-80c4-2933fb9d6b45";

@@ -1,6 +1,6 @@
+import { readLegacyPdvSql } from "./support/pdv-legacy-sql";
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 import {makeVisualCalibration} from "../src/pdv-legal/visual-calibration";
 const id="00000000-0000-4000-8000-000000000001",other="00000000-0000-4000-8000-000000000002",asset="00000000-0000-4000-8000-000000000003",cal="00000000-0000-4000-8000-000000000004";
@@ -13,7 +13,7 @@ test("fatos começam OFF; aprovação não substitui hash, retenção ou revoga�
  create table pdv_legal_camera_bindings(organization_id uuid,camera_id uuid,zone_id uuid,branch_code text,terminal_id text,status text);
  create table pdv_visual_pilot_gates(organization_id uuid primary key,enabled boolean);
  create table storage_assets(id uuid primary key,organization_id uuid,camera_id uuid,kind text,status text,deleted_at timestamptz,expires_at timestamptz,content_sha256 text);`);
- await db.exec(readFileSync("supabase/migrations/20261028013121_pdv_visual_calibration_off.sql","utf8"));
+ await db.exec(readLegacyPdvSql("20261028013121_pdv_visual_calibration_off.sql"));
  await db.query("insert into organizations values($1),($2)",[id,other]);await db.query("insert into cameras values($1,$1)",[id]);await db.query("insert into camera_profiles values($1,$1,$1,true)",[id]);await db.query("insert into camera_zones values($1,$1,$1,'[{\"x\":0,\"y\":0},{\"x\":1,\"y\":0},{\"x\":1,\"y\":1}]'::jsonb)",[id]);
  await db.query("insert into pdv_legal_camera_bindings values($1,$1,$1,'37766','8CFE728B0857','draft')",[id]);await db.query("insert into pdv_visual_pilot_gates values($1,true)",[id]);
  await db.query("insert into storage_assets values($1,$2,$2,'preserved_clip','ready',null,now()+interval '1 day',$3)",[asset,id,"a".repeat(64)]);

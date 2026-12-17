@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { NextRequest } from "next/server";
 import { isCloudAssistedBackendActive } from "../src/cloud-assisted/activation.js";
 import { createCloudAssistedGateway } from "../src/cloud-assisted/dual-route-gateway.js";
 import {
@@ -53,17 +54,64 @@ test("backend is active only with BOTH flags in an authorized environment", () =
   assert.equal(isCloudAssistedBackendActive({ ...both, MONITORIA_CLOUD_ASSISTED_GATEWAY_ENABLED: "1" }), false);
 });
 
-test("every cloud-assisted API route answers 404 while the backend is not active", () => {
-  for (const path of [
-    "app/api/onboarding/cloud-assisted/route.ts",
-    "app/api/admin/cloud-assisted/route.ts",
-    "app/api/admin/cloud-assisted/[requestId]/route.ts",
-  ]) {
-    const source = readFileSync(path, "utf8");
-    const handlers = source.match(/export async function (GET|POST)\([^]*?\{\n/g) ?? [];
-    assert.ok(handlers.length > 0, path);
-    const gates = source.match(/if \(!isCloudAssistedBackendActive\(\)\) return failure\("assisted_service_disabled", 404\);/g) ?? [];
-    assert.equal(gates.length, handlers.length, path);
+test("every cloud-assisted API handler fails closed before any external request", async (t) => {
+  const routes = [
+    ["/api/onboarding/cloud-assisted", ["GET", "PATCH", "POST"]],
+    ["/api/admin/cloud-assisted", ["GET"]],
+    ["/api/admin/cloud-assisted/[requestId]", ["POST"]],
+    ["/api/admin/cloud-assisted/[requestId]/provisioner", ["GET", "POST"]],
+    ["/api/internal/cloud-provisioner/claim", ["POST"]],
+    ["/api/internal/cloud-provisioner/complete", ["POST"]],
+  ] as const;
+  const exportedMethods = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
+  type Handler = (request: Request, context: { params: Promise<{ requestId: string }> }) => Response | Promise<Response>;
+  const env = [
+    "MONITORIA_ONBOARDING_DUAL_ROUTE", "MONITORIA_CLOUD_ASSISTED_GATEWAY_ENABLED",
+    "MONITORIA_CLOUD_ASSISTED_PRODUCTION_APPROVED", "VERCEL_ENV", "CRON_SECRET",
+  ] as const;
+  const previous = env.map(key => [key, process.env[key]] as const);
+  const network = t.mock.method(globalThis, "fetch", async () => { throw Error("inactive routes must not use the network"); });
+  const cronSecret = "local-cloud-assisted-cron-secret";
+  const origin = "https://example.test";
+
+  try {
+    for (const key of env) delete process.env[key];
+    const handlers = await Promise.all(routes.map(async ([path, expectedMethods]) => {
+      const module = await import(new URL(`../app${path}/route.ts`, import.meta.url).href);
+      const methods = Object.entries(module).filter(([name]) => exportedMethods.test(name));
+      assert.deepEqual(methods.map(([name]) => name).sort(), expectedMethods, path);
+      return { path: path.replace("[requestId]", SITE), methods };
+    }));
+    for (const scenario of ["both flags off", "one flag on", "production without approval"]) {
+      if (scenario !== "both flags off") process.env.MONITORIA_ONBOARDING_DUAL_ROUTE = "true";
+      if (scenario === "production without approval") {
+        process.env.MONITORIA_CLOUD_ASSISTED_GATEWAY_ENABLED = "true";
+        process.env.VERCEL_ENV = "production";
+      }
+      for (const { path, methods } of handlers) for (const [method, exported] of methods) {
+        assert.equal(typeof exported, "function", `${method} ${path}`);
+        const response = await (exported as Handler)(new Request(origin + path, { method, headers: { origin } }),
+          { params: Promise.resolve({ requestId: SITE }) });
+        assert.equal(response.status, 404, `${scenario}: ${method} ${path}`);
+        assert.deepEqual(await response.json(), { ok: false, error: "assisted_service_disabled" });
+        assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+      }
+    }
+
+    // The cron has its own secret and reports a no-op rather than a route 404.
+    process.env.CRON_SECRET = cronSecret;
+    const cron = await import("../app/api/cron/cloud-assisted-email/route");
+    const cronUrl = origin + "/api/cron/cloud-assisted-email";
+    assert.equal((await cron.GET(new NextRequest(cronUrl))).status, 401);
+    const skipped = await cron.GET(new NextRequest(cronUrl, { headers: { authorization: "Bearer " + cronSecret } }));
+    assert.equal(skipped.status, 200);
+    assert.deepEqual(await skipped.json(), { ok: true, skipped: "cloud_assisted_disabled" });
+    assert.equal(network.mock.callCount(), 0);
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
 
