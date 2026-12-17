@@ -135,6 +135,12 @@ export const dashboardNavigationGroups: Record<
         activePrefixes: ["/dashboard/team/"],
       },
       {
+        id: "media",
+        label: "Mídia",
+        href: "/dashboard/media",
+        exactPaths: ["/dashboard/media"],
+      },
+      {
         id: "entregas",
         label: "Acompanhamento",
         href: "/dashboard/entregas",
