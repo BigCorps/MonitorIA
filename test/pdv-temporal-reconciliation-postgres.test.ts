@@ -1,3 +1,4 @@
+import { readLegacyPdvSql } from "./support/pdv-legacy-sql";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -9,7 +10,12 @@ test("reconciliation snapshots are private, idempotent and fence concurrent sour
  const db=new PGlite();try{
  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(bucket_id text);alter table storage.objects enable row level security;
  create table organizations(id uuid primary key);create table cameras(id uuid primary key,organization_id uuid);create table camera_profiles(id uuid primary key,organization_id uuid,camera_id uuid,is_active boolean);create table camera_zones(id uuid primary key,organization_id uuid,camera_profile_id uuid,polygon jsonb);create table pdv_legal_camera_bindings(organization_id uuid,camera_id uuid,zone_id uuid,branch_code text,terminal_id text,status text);create table pdv_visual_pilot_gates(organization_id uuid,enabled boolean);create table storage_assets(id uuid primary key,organization_id uuid,camera_id uuid,kind text,status text,deleted_at timestamptz,expires_at timestamptz,content_sha256 text);`);
- for(const name of ["20261016020000_pdv_legal_minimal_storage_off.sql","20261028013121_pdv_visual_calibration_off.sql","20261028134816_pdv_temporal_sessions_off.sql","20261028190243_pdv_temporal_reconciliation_off.sql"])await db.exec(readFileSync(`supabase/migrations/${name}`,"utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261016020000_pdv_legal_minimal_storage_off.sql","utf8"));
+ for (const name of [
+  "20261028013121_pdv_visual_calibration_off.sql",
+  "20261028134816_pdv_temporal_sessions_off.sql",
+  "20261028190243_pdv_temporal_reconciliation_off.sql",
+ ] as const) await db.exec(readLegacyPdvSql(name));
  const polygon=[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}],zone=parseTemporalZone(id(4),id(5),polygon);
  const sequence={version:1,organizationId:id(1),cameraId:id(2),sessionId:id(3),zoneId:id(5),branchId:"37766",terminalId:"8CFE728B0857",startedAt:"2026-10-28T12:00:00Z",endedAt:"2026-10-28T12:00:01Z",clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:1000},frames:[{evidenceId:id(10),sequence:0,offsetMs:0},{evidenceId:id(11),sequence:1,offsetMs:1000}]};
  const digest=temporalVisualDigest(sequence),frames=sequence.frames.map(f=>({evidenceId:f.evidenceId,sha256:"a".repeat(64)})),visual={version:1,digest,sequence,zoneContext:zone.context,analysis:{}};

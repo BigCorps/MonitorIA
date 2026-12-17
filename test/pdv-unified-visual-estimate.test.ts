@@ -9,8 +9,14 @@ test("eight visible cans across two parts are eight, not sixteen; same estimate 
  const base={possibleItems:e.possibleItems,simultaneousItems:e.simultaneousItems,limited:e.limited,videoReady:true,cancelledUnits:0,hasPaymentRecord:true};
  assert.equal(comparePdvSaleItems({...base,registeredUnits:8}).status,"no_clear_difference");
  assert.equal(comparePdvSaleItems({...base,registeredUnits:6}).status,"possible_difference");
- assert.equal(comparePdvSaleItems({...base,registeredUnits:9}).recommendVideo,false);
- assert.equal(comparePdvSaleItems({...base,registeredUnits:6,cancelledUnits:2}).recommendVideo,false);
+ for (const sale of [{registeredUnits: 9}, {registeredUnits: 6, cancelledUnits: 2}]) {
+  const review = comparePdvSaleItems({...base,...sale});
+  assert.equal(review.possibleItems, 8, "the review must use the same non-additive estimate");
+  assert.equal(review.fiscalUnits, sale.registeredUnits, "fiscal units already exclude cancelled items");
+  assert.equal(review.status, "possible_difference");
+  assert.equal(review.recommendVideo, true);
+  assert.equal(review.partialEvidence, true);
+ }
  assert.equal(pdvReceiptVisualEstimate([p(0,8)]),null);
  assert.equal(pdvReceiptVisualEstimate([p(0,8),p(0,8)]),null);
  assert.equal(pdvReceiptVisualEstimate([p(0,null),p(1,null)]),null);

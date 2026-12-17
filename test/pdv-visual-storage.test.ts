@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import { readLegacyPdvSql } from "./support/pdv-legacy-sql";
 import {PGlite} from "@electric-sql/pglite";
 import {createVisualJobSpec,visualJobSpecDigest} from "../src/pdv-legal/visual-job-spec";
 import {makeVisualStorage} from "../src/pdv-legal/visual-storage";
@@ -14,7 +14,11 @@ test("persistência atômica: OFF, spec imutável, resultado cercado e métricas
  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
  create table organizations(id uuid primary key);create table cameras(id uuid primary key,organization_id uuid);
  create table operational_sessions(id uuid primary key,organization_id uuid,camera_id uuid,ended_at timestamptz);`);
- for(const file of ["20261027190220_pdv_visual_queue_off.sql","20261027194524_pdv_visual_retry_off.sql","20261028010751_pdv_visual_storage_off.sql"])await db.exec(readFileSync("supabase/migrations/"+file,"utf8"));
+ for (const name of [
+  "20261027190220_pdv_visual_queue_off.sql",
+  "20261027194524_pdv_visual_retry_off.sql",
+  "20261028010751_pdv_visual_storage_off.sql",
+ ] as const) await db.exec(readLegacyPdvSql(name));
  await db.query("insert into organizations values($1)",[id]);await db.query("insert into cameras values($1,$1)",[id]);await db.query("insert into operational_sessions values($1,$1,$1,now())",[id]);
  await db.query("insert into pdv_visual_pilot_gates(organization_id) values($1)",[id]);
  const spec=createVisualJobSpec(manifest,verified),digest=visualJobSpecDigest(spec);

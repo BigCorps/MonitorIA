@@ -50,7 +50,9 @@ test("one number per login and repeat enrollment hidden after both authorization
  "NEW.user_id", "existing.phone_e164 <> NEW.phone_e164",
  "pg_advisory_xact_lock","existing.revoked_at IS NULL"])assert.ok(guard.includes(clause),clause);
  assert.ok(ui.includes("!fullyAuthorized?<form"),"approved phone must not show OTP form");
- assert.ok(ui.includes("authorizedSms&&authorizedWhatsapp"));
+ assert.match(ui,/const fullyAuthorized=\(!showSms\|\|authorizedSms\)&&\(!showWhatsapp\|\|authorizedWhatsapp\)/);
+ assert.match(ui,/available&&!challengeId&&!fullyAuthorized\?<form/);
+ assert.match(ui,/if\(busy\|\|!available\|\|fullyAuthorized\|\|/);
  assert.ok(server.includes('throw Error("phone_already_registered")'));
  assert.ok(server.includes('throw Error("phone_already_authorized")'));
  assert.ok(route.includes('error:"phone_already_registered"'));

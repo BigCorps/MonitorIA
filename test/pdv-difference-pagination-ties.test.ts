@@ -111,9 +111,12 @@ test("every server-side candidate is displayed as a possible inconsistency (neve
     assert.equal(shown, candidate, JSON.stringify({ units, seen, cancelled, limited }));
   }
   const page = readFileSync("app/dashboard/events/page.tsx", "utf8");
-  assert.match(page, /const pdvVisibleSales=pdvServerReview\s*\?pdvServerReviewSales\(pdv\.sales\)/);
+  assert.match(page, /mergePdvTimelinePage\(result\.rows,pdv\.sales,/);
+  assert.match(page, /const selectedSales=merged\.flatMap\(item=>item\.kind==="sale"&&item\.sale\?\[item\.sale\]:\[\]\)/);
+  assert.match(page, /const pdvVisibleSales=selectedSales;/);
+  assert.match(page, /pdvSales=\{pdvVisibleSales\}/);
   const evidence = readFileSync("src/pdv-legal/sale-visual-evidence.ts", "utf8");
-  assert.match(evidence, /const estimate=pdvReceiptVisualEstimate\(parts\.map/);
+  assert.match(evidence, /const estimate=pdvReceiptVisualEstimate\(sale\.localReceipt\?parts:parts\.map/);
 });
 
 test("PDV notice authorization snapshot mirrors the dashboard environment gates and fails closed", () => {

@@ -15,7 +15,22 @@ async function routesIn(directory: string): Promise<string[]> {
   return result;
 }
 
-test("all Agent API endpoints enforce PoP via central auth, except narrow pairing/enrollment/recovery", async () => {
+// Each VIP Mosaic entry point delegates to a concrete signed protocol with its
+// own database scoping and nonce claim. Keep this inventory explicit.
+const mosaicProtocols: ReadonlyMap<string, readonly [
+  method: string, handler: string, module: string, rpc: string,
+]> = new Map([
+  ["vip-mosaic/configuration", ["GET", "readVipMosaicConfiguration", "vip-mosaic-configuration", "read_vip_mosaic_configuration"]],
+  ["vip-mosaic/diagnostics", ["POST", "receiveVipMosaicDiagnostics", "vip-mosaic-diagnostics", "read_vip_mosaic_configuration"]],
+  ["vip-mosaic/evidence", ["POST", "receiveVipMosaicEvidence", "vip-mosaic-evidence", "stage_vip_mosaic_submission_with_frames"]],
+  ["vip-mosaic/groups", ["POST", "registerVipMosaicGroup", "vip-mosaic-groups", "register_vip_mosaic_group"]],
+  ["vip-mosaic/pair", ["POST", "redeemVipMosaicPairing", "vip-mosaic-pairing", "pair_vip_mosaic_installation"]],
+  ["vip-mosaic/publication", ["POST", "publishVipMosaicMedia", "vip-mosaic-publication", "prepare_vip_mosaic_publication"]],
+  ["vip-mosaic/setup", ["POST", "receiveVipMosaicSetup", "vip-mosaic-setup-transport", "exchange_vip_mosaic_setup"]],
+  ["vip-mosaic/setup-map", ["POST", "receiveVipMosaicSetupMap", "vip-mosaic-setup-map-transport", "exchange_vip_mosaic_setup_map"]],
+] as const);
+
+test("all Agent API endpoints enforce PoP, with explicit enrollment and VIP Mosaic protocols", async () => {
   const paths = await routesIn(root);
   assert.ok(paths.length >= 19, "Agent API inventory unexpectedly shrank");
   const exceptions = new Map([
@@ -36,6 +51,28 @@ test("all Agent API endpoints enforce PoP via central auth, except narrow pairin
     const source = await readFile(file, "utf8");
     assert.match(source, /export async function (POST|GET|PATCH|PUT|DELETE)/,
       `Route without HTTP handler: ${relative}`);
+    const mosaic = mosaicProtocols.get(relative);
+    if (mosaic) {
+      const [method, handler, module, rpc] = mosaic;
+      const methods = [...source.matchAll(/export async function (GET|POST|PATCH|PUT|DELETE|HEAD|OPTIONS)\b/g)].map(match => match[1]);
+      assert.deepEqual(methods, [method], `Unexpected VIP Mosaic methods: ${relative}`);
+      assert.ok(source.includes(`import { ${handler} } from "@/src/lib/${module}";`), relative);
+      assert.ok(source.includes(`return ${handler}(request,`), relative);
+      const transport = await readFile(new URL(`../src/lib/${module}.ts`, import.meta.url), "utf8");
+      assert.match(transport, /verifyInstallationSignature\(\{/, relative);
+      assert.ok(source.includes(`"${rpc}"`) || transport.includes(`"${rpc}"`), relative);
+      checked += 1;
+      continue;
+    }
+    if (relative === "vip-mosaic/pairing-status") {
+      assert.deepEqual([...source.matchAll(/export async function (GET|POST|PATCH|PUT|DELETE|HEAD|OPTIONS)\b/g)]
+        .map(match => match[1]), ["GET"]);
+      assert.match(source, /verifyInstallationHttpRequest\(request,/);
+      assert.match(source, /from\("agent_installation_nonces"\)\.insert/);
+      assert.match(source, /from\("vip_mosaic_pairing_codes"\)[\s\S]*?\.eq\("redeemed_agent_id", proof.agentId\)/);
+      checked += 1;
+      continue;
+    }
     const exception = exceptions.get(relative) ?? delegates.get(relative);
     if (exception) {
       assert.match(source, exception, `Security exception changed: ${relative}`);

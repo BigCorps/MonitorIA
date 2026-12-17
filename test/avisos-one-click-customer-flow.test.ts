@@ -43,5 +43,7 @@ test("restoring an already active device cannot flash a pending badge",()=>{
  assert.match(panel,/controller\.snapshot\.phase === "verified"/);
  assert.match(panel,/const restoreDeadline = window\.setTimeout/);
  assert.doesNotMatch(panel,/>Ativação de notificações pendente</);
- assert.match(panel,/if \(!available && !hasDevice\) return null/);
+ assert.match(panel,/if \(!available && !hasDevice && !protect\) return null/);
+ assert.match(panel,/!verified && !initialRestorePending && !state\.failureCode/,
+  "a pending confirmation must stay hidden during device restoration");
 });

@@ -39,8 +39,10 @@ test("Acontecimentos reutiliza o filtro etário estruturado", () => {
   );
 
   assert.match(page, /Provável criança/);
-  assert.match(page, /apparentAgeGroup: ageGroup/);
+  assert.match(page, /apparentAgeGroup:\s*ageGroup\s*\|\|\s*null/);
+  assert.match(page, /searchEventTimeline\(organization\.id,\{\.\.\.eventQuery,/);
   assert.match(timeline, /search_monitoria_timeline_v3/);
+  assert.match(timeline, /p_apparent_age_group:\s*input\.apparentAgeGroup\s*\?\?\s*null/);
   assert.match(migration, /apparentAgeGroupConfidence/);
   assert.match(migration, />= 0\.60/);
 });

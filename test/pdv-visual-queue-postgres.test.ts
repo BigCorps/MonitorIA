@@ -1,6 +1,6 @@
+import { readLegacyPdvSql } from "./support/pdv-legacy-sql";
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 const org="00000000-0000-4000-8000-000000000001",other="00000000-0000-4000-8000-000000000002",camera="00000000-0000-4000-8000-000000000003",session="00000000-0000-4000-8000-000000000004";
 async function setup(){
@@ -9,8 +9,8 @@ async function setup(){
   create table public.organizations(id uuid primary key);
   create table public.cameras(id uuid primary key,organization_id uuid);
   create table public.operational_sessions(id uuid primary key,organization_id uuid,camera_id uuid,ended_at timestamptz);`);
-  await db.exec(readFileSync("supabase/migrations/20261027190220_pdv_visual_queue_off.sql","utf8"));
-  await db.exec(readFileSync("supabase/migrations/20261027194524_pdv_visual_retry_off.sql","utf8"));
+  await db.exec(readLegacyPdvSql("20261027190220_pdv_visual_queue_off.sql"));
+  await db.exec(readLegacyPdvSql("20261027194524_pdv_visual_retry_off.sql"));
   await db.query("insert into organizations values ($1),($2)",[org,other]);
   await db.query("insert into cameras values($1,$2)",[camera,org]);
   await db.query("insert into operational_sessions values($1,$2,$3,now())",[session,org,camera]);

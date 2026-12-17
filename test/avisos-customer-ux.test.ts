@@ -9,7 +9,7 @@ test("Avisos does not expose provider setup or internal diagnostics in the custo
   const page = read("app/dashboard/avisos/page.tsx");
   assert.doesNotMatch(panel, /Assinatura OneSignal|Identificador desta assinatura|Vínculo com sua conta|Permissão do navegador|PROXIMAS FASES|PRÓXIMAS FASES|Canais planejados|Ainda não preparado|preparar o Push|SDK|Histórico de avisos ainda indisponível/);
   assert.doesNotMatch(page, /Ambiente em homologação|estrutura de dados|Configuração aguardando ativação|Envios seguem bloqueados nesta fase/);
-  assert.match(panel, /if \(!available && !hasDevice\) return null;/);
+  assert.match(panel, /if \(!available && !hasDevice && !protect\) return null;/);
   assert.match(panel, /Ativar neste aparelho/);
   assert.match(panel, /Desativar neste aparelho/);
   assert.match(panel, /identificadores necessários pelo serviço de entrega/);

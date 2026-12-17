@@ -44,9 +44,23 @@ test("token tem renovação antecipada e singleflight por instância", async () 
   const lease = createPdvTokenLease(async () => ({accessToken:"jwt-" + ++calls, expiresIn:600}),()=>now);
   assert.deepEqual(await Promise.all([lease.get(),lease.get(),lease.get()]),["jwt-1","jwt-1","jwt-1"]);
   assert.equal(calls,1);
-  now += 290_000; assert.equal(await lease.get(),"jwt-1");
-  now += 20_000; assert.equal(await lease.get(),"jwt-2");
-  lease.invalidateIfUsed("jwt-1"); assert.equal(await lease.get(),"jwt-2");
+  // A ten-minute provider grant refreshes one minute early. Long grants
+  // retain the maximum five-minute safety margin.
+  now += 539_999;
+  assert.equal(await lease.get(), "jwt-1");
+  now += 1;
+  assert.deepEqual(await Promise.all([lease.get(), lease.get()]), ["jwt-2", "jwt-2"]);
+  assert.equal(calls, 2);
+  lease.invalidateIfUsed("jwt-1");
+  assert.equal(await lease.get(), "jwt-2");
+
+  let hourClock = 1000, hourCalls = 0;
+  const longLease = createPdvTokenLease(async () => ({accessToken: "long-" + ++hourCalls, expiresIn: 3600}), () => hourClock);
+  assert.equal(await longLease.get(), "long-1");
+  hourClock += 3_299_999;
+  assert.equal(await longLease.get(), "long-1");
+  hourClock += 1;
+  assert.equal(await longLease.get(), "long-2");
 });
 test("401 aceita um único refresh; erro de fornecedor nunca vira repetição indefinida", async () => {
   let n=0, reads=0;
