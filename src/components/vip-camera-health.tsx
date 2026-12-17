@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cameraCardActions } from "@/src/camera/product-state";
 import type { OrganizationCameraRecoveryHealth } from "@/src/lib/camera-recovery-data";
 import { CameraRecoveryPanel } from "@/src/components/camera-recovery-panel";
 import styles from "./vip-camera-health.module.css";
@@ -166,8 +167,9 @@ export function VipCameraHealth({
                 </div>
 
                 <div className={styles.actions}>
-                  <Link href={camera.action.href}>{camera.action.label}</Link>
-                  <Link href={`/dashboard/cameras/${camera.id}`}>Abrir câmera</Link>
+                  {cameraCardActions(camera).map((action) => (
+                    <Link key={action.href} href={action.href}>{action.label}</Link>
+                  ))}
                 </div>
 
                 <CameraRecoveryPanel
