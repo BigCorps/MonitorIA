@@ -96,7 +96,7 @@ test("Onii XLSX admission routes only to source staging, never generic paid rece
  const repo={loadAuthorizedContext:async()=>onii,commitIfCurrent:async()=>{throw Error("no_generic_receipt");},
   commitOniiSnapshotIfCurrent:async(batch:OniiSnapshotBatch)=>{commits++;assert.equal(batch.snapshot.transactions[0].paidCents,"250");assert.equal(batch.snapshot.transactions[0].paymentCompletionAt,null);assert.ok(!JSON.stringify(batch).match(/PRIVATE_|private@example/));return {inserted:0,duplicates:0,conflicts:0,blocked:1,missing:1};}};
  const result=await importAuthorizedDailyCsv(bytes,scope,repo);
- assert.equal(result.state,"review_required");assert.equal(result.missing,1);assert.equal(commits,1);
+ assert.equal(result.state,"review_required");assert.ok("missing" in result);assert.equal(result.missing,1);assert.equal(commits,1);
  await assert.rejects(importAuthorizedDailyCsv(bytes,{...scope,organizationId:"other"},repo),/not_authorized/);
  await assert.rejects(importAuthorizedDailyCsv(bytes,scope,{...repo,loadAuthorizedContext:async()=>({...onii,dailyUploadReady:false})}),/not_authorized/);
  assert.equal(commits,1);
