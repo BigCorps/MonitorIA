@@ -199,42 +199,45 @@ export function GuidedCameraProfile({
               ))}
             </ul>
           ) : null}
-
-          <form action={approvalAction}>
-            <input type="hidden" name="camera_id" value={cameraId} />
-            <input type="hidden" name="profile_id" value={profile.id} />
-            <button
-              type="submit"
-              className={styles.primary}
-              disabled={!canManage || approvalPending}
-            >
-              {approvalPending
-                ? "Ativando monitoramento…"
-                : "Aprovar e iniciar monitoramento"}
-            </button>
-          </form>
-
-          {approvalState.status === "error" ? (
-            <div className={styles.error}>
-              <strong>Não foi possível ativar.</strong>
-              <span>{approvalState.message}</span>
-            </div>
-          ) : null}
-
-          <details className={styles.advanced}>
-            <summary>Editar configuração avançada</summary>
-            <p>
-              Zonas, objetivos, instruções para ignorar e outros ajustes ficam
-              aqui. Eles não são necessários para aprovar a sugestão inicial.
-            </p>
-            <CameraProfilePanel
-              cameraId={cameraId}
-              cameraStatus={cameraStatus}
-              canManage={canManage}
-              workspace={workspace}
-            />
-          </details>
         </div>
+      </div>
+
+      <details className={styles.advanced}>
+        <summary>Editar configuração avançada</summary>
+        <p>
+          Zonas, objetivos, instruções para ignorar e outros ajustes ficam
+          aqui. Eles não são necessários para aprovar a sugestão inicial.
+        </p>
+        <CameraProfilePanel
+          cameraId={cameraId}
+          cameraStatus={cameraStatus}
+          canManage={canManage}
+          workspace={workspace}
+          singleColumn
+        />
+      </details>
+
+      <div className={styles.approval}>
+        <form action={approvalAction}>
+          <input type="hidden" name="camera_id" value={cameraId} />
+          <input type="hidden" name="profile_id" value={profile.id} />
+          <button
+            type="submit"
+            className={styles.primary}
+            disabled={!canManage || approvalPending}
+          >
+            {approvalPending
+              ? "Ativando monitoramento…"
+              : "Aprovar e iniciar monitoramento"}
+          </button>
+        </form>
+
+        {approvalState.status === "error" ? (
+          <div className={styles.error}>
+            <strong>Não foi possível ativar.</strong>
+            <span>{approvalState.message}</span>
+          </div>
+        ) : null}
       </div>
     </section>
   );
