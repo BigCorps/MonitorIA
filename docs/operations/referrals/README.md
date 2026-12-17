@@ -27,7 +27,10 @@ antes de fechá-las; não apagar seus outros trabalhos.
   é alterado.
 - Dashboard mostra cadastros e estados de indicação sem IDs de cliente/câmera,
   valores efetivamente registrados, histórico e indicadores indisponíveis como
-  indisponíveis. A tabela administrativa mostra totais registrados.
+  indisponíveis. A tabela administrativa mostra totais registrados. O indicador
+  de teste gerenciado descarta datas/fusos inválidos (inclusive SQLSTATE 22009)
+  por registro, sem abortar a consulta. Totais com cobertura desconhecida
+  continuam NULL: não apresentar uma soma parcial como um total confirmado.
 - Rota /p/[slug] preserva a primeira indicação válida com cookie assinado
   (HMAC), HttpOnly, Secure, SameSite=Lax, de até 30 dias, compartilhado
   entre monitoria.cam e vip.monitoria.cam em produção. Preview usa cookie
@@ -48,6 +51,11 @@ antes de fechá-las; não apagar seus outros trabalhos.
   NOTHING; confirma o mesmo tenant/UUID após resposta perdida. Um local
   legado já existente permanece intacto. Sem unicidade por nome, sem alterar
   a criação de locais adicionais, sem apagar duplicatas históricas.
+  Convites Standard e VIP retomam a empresa existente com zero locais pelo
+  formulário de primeiro local, para owner/admin, sem nova organização.
+  A ação de ativação exige leitura autenticada bem-sucedida de um local;
+  convites já resgatados só retomam para o mesmo usuário e organização e
+  não repetem a ativação. Erro de consulta não equivale a ausência de local.
   O cron materializa a reserva durável na fila apenas quando encontra o
   UUID e owner exatos, criados após a reserva e antes da expiração.
   Conflitos ficam explícitos no admin; não atribuir outra empresa. A referência

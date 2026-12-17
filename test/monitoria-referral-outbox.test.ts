@@ -177,6 +177,21 @@ test("durable first workspace intent, queue outage, original RLS, retries and st
     assert.equal(managedAssistedSetupState(bad,"active"),null);
     assert.equal((await managedTrial(bad)).m,null);
   }
+  // Invalid displacement must not throw or invalidate the whole RPC response.
+  const invalidZoneMetadata = ["trialStartedAt","trialEndsAt"].flatMap(key =>
+    ["+99:00","-99:00","+16:00","+05:99"].map(offset=>({
+      ...validManaged, managedAssistedSetup:{
+        ...validManaged.managedAssistedSetup,[key]:validManaged.managedAssistedSetup[key as "trialStartedAt"|"trialEndsAt"].replace(/Z$/,offset)
+      }
+    })));
+  for(const bad of invalidZoneMetadata){
+    assert.equal((await managedTrial(bad)).m,null);
+  }
+  // Equivalent timestamps in a valid non-UTC timezone still work.
+  const shifted=(value:string)=>new Date(Date.parse(value)-3*3600000).toISOString().replace(/Z$/,"-03:00");
+  assert.equal((await managedTrial({...validManaged,managedAssistedSetup:{
+    ...validManaged.managedAssistedSetup,trialStartedAt:shifted(trialStart),trialEndsAt:shifted(trialEnd)
+  }})).m,true);
   assert.equal((await managedTrial(validManaged,"suspended")).m,null);
   assert.equal((await managedTrial({...validManaged,managedAssistedSetup:{...validManaged.managedAssistedSetup,trialEndsAt:"2026-99-99T00:00:00Z"}})).m,null);
   assert.equal((await managedTrial({...validManaged,managedAssistedSetup:{...validManaged.managedAssistedSetup,trialEndsAt:trialStart}})).m,null);
@@ -184,7 +199,7 @@ test("durable first workspace intent, queue outage, original RLS, retries and st
   await admin();
   assert.deepEqual((await metrics(scope)).m,{trial:1,paidCustomers:null,contractedCameras:null});
   await db.exec("RESET ROLE;");
-  await query("UPDATE billing_accounts SET metadata=$2::jsonb WHERE organization_id=$1",[a.id,JSON.stringify(invalidManaged[0])]);
+  await query("UPDATE billing_accounts SET metadata=$2::jsonb WHERE organization_id=$1",[a.id,JSON.stringify(invalidZoneMetadata[0])]);
   await admin();
   assert.deepEqual((await metrics(scope)).m,{trial:null,paidCustomers:null,contractedCameras:null});
   await db.exec("RESET ROLE;");
@@ -216,5 +231,16 @@ test("durable first workspace intent, queue outage, original RLS, retries and st
   const confirmed=await one("select * from monitoria_claim_referral_outbox(5)");
   assert.equal(confirmed.organization_id,b.id);
   assert.equal(confirmed.referral_reference,code);
+  assert.equal((await one("select monitoria_finish_referral_outbox($1,$2,'delivered',$3) ok",[b.id,confirmed.lease_id,uid(93)])).ok,true);
+  await db.exec("RESET ROLE;");
+  await query("UPDATE billing_accounts SET metadata=$2::jsonb WHERE organization_id=$1",[a.id,JSON.stringify(invalidZoneMetadata[0])]);
+  await query("INSERT INTO vip_contracts VALUES($1,'active',now()-interval '1 day',now()-interval '1 day',now()+interval '1 day',6)",[b.id]);
+  await query("INSERT INTO trial_runs VALUES($1,'running',now()-interval '1 hour',now()+interval '1 hour')",[b.id]);
+  await admin();
+  const validScope=[{organization_id:b.id,referral_id:uid(93)}];
+  assert.deepEqual((await metrics(validScope)).m,{trial:1,paidCustomers:1,contractedCameras:6});
+  assert.deepEqual((await metrics([...scope,...validScope])).m,{trial:null,paidCustomers:null,contractedCameras:null});
+  // Unknown aggregate coverage is intentional; the valid scope remains readable.
+  assert.deepEqual((await metrics(validScope)).m,{trial:1,paidCustomers:1,contractedCameras:6});
  } finally { await db.close(); }
 });

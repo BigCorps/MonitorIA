@@ -9,7 +9,8 @@ import {
   requireAuthenticatedUser,
   slugify,
 } from "@/src/lib/auth";
-import { getCurrentOrganization } from "@/src/lib/dashboard-data";
+import { getCurrentOrganization, getOrganizationSites } from "@/src/lib/dashboard-data";
+import { leadWorkspaceStep } from "@/src/lib/lead-workspace-step";
 import {
   cleanText,
   normalizeCameraCount,
@@ -212,13 +213,22 @@ function safeTimezone(value: string) {
 
 export async function createLeadWorkspaceAction(formData: FormData) {
   const token = safeToken(formData.get("token"));
-  const invite = await requireActiveInvite(token);
   const user = await requireAuthenticatedUser();
-
+  const invite = await getSalesTrialInvite(token);
   const existing = await getCurrentOrganization(user.id);
-  if (existing) redirect(`/lead/${token}`);
+  const sites = existing ? await getOrganizationSites(existing.id) : [];
+  const step = leadWorkspaceStep(invite, user.id, existing, sites.length > 0);
+  if (!invite || step === "unavailable") {
+    leadRedirect(token, "error", "Este convite comercial não está mais disponível.");
+  }
+  if (step === "activate" || step === "continue") redirect(`/lead/${token}`);
+  if (step === "site_forbidden") {
+    leadRedirect(token, "error", "Peça ao proprietário ou administrador para cadastrar o primeiro local.");
+  }
 
-  const organizationName = cleanText(formData.get("organization_name"), 160);
+  // Recovery uses the server-selected company, never a company ID or name
+  // submitted by the browser. Existing sites and company data are preserved.
+  const organizationName = existing?.name ?? cleanText(formData.get("organization_name"), 160);
   const siteName = cleanText(formData.get("site_name"), 160);
   const industry = normalizeIndustry(formData.get("industry"));
   const cameraCount = normalizeCameraCount(formData.get("camera_count"));
@@ -226,15 +236,15 @@ export async function createLeadWorkspaceAction(formData: FormData) {
     String(formData.get("timezone") ?? "America/Sao_Paulo"),
   );
 
-  if (organizationName.length < 2 || !siteName) {
+  if ((!existing && organizationName.length < 2) || !siteName) {
     leadRedirect(token, "error", "Informe a empresa e o primeiro local.");
   }
 
   const supabase = await createClient();
   const baseSlug = slugify(organizationName) || "empresa";
-  let organization: { id: string } | null = null;
+  let organization: { id: string } | null = existing ? { id: existing.id } : null;
 
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; !organization && attempt < 4; attempt += 1) {
     const suffix =
       attempt === 0 ? "" : `-${Math.random().toString(36).slice(2, 6)}`;
     const { data, error } = await insertReferralAwareWorkspace(supabase, {
@@ -268,6 +278,12 @@ export async function createLeadWorkspaceAction(formData: FormData) {
     );
   }
 
+  // A previously redeemed invitation can be repaired without replaying the
+  // activation RPC, trial, profile or commercial metadata.
+  if (invite.status === "redeemed") {
+    redirect(continuationPath(invite.vipProjectId));
+  }
+
   const { error: profileError } = await supabase
     .from("organization_profiles")
     .upsert(
@@ -277,7 +293,7 @@ export async function createLeadWorkspaceAction(formData: FormData) {
         contact_email: user.email ?? "",
         updated_by: user.id,
       },
-      { onConflict: "organization_id" },
+      { onConflict: "organization_id", ignoreDuplicates: Boolean(existing) },
     );
 
   if (profileError) {
@@ -287,7 +303,9 @@ export async function createLeadWorkspaceAction(formData: FormData) {
     );
   }
 
-  const { error: metadataError } = await supabase.auth.updateUser({
+  const { error: metadataError } = existing && user.user_metadata?.onboarding_workspace_created === true
+    ? { error: null }
+    : await supabase.auth.updateUser({
     data: {
       onboarding_source: "sales_lead_v1",
       onboarding_organization_name: organizationName,
@@ -306,6 +324,11 @@ export async function createLeadWorkspaceAction(formData: FormData) {
     );
   }
 
+  // Require a successful authenticated read of a real site before activation.
+  // This also covers direct/repeated requests when the first insert failed.
+  if (!(await getOrganizationSites(organization.id)).length) {
+    leadRedirect(token, "error", "Cadastre o primeiro local antes de ativar o convite.");
+  }
   const redeemed = await redeemInviteForWorkspace(
     token,
     organization.id,
@@ -341,20 +364,14 @@ export async function redeemSalesTrialInviteAction(formData: FormData) {
   }
 
   const invite = await getSalesTrialInvite(token);
-  if (
-    invite?.status === "redeemed" &&
-    invite.redeemedBy === user.id &&
-    invite.redeemedOrganizationId === organization.id
-  ) {
-    redirect(continuationPath(invite.vipProjectId));
+  const sites = await getOrganizationSites(organization.id);
+  const step = leadWorkspaceStep(invite, user.id, organization, sites.length > 0);
+  if (!invite || step === "unavailable") {
+    leadRedirect(token, "error", "Este convite comercial não está mais disponível.");
   }
-
-  if (!invite?.usable) {
-    leadRedirect(
-      token,
-      "error",
-      "Este convite comercial não está mais disponível.",
-    );
+  if (step === "continue") redirect(continuationPath(invite.vipProjectId));
+  if (step !== "activate") {
+    leadRedirect(token, "error", "Cadastre o primeiro local antes de ativar o convite.");
   }
 
   const redeemed = await redeemInviteForWorkspace(

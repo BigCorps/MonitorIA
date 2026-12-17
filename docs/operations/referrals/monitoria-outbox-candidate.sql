@@ -231,13 +231,16 @@ BEGIN
  IF a->>'state' IS DISTINCT FROM 'trial_active'
     OR jsonb_typeof(a->'trialStartedAt') IS DISTINCT FROM 'string'
     OR jsonb_typeof(a->'trialEndsAt') IS DISTINCT FROM 'string'
-    OR (a->>'trialStartedAt') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$'
-    OR (a->>'trialEndsAt') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$'
+    OR (a->>'trialStartedAt') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$'
+    OR (a->>'trialEndsAt') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$'
  THEN RETURN NULL; END IF;
  started:=(a->>'trialStartedAt')::timestamptz; ended:=(a->>'trialEndsAt')::timestamptz;
  IF ended-started<>interval '24 hours' THEN RETURN NULL; END IF;
  RETURN started<=now() AND ended>now();
-EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_parameter_value THEN RETURN NULL;
+-- Invalid zone displacements raise SQLSTATE 22009, independently of 22007/22008.
+-- Keep an invalid record unknown without aborting the entire scoped aggregate.
+EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_parameter_value
+ OR SQLSTATE '22009' THEN RETURN NULL;
 END $$;
 REVOKE ALL ON FUNCTION public.monitoria_referral_managed_trial(jsonb,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.monitoria_referral_managed_trial(jsonb,text) TO service_role;
