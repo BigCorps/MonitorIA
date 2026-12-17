@@ -114,7 +114,7 @@ export function CookieConsent() {
             Usamos cookies de medição para entender a navegação, atribuir
             resultados de campanhas e melhorar a MonitorIA, com o Pixel da Meta e o Microsoft Clarity nas páginas públicas. Você pode aceitar
             ou recusar os cookies não essenciais. Veja a nossa{" "}
-            <a href="/privacidade" style={{ color: linkColor }}>
+            <a href="/privacidade" style={{ color: linkColor, textDecoration: "underline" }}>
               política de privacidade
             </a>
             .

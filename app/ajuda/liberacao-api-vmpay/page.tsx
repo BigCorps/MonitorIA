@@ -16,7 +16,7 @@ import {
 } from "@/src/components/help/tutorial";
 import styles from "@/src/components/help/tutorial.module.css";
 import { appConfig } from "@/src/lib/app-config";
-import { helpPath, vmpayTutorial } from "@/src/lib/help/tutorials";
+import { helpPath, vmpayKeyTutorial, vmpayTutorial } from "@/src/lib/help/tutorials";
 import {
   bigCorpsPublicFields,
   vmpayDocumentBasePath,
@@ -187,7 +187,7 @@ export default function VmpayTutorialPage() {
           <TutorialStep section={sections.configure} tutorialPath={path}>
             <p>Após a autorização, acesse o VMpay com a conta habilitada e siga o guia da VM Tecnologia para gerar a chave de API do operador. Use <strong>MonitorIA</strong> para identificar a chave e guarde-a em local seguro.</p>
             <div className={styles.actions}>
-              <TutorialAction href={vmpaySupport.apiKeyGuide} external secondary>Ver como gerar a chave de API no VMpay</TutorialAction>
+              <TutorialAction href={vmpayKeyTutorial.path} secondary>Ver como gerar a chave de API no VMpay</TutorialAction>
             </div>
             <TutorialNotice>
               <strong>Configuração acompanhada pelo suporte</strong>

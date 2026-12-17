@@ -7,7 +7,7 @@ import { createPageMetadata } from "@/src/lib/seo";
 
 export const metadata = createPageMetadata({
   title: "Central de ajuda",
-  description: "Guias da MonitorIA para integração VMpay, conexão de câmeras, diagnóstico e suporte.",
+  description: "Guias da MonitorIA para VMpay, Accesys, Touchpay, Mercatus, Onii, conexão de câmeras e diagnóstico.",
   path: helpPath,
 });
 
