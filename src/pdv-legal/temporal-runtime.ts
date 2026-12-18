@@ -84,7 +84,7 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
     // Source storage remains at 2.5 MiB. The already masked focused PNG
     // is transient and bounded independently below the 8 MiB provider cap.
     const outputLimit=continuousPassage?96*1024:Math.min(262144,Math.floor(2500*1024/s.frames.length));
-    const masked=await maskTemporalZoneImage(bytes,zone,workerSignal,outputLimit,s.version===2&&s.localReceipt?.provider==="syndata",continuousPassage,mediaGeometry,continuousPassage&&!!zone.attendedPolygon);
+    const masked=await maskTemporalZoneImage(bytes,zone,workerSignal,outputLimit,s.version===2&&!!s.localReceipt,continuousPassage,mediaGeometry,continuousPassage&&!!zone.attendedPolygon);
     if(workerSignal.aborted)throw new Error("pdv_temporal_zone_deadline");
     return {evidenceId:s.frames[i]!.evidenceId,dataUrl:`data:image/png;base64,${masked.toString("base64")}`};
    });

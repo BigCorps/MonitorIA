@@ -36,7 +36,7 @@ export async function authorizeTemporalIngestion(admin:SupabaseClient,sequence:P
     .eq("organization_id",sequence.organizationId).eq("id",sequence.sessionId).eq("local_module_id",sequence.localReceipt.moduleId).maybeSingle();
    const c=item.data;
    if(item.error||!c||!["claimed","ready"].includes(c.status)||Date.parse(c.expires_at)<=Date.now()||c.camera_id!==sequence.cameraId||c.zone_id!==sequence.zoneId||c.branch_code!==sequence.branchId||c.terminal_id!==sequence.terminalId||c.sale_id!==sequence.localReceipt.saleId||Date.parse(c.requested_start_at)!==Date.parse(sequence.startedAt)||Date.parse(c.requested_end_at)!==Date.parse(sequence.endedAt))return false;
-   return authorizeLocalPdvClip(admin,sequence.organizationId,{...c,local_module_id:sequence.localReceipt.moduleId});
+   return authorizeLocalPdvClip(admin,sequence.organizationId,{...c,local_module_id:sequence.localReceipt.moduleId,provider:sequence.localReceipt.provider});
   }catch{return false;}
  }
  if(env.PDV_TEMPORAL_API_ENABLED!=="true"||env.PDV_LEGAL_PILOT_CONFIG_ENABLED!=="true"||env.PDV_LEGAL_FORMAL_AUTHORIZATION_VERIFIED!=="true"||env.PDV_LEGAL_INTEGRATION_SCOPE_VERIFIED!=="true"||env.PDV_LEGAL_PILOT_ORGANIZATION_ID!==sequence.organizationId||!isAuthorizedPdvTerminal(env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,sequence.organizationId,sequence.branchId,sequence.terminalId))return false;

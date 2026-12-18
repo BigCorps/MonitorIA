@@ -23,7 +23,7 @@ const stableId=(id:string,hash:string,offset:number)=>{
  return s.slice(0,8)+"-"+s.slice(8,12)+"-5"+s.slice(13,16)+"-8"+s.slice(17,20)+"-"+s.slice(20,32);
 };
 const exact=(s:PdvTemporalSequence,row:ReadyRecoveryRow)=>s.organizationId===row.organization_id&&s.cameraId===row.camera_id&&s.sessionId===row.id&&s.zoneId===row.zone_id&&s.branchId===row.branch_code&&s.terminalId.toUpperCase()===row.terminal_id.toUpperCase()&&(row.local_module_id?s.localReceipt?.moduleId===row.local_module_id&&s.localReceipt?.saleId===row.sale_id:!s.localReceipt)&&Date.parse(s.startedAt)===Date.parse(row.requested_start_at)&&Date.parse(s.endedAt)===Date.parse(row.requested_end_at);
-export function recoveredSequence(row:Pick<ReadyRecoveryRow,"id"|"organization_id"|"camera_id"|"zone_id"|"branch_code"|"terminal_id"|"local_module_id"|"sale_id"|"requested_start_at"|"requested_end_at">,frames:readonly {offsetMs:number;bytes:Buffer}[]){
+export function recoveredSequence(row:Pick<ReadyRecoveryRow,"id"|"organization_id"|"camera_id"|"zone_id"|"branch_code"|"terminal_id"|"local_module_id"|"sale_id"|"requested_start_at"|"requested_end_at">,frames:readonly {offsetMs:number;bytes:Buffer}[],provider:"syndata"|"onii"="syndata"){
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
  let previous=0,gap=1;
  const list=frames.map((f,i)=>{
@@ -32,15 +32,16 @@ export function recoveredSequence(row:Pick<ReadyRecoveryRow,"id"|"organization_i
   return {evidenceId:stableId(row.id,sha(f.bytes),f.offsetMs),sequence:i,offsetMs:f.offsetMs};
  });
  gap=Math.max(gap,duration-previous);
- return pdvTemporalSequenceSchema.parse({version:row.local_module_id?2:1,...(row.local_module_id?{localReceipt:{provider:"syndata",moduleId:row.local_module_id,saleId:row.sale_id}}:{}),organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,terminalId:row.terminal_id.toUpperCase(),startedAt:new Date(row.requested_start_at).toISOString(),endedAt:new Date(row.requested_end_at).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:gap},frames:list});
+ return pdvTemporalSequenceSchema.parse({version:row.local_module_id?2:1,...(row.local_module_id?{localReceipt:{provider,moduleId:row.local_module_id,saleId:row.sale_id}}:{}),organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,terminalId:row.terminal_id.toUpperCase(),startedAt:new Date(row.requested_start_at).toISOString(),endedAt:new Date(row.requested_end_at).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage:{sessionComplete:false,maximumGapMs:gap},frames:list});
 }
 
 /** Recover only a receipt already marked ready with a verified MP4. A
  * short durable backoff on that row prevents overlapping cron invocations.
  * Never create another AI session for a sale with an existing session. */
-export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRecoveryRow,options?:{previewOnly?:boolean}){
+export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRecoveryRow,options?:{previewOnly?:boolean;localProvider?:"syndata"|"onii"}){
  const previewOnly=options?.previewOnly===true;
  if(previewOnly&&(row.preview_sha256||row.local_module_id))return false;
+ const provider=options?.localProvider??"syndata";
  const now=Date.now();
  if(row.status!=="ready"||![row.id,row.organization_id,row.camera_id,row.agent_id,row.zone_id].every(x=>uuid.test(x))||!/^[a-f0-9]{64}$/.test(row.content_sha256??"")||Date.parse(row.expires_at)<=now||Date.parse(row.next_attempt_at)>now||row.preview_sha256&&row.visual_submitted)return false;
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
@@ -77,14 +78,14 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
   const bounds=row.local_module_id&&row.sale_id?await loadAdaptiveVideoBounds(db,{
    organizationId:row.organization_id,cameraId:row.camera_id,sessionId:row.id,zoneId:row.zone_id,branchId:row.branch_code,
    terminalId:row.terminal_id,startedAt:row.requested_start_at,endedAt:row.requested_end_at,
-   localReceipt:{provider:"syndata",moduleId:row.local_module_id,saleId:row.sale_id}
+   localReceipt:{provider,moduleId:row.local_module_id,saleId:row.sale_id}
   }):null;
   // Ready MP4 already matched the completion SHA; only then sample the actual
   // video. Existing reservations/sessions are never rewritten.
   const plan=!submitted&&!existing.data&&bounds&&row.local_module_id&&row.sale_id?
    await loadFrozenFiscalSamplingPlan(db,{...row,local_module_id:row.local_module_id,sale_id:row.sale_id},bounds,verified.actualDurationSeconds,lockUntil):null;
   const frames=await extractRecoveredVideoFrames(data,verified.actualDurationSeconds,duration,row.local_module_id?64:24,bounds??undefined,plan?.offsetsMs??[],!!plan);
-  const sequence=recoveredSequence(row,frames);
+  const sequence=recoveredSequence(row,frames,provider);
   if(!previewOnly&&!await authorizeTemporalIngestion(db,sequence))return false;
   if(!row.preview_sha256){
    const cover=frames[Math.floor((frames.length-1)/2)]!.bytes;
