@@ -178,6 +178,11 @@ export function productionReleaseServices(env, request = fetch) {
       if (result.id !== projectId || result.autoAssignCustomDomains !== false) {
         throw Error("Vercel must have automatic production domain assignment disabled");
       }
+      // Do not stage or promote a new release until its build itself verifies the
+      // exact qualified SHA. This also catches a dashboard override/rollback.
+      if (result.buildCommand !== "npm run build:vercel" || result.installCommand !== "npm ci") {
+        throw Error("Vercel must use the qualified build and pinned install commands");
+      }
     },
     async lastAliasRequest() { return (await project()).lastAliasRequest ?? null; },
     live: () => readPublishedProduction(vercel),

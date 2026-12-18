@@ -217,6 +217,7 @@ test("production has one non-cancelable coordinator, disabled by default and ind
 
 test("the provider adapter journals an exact Git source and stages it without assigning production aliases", async () => {
   let autoAssign = true;
+  let buildCommand = "npm run build";
   const events: string[] = [];
   const request: typeof fetch = async (input, init) => {
     assert.ok(input instanceof URL);
@@ -238,7 +239,7 @@ test("the provider adapter journals an exact Git source and stages it without as
     assert.equal(input.searchParams.get("teamId"), "team_Test42");
     if (input.pathname === `/v9/projects/${projectId}`) {
       assert.equal(input.searchParams.get("rollbackInfo"), "true");
-      return Response.json({ id: projectId, autoAssignCustomDomains: autoAssign });
+      return Response.json({ id: projectId, autoAssignCustomDomains: autoAssign, buildCommand, installCommand: "npm ci" });
     }
     assert.equal(input.pathname, "/v13/deployments");
     assert.equal(input.searchParams.has("forceNew"), false);
@@ -256,8 +257,28 @@ test("the provider adapter journals an exact Git source and stages it without as
   }, request);
   await assert.rejects(io.assertStagingOnly(), /automatic production domain assignment disabled/);
   autoAssign = false;
+  await assert.rejects(io.assertStagingOnly(), /qualified build and pinned install commands/);
+  buildCommand = "npm run build:vercel";
   await io.assertStagingOnly();
   const intent = await io.open("monitoria-web-stage", first, { runId: 1 });
   assert.equal(await io.stage(first, intent.id, false), "dpl_staged");
   assert.deepEqual(events, ["journal", "stage"]);
+});
+
+test("automatic Git deployments are restricted to staging, including main and feature branches", () => {
+  const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+  assert.deepEqual(cfg.git?.deploymentEnabled, { "**": false, staging: true });
+});
+
+test("even a provider-ready staged deployment fails closed if qualification changes after the promotion intent", async () => {
+  const { io, approvals, intents, writes } = fixture();
+  const open = io.open;
+  io.open = async (...args) => {
+    const result = await open(...args);
+    if (args[0] === "monitoria-web-promote") approvals.delete(first);
+    return result;
+  };
+  await assert.rejects(releaseProduction(first, 1, io), /stale or unqualified source/);
+  assert.deepEqual(writes, [`stage:${first}`]);
+  assert.equal(intents.at(-1)?.closed, true);
 });
