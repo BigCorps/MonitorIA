@@ -42,3 +42,17 @@ test("acompanhamento VIP atualiza em até 3 segundos e ao voltar à aba", async 
   assert.match(livePage, /Atualização automática · até 3 s/);
   assert.match(commercial, /Acompanhar ao vivo/);
 });
+
+test("logout para trocar de conta encerra apenas a sessão local", async () => {
+  const [route, mfa] = await Promise.all([
+    read("app/auth/signout/route.ts"),
+    read("app/auth/mfa/mfa-challenge.tsx"),
+  ]);
+  for (const source of [route, mfa]) {
+    assert.match(source, /supabase\.auth\.signOut\(\{ scope: "local" \}\)/);
+    assert.doesNotMatch(source, /supabase\.auth\.signOut\(\)/);
+  }
+  assert.match(route, /Max-Age=0/);
+  assert.match(route, /Domain=\.monitoria\.cam/);
+  assert.match(route, /NextResponse\.redirect/);
+});

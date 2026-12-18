@@ -222,8 +222,12 @@ export function MfaChallenge({
   }
 
   async function signOut() {
-    await supabase.auth.signOut();
-    window.location.assign("/login");
+    // Switching accounts on this device must not invalidate other devices.
+    try {
+      await supabase.auth.signOut({ scope: "local" });
+    } finally {
+      window.location.assign("/login");
+    }
   }
 
   return (

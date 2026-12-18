@@ -41,7 +41,10 @@ export async function POST(request: NextRequest) {
     ]);
   } catch { /* No durable revocation receipt is asserted on failure. */ }
   finally { if (timer) clearTimeout(timer); }
-  await supabase.auth.signOut();
+  // Account switching signs out only this device; do not revoke other sessions.
+  try {
+    await supabase.auth.signOut({ scope: "local" });
+  } catch { /* Expire this browser's cookies even if sign-out cannot reach Auth. */ }
   revalidatePath("/", "layout");
 
   const response = NextResponse.redirect(
