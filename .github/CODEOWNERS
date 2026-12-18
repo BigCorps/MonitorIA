@@ -1,6 +1,6 @@
 # Responsável atual pelos controles de qualificação e publicação web.
-# Antes de exigir revisão de owners, incluir um revisor independente autorizado
-# com acesso de escrita nas mesmas regras.
+# Mantenedor único autorizado: responsabilidade por revisão e autorização de merge.
+# O CODEOWNERS não exige aprovação de uma segunda conta enquanto houver só um mantenedor.
 /.github/ @BigCorps
 /scripts/ci/ @BigCorps
 /scripts/vendor-ffmpeg.mjs @BigCorps

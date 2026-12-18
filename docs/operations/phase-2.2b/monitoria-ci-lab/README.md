@@ -4,7 +4,7 @@ O fixture contém uma página estática, Node 22 e zero dependências de aplica�
 
 ## Preparação administrativa
 
-1. Disponibilizar um repositório público dedicado `<owner>/monitoria-ci-lab` e um projeto Vercel dedicado `monitoria-ci-lab`. O verificador lê a API pública do GitHub sem credencial, como no fluxo da MonitorIA. Usar IDs próprios e um alias `monitoria-ci-lab*.vercel.app`. Definir o procedimento de revisão independente antes de proteger a `main` do laboratório.
+1. Disponibilizar um repositório público dedicado `<owner>/monitoria-ci-lab` e um projeto Vercel dedicado `monitoria-ci-lab`. O verificador lê a API pública do GitHub sem credencial, como no fluxo da MonitorIA. Usar IDs próprios e um alias `monitoria-ci-lab*.vercel.app`. Homologar o ruleset de mantenedor único (PR, check obrigatório estrito, resolução de conversas, sem bypass/force push/exclusão) antes da ativação em produção.
 2. Da raiz da branch de revisão, exportar o commit a ensaiar para um diretório novo.
 
    ```sh
