@@ -1,12 +1,12 @@
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { config, denied } from "@/src/video-audit/config";
+import { config, denied, discoveryOnlyChallenge } from "@/src/video-audit/config";
 import { serve } from "@/src/video-audit/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 async function handle(req: Request) {
   const cfg = config(req);
-  if (!cfg) return denied(404);
+  if (!cfg) return discoveryOnlyChallenge(req) ?? denied(404);
   try {
     return await serve(req, cfg, createAdminClient());
   } catch {
