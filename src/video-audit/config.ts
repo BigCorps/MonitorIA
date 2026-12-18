@@ -1,3 +1,4 @@
+import { validKey } from "./delivery";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
@@ -25,7 +26,8 @@ const registration = z
       .refine((s) => {
         const url = new URL(s);
         return (
-          url.protocol === "https:" &&
+          (url.protocol === "https:" ||
+            /^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}\/callback$/.test(s)) &&
           !url.username &&
           !url.password &&
           !url.hash &&
@@ -33,6 +35,7 @@ const registration = z
           url.href === s
         );
       }),
+    delivery_spki: z.string().max(4096).refine(validKey),
     secret_sha256: z.string().regex(/^[a-f0-9]{64}$/),
     allow: z.array(grant).min(1),
   })
@@ -40,7 +43,7 @@ const registration = z
 export type Client = z.infer<typeof registration>;
 export type Config = { origin: string; resource: string; clients: Client[] };
 export const fingerprint = (cfg: Config, c: Client) =>
-  sha(JSON.stringify([cfg.resource, scope, c]));
+  sha(JSON.stringify([cfg.resource, scope, "rotating-7d-v1", c]));
 
 export function config(
   request: Request,
@@ -63,7 +66,16 @@ export function config(
       .min(1)
       .max(2)
       .parse(JSON.parse(env.VIDEO_AUDIT_CLIENTS_JSON ?? ""));
-    for (const key of ["id", "agent", "secret_sha256"] as const)
+    if (
+      clients.some((c) => c.redirect.startsWith("http:") && c.agent !== "codex")
+    )
+      return null;
+    for (const key of [
+      "id",
+      "agent",
+      "secret_sha256",
+      "delivery_spki",
+    ] as const)
       if (new Set(clients.map((c) => c[key])).size !== clients.length)
         return null;
     return { origin, resource: origin + "/mcp/auditoria", clients };
@@ -82,7 +94,8 @@ export function discovery(request: Request, issuer: boolean) {
         authorization_endpoint: resource + "/authorize",
         token_endpoint: resource + "/token",
         response_types_supported: ["code"],
-        grant_types_supported: ["authorization_code"],
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        authorization_response_iss_parameter_supported: true,
         token_endpoint_auth_methods_supported: [
           "client_secret_basic",
           "client_secret_post",

@@ -62,6 +62,18 @@ test("Postgres isolado • vínculo completo, arquivos privados, escopo, cupom e
         "utf8",
       ),
     );
+    await db.exec(
+      readFileSync(
+        "supabase/migrations/20261218010158_video_audit_review_order.sql",
+        "utf8",
+      ),
+    );
+    await db.exec(
+      readFileSync(
+        "supabase/migrations/20261218011121_video_audit_rotating_refresh.sql",
+        "utf8",
+      ),
+    );
     await db.exec(`
    insert into auth.users values('${user}');
    insert into organization_members values('${org}','${user}','owner');
@@ -74,10 +86,10 @@ test("Postgres isolado • vínculo completo, arquivos privados, escopo, cupom e
    insert into events values('${event}','${org}','${site}','${cam}','2026-12-16 12:00Z','2026-12-16 12:05Z',now()+interval '1 day',null);
    insert into storage_assets values(gen_random_uuid(),'${event}','${org}','${cam}','${path}','event-clips','video/mp4',1234,
       repeat('a',64),'ready','preserved_clip',now()+interval '1 day',null);
-   insert into storage.objects values('event-clips','${path}','{"size":1234,"mimetype":"video/mp4"}','v1');
+   insert into storage.objects values('event-clips','${path}','{"size":1234,"mimetype":"video/mp4","cacheControl":"no-cache"}','v1');
    insert into pdv_sale_clips select gen_random_uuid(),'${org}','${cam}','1','T','S','${zone}',null,i,103,
       now()-interval '1 hour',now(),'ready',now()+interval '1 hour',1234,repeat('b',64),null,null from generate_series(0,102) i;
-   insert into storage.objects select 'pdv-sale-clips',concat('${org}/${cam}/',id,'.mp4'),'{"size":1234,"mimetype":"video/mp4"}','v2' from pdv_sale_clips;
+   insert into storage.objects select 'pdv-sale-clips',concat('${org}/${cam}/',id,'.mp4'),'{"size":1234,"mimetype":"video/mp4","cacheControl":"no-cache"}','v2' from pdv_sale_clips;
    insert into pdv_legal_camera_bindings values('${org}','1','T','${cam}','${zone}','draft');
    insert into pdv_legal_connections values('${org}','paused');
    insert into pdv_legal_read_budgets values('${org}',true);
@@ -106,12 +118,16 @@ test("Postgres isolado • vínculo completo, arquivos privados, escopo, cupom e
         legacy: '[{"code":"1","terminalIds":["T"]}]',
         local: true,
         official: true,
+        audit: event,
+        actor: "codex",
+        note: null,
+        sha: null,
         ...opt,
       };
       const values = Object.values(params);
       return (
         await db.query<{ file_id: string; object_name: string; fiscal: any }>(
-          `select * from video_audit_files_v1(${values.map((_, i) => "$" + (i + 1)).join(",")})`,
+          `select * from video_audit_files_v2(${values.map((_, i) => "$" + (i + 1)).join(",")})`,
           values,
         )
       ).rows;
@@ -127,6 +143,12 @@ test("Postgres isolado • vínculo completo, arquivos privados, escopo, cupom e
       { from: "2026-12-17 03:00Z" },
     ])
       assert.equal((await query("event", opt)).length, 0);
+    const asset = (await query())[0].file_id;
+    await db.exec(
+      `begin;reset role;update storage.objects set metadata=metadata-'cacheControl'; set role service_role`,
+    );
+    assert.deepEqual(await query("event", { file: asset }), []);
+    await db.exec("rollback");
     const first = await query("sale", {
       branch: "1",
       terminal: "T",
@@ -136,6 +158,57 @@ test("Postgres isolado • vínculo completo, arquivos privados, escopo, cupom e
     assert.equal(first[0].fiscal, null);
     const rest = await query("sale", { after: first[99].file_id });
     assert.equal(new Set([...first, ...rest].map((f) => f.file_id)).size, 103);
+    const fiscal = { file: first[0].file_id, fiscal: true };
+    const visual = {
+      file: first[0].file_id,
+      note: "e".repeat(64),
+      sha: "b".repeat(64),
+    };
+    assert.deepEqual(await query("sale", fiscal), []);
+    assert.deepEqual(await query("sale", visual), []);
+    async function reviewParts(audit: string) {
+      await db.exec(`insert into video_audit_transfers(audit_id,agent,user_id,client_id,organization_id,site_id,camera_id,
+       bucket,file_id,sha256,expected_bytes,object_version,outcome,acknowledged_at,reported_bytes)
+       select '${audit}','codex','${user}','test','${org}','${site}','${cam}','pdv-sale-clips',id,content_sha256,1234,'v2','verified',now(),1234
+       from pdv_sale_clips`);
+      assert.deepEqual(await query("sale", { ...fiscal, audit }), []);
+      assert.equal((await query("sale", { ...visual, audit })).length, 1);
+      assert.deepEqual(
+        await query("sale", { ...visual, audit, note: "a".repeat(64) }),
+        [],
+      );
+      assert.deepEqual(await query("sale", { ...fiscal, audit }), []);
+      for (const row of [...first, ...rest])
+        assert.equal(
+          (await query("sale", { ...visual, file: row.file_id, audit })).length,
+          1,
+        );
+    }
+    await reviewParts(event);
+    for (const patch of [
+      { audit: null },
+      { audit: other },
+      { actor: "claude" },
+    ])
+      assert.deepEqual(await query("sale", { ...fiscal, ...patch }), []);
+    for (const change of [
+      "update storage.objects set version='v3'",
+      "delete from pdv_sale_clips where part_index=102",
+      "update pdv_sale_clips set expires_at=now() where part_index=5",
+    ]) {
+      await db.exec(
+        "begin; reset role; " + change + "; set role service_role;",
+      );
+      assert.deepEqual(await query("sale", fiscal), []);
+      await db.exec("rollback");
+    }
+    await db.exec("update video_audit_sessions set token_hash='renewed'");
+    assert.deepEqual(await query("sale", fiscal), []);
+    assert.equal(
+      (await query("sale", { ...fiscal, digest: "renewed" })).length,
+      1,
+    );
+    await db.exec("update video_audit_sessions set token_hash='ok'");
     assert.equal(
       (await query("sale", { file: first[0].file_id, fiscal: true }))[0].fiscal
         .items[0].name,
@@ -185,9 +258,9 @@ test("Postgres isolado • vínculo completo, arquivos privados, escopo, cupom e
     insert into pdv_temporal_gates values('${org}',true);
     insert into agent_pdv_receipts values('${mod}','T','S','{"totalAmount":42,"private":"hidden","fiscalDetails":{"items":[{"name":"A"}]}}',now(),now());
     set role service_role;`);
-    const local = (
-      await query("sale", { file: first[0].file_id, fiscal: true })
-    )[0].fiscal;
+    assert.deepEqual(await query("sale", fiscal), []);
+    await reviewParts(other);
+    const local = (await query("sale", { ...fiscal, audit: other }))[0].fiscal;
     assert.equal(local.total, 42);
     assert.equal(local.private, undefined);
     assert.equal((await query("sale", { local: false })).length, 0);
@@ -223,7 +296,7 @@ test("Postgres isolado • vínculo completo, arquivos privados, escopo, cupom e
     assert.equal(await ack(), true);
     const usage = (
       await db.query<{ n: number; usd: number }>(
-        "select sum(reported_bytes)::int n,sum(estimated_egress_usd)::float usd from video_audit_transfers",
+        "select sum(reported_bytes)::int n,sum(estimated_egress_usd)::float usd from video_audit_transfers where bucket='event-clips'",
       )
     ).rows[0];
     assert.equal(usage.n, 1234);
@@ -247,10 +320,57 @@ test("Postgres isolado • vínculo completo, arquivos privados, escopo, cupom e
     assert.equal(stats.repeated_issues, 1);
     assert.equal(stats.unacknowledged, 1);
     assert.equal(stats.estimated_measured_egress_usd, 0.00000011106);
+    await db.exec(`insert into video_audit_transfers(id,audit_id,agent,user_id,client_id,organization_id,site_id,camera_id,
+       bucket,file_id,sha256,expected_bytes,resume_from) values
+       ('${zone}','${mod}','codex','${user}','test','${org}','${site}','${cam}','event-clips','${other}',repeat('a',64),1234,400)`);
+    const suffix = async (n: number) =>
+      (
+        await db.query<{ ok: boolean }>(
+          "select video_audit_ack_v1('ok',$1,$2,'codex','verified',$3,repeat('a',64)) ok",
+          [zone, mod, n],
+        )
+      ).rows[0].ok;
+    assert.equal(await suffix(1234), false);
+    assert.equal(await suffix(834), true);
+    assert.equal(await suffix(834), true);
+    assert.equal((await summary("codex")).measured_bytes, 2068);
+    await db.exec(`insert into video_audit_sessions(user_id,client_id,registration_hash,cameras,challenge,token_hash,refresh_hash,expires_at,renewal_until)
+    values('${user}','test',repeat('b',64),'[{"org":"${org}","site":"${site}","camera":"${cam}"}]','s256','expired',repeat('a',64),now()-interval '1 minute',now()+interval '1 day')`);
+    const rotate = async (
+      old = "a",
+      next = "c",
+      client = "test",
+      fingerprint = "b",
+    ) =>
+      (
+        await db.query<{ replayed: boolean }>(
+          "select * from video_audit_rotate_v1($1,$2,$3,$4,$5)",
+          [
+            client,
+            fingerprint.repeat(64),
+            old.repeat(64),
+            next.repeat(64),
+            "d".repeat(64),
+          ],
+        )
+      ).rows;
+    assert.deepEqual(await rotate("a", "c", "other"), []);
+    assert.deepEqual(await rotate("a", "c", "test", "a"), []);
+    assert.equal((await rotate())[0].replayed, false);
+    assert.equal((await query("event", { digest: "d".repeat(64) })).length, 1);
+    assert.equal((await rotate())[0].replayed, true);
+    assert.deepEqual(await rotate("c", "e"), []);
+    assert.equal((await query("event", { digest: "d".repeat(64) })).length, 0);
+    assert.equal((await query()).length, 1);
     await db.exec("update video_audit_sessions set revoked_at=now()");
     assert.equal(await ack(), false);
     for (const role of ["anon", "authenticated", "monitoria_mcp_readonly"]) {
       await db.exec("reset role; set role " + role);
+      await assert.rejects(
+        db.query("select * from video_audit_visual_reviews"),
+        /permission denied/,
+      );
+      await assert.rejects(rotate(), /permission denied/);
       await assert.rejects(ack(), /permission denied/);
       await assert.rejects(
         db.query("select * from video_audit_transfers"),

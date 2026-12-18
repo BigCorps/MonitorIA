@@ -1,4 +1,5 @@
 """Private Linux agent helper. Inject the agent's OAuth MCP call; never a backend key."""
+import base64
 import fcntl
 import hashlib
 import json
@@ -20,9 +21,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def direct_get(url):
+def direct_get(url, offset=0):
     # No MCP bearer, cookies or admin credentials on the signed GET.
     request = urllib.request.Request(url, headers={"Accept-Encoding": "identity"})
+    if offset:
+        request.add_header("Range", f"bytes={offset}-")
     return urllib.request.build_opener(NoRedirect).open(request, timeout=90)
 
 
@@ -68,14 +71,86 @@ def verify_url(url, camera, kind, item):
         raise ValueError("unexpected_path")
 
 
-def acknowledge(call, pending):
-    receipt = json.loads(pending.read_text())
-    if call("record_transfer", receipt).get("accepted") is not True:
+def _sync(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def durable_json(path, obj):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+        json.dump(obj, f, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, path)
+    _sync(path.parent)
+
+
+def _finish(call, pending, partial, target, digest, size, measured=None):
+    """Replayable from either side of rename, including after a lost ACK."""
+    record = json.loads(pending.read_text())
+    if record.get("state") == "receiving":
+        offset = record["offset"]
+        length = partial.stat().st_size if partial.exists() else 0
+        complete = length == size and file_digest(partial) == digest
+        # After a hard stop report only bytes proven by the surviving prefix.
+        count = length-offset if measured is None and length > offset else measured
+        if count is not None and not 0 <= count <= size-offset:
+            count = None
+        record = dict(audit_id=record["audit_id"], transfer_id=record["transfer_id"],
+                      outcome="verified" if complete else "failed", bytes=count)
+        if complete:
+            with partial.open("rb") as f:
+                os.fsync(f.fileno())
+            record["sha256"] = digest
+        durable_json(pending, record)
+    if record["outcome"] == "verified":
+        if partial.exists():
+            if partial.stat().st_size != size or file_digest(partial) != digest:
+                raise RuntimeError("damaged_commit")
+            os.replace(partial, target)
+            _sync(target.parent)
+        # A durable verified receipt describes the historical GET. If the
+        # local copy was lost later, replay it idempotently but never reuse
+        # the damaged file. obtain rechecks the current SHA before any reuse.
+        if target.exists() and (target.stat().st_size != size or file_digest(target) != digest):
+            target.unlink()
+            _sync(target.parent)
+    elif partial.exists() and partial.stat().st_size >= size:
+        partial.unlink()
+        _sync(partial.parent)
+    if call("record_transfer", record).get("accepted") is not True:
         raise RuntimeError("ack_pending")
     pending.unlink()
+    _sync(pending.parent)
+    return record
 
 
-def obtain(call, root, agent, audit_id, camera, kind, item, download=direct_get):
+def unseal(signed, private_key):
+    """Decrypt only in the private worker. Never return this URL to a chat tool."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric.padding import OAEP, MGF1
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    def decode(value):
+        return base64.urlsafe_b64decode(value + "="*(-len(value)%4))
+    try:
+        header, wrapped, iv, data, tag = signed["delivery"].split(".")
+        if json.loads(decode(header)) != {"alg":"RSA-OAEP-256", "enc":"A256GCM"}:
+            raise ValueError()
+        key = private_key.decrypt(decode(wrapped), OAEP(MGF1(hashes.SHA256()), hashes.SHA256(), None))
+        if len(key) != 32 or len(decode(iv)) != 12 or len(decode(tag)) != 16:
+            raise ValueError()
+        payload = json.loads(AESGCM(key).decrypt(decode(iv), decode(data)+decode(tag), header.encode()))
+        if any(payload[k] != signed[k] for k in ("transfer_id", "audit_id", "file_id")):
+            raise ValueError()
+        return payload["url"]
+    except Exception:
+        raise PermissionError("delivery_failed") from None
+
+
+def obtain(call, root, agent, audit_id, camera, kind, item, download=direct_get, *, delivery_key=None, restart_partial=False):
     """One access per SHA within the same agent, run and camera. No URL on disk."""
     if agent not in ("codex", "claude") or kind not in ("event", "sale"):
         raise ValueError("invalid_context")
@@ -92,62 +167,65 @@ def obtain(call, root, agent, audit_id, camera, kind, item, download=direct_get)
         if folder.is_symlink() or folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077:
             raise PermissionError("unsafe_cache")
     args.update(kind=kind, file_id=str(UUID(item["file_id"])), audit_id=str(UUID(audit_id)))
-    target = folder / (digest+".mp4")
-    pending = folder / (digest+".receipt")
+    target, pending, partial = (folder / (digest+suffix) for suffix in (".mp4", ".receipt", ".part"))
     with os.fdopen(os.open(folder/(digest+".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "r+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if pending.is_symlink() or target.is_symlink():
+        if any(p.is_symlink() for p in (pending, target, partial)):
             raise PermissionError("unsafe_cache")
         if pending.exists():
-            acknowledge(call, pending)
+            _finish(call, pending, partial, target, digest, size)
         if target.exists() and target.stat().st_size == size and file_digest(target) == digest:
-            cached = call("get_evidence", dict(args, action="reuse", cached_sha256=digest))["files"][0]
+            cached = call("get_evidence", dict(args, action="reuse", cached_sha256=digest, reconcile=True))["files"][0]
             if cached.get("reused") is not True or cached["sha256"] != digest or cached["file_id"] != args["file_id"]:
                 raise PermissionError("invalid_cache_grant")
             return target, 0
-        signed = call("get_evidence", dict(args, action="sign"))["files"][0]
-        receipt = dict(audit_id=args["audit_id"], transfer_id=str(UUID(signed["transfer_id"])),
-                       bytes=None, outcome="failed")
-        temporary = None
+        if restart_partial and partial.exists():
+            partial.unlink()
+            _sync(folder)
+        offset = partial.stat().st_size if partial.exists() else 0
+        if offset >= size:
+            raise RuntimeError("unexpected_partial")
+        if delivery_key is None and download is direct_get:
+            raise PermissionError("delivery_key_required")
+        signed = call("get_evidence", dict(args, action="sign", resume_from=offset))["files"][0]
+        if (signed["file_id"] != args["file_id"] or signed["audit_id"] != args["audit_id"]
+                or signed["sha256"] != digest or signed["bytes"] != size):
+            raise ValueError("manifest_changed")
+        durable_json(pending, dict(audit_id=args["audit_id"], transfer_id=str(UUID(signed["transfer_id"])),
+                                   state="receiving", offset=offset))
+        count = None
+        failure = "download_failed"
         try:
-            if (signed["file_id"] != args["file_id"] or signed["audit_id"] != args["audit_id"]
-                    or signed["sha256"] != digest or signed["bytes"] != size):
-                raise ValueError("manifest_changed")
-            verify_url(signed["url"], args, kind, item)
-            with download(signed["url"]) as response:
-                if (response.status != 200 or response.headers.get_content_type() != "video/mp4"
+            url = unseal(signed, delivery_key)
+            verify_url(url, args, kind, item)
+            with (download(url, offset) if offset else download(url)) as response:
+                if (response.headers.get_content_type() != "video/mp4"
                         or response.headers.get("Content-Encoding", "identity") != "identity"):
                     raise ValueError("invalid_response")
-                receipt["bytes"] = 0
-                with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
-                    temporary = Path(f.name)
+                if offset:
+                    if (response.status != 206 or
+                            response.headers.get("Content-Range") != f"bytes {offset}-{size-1}/{size}"):
+                        failure = "range_unsupported"
+                        raise ValueError(failure)
+                elif response.status != 200:
+                    raise ValueError("invalid_status")
+                count = 0
+                with os.fdopen(os.open(partial, os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW,
+                                      0o600), "ab", buffering=0) as f:
+                    _sync(folder)
                     while block := response.read(1024*1024):
-                        receipt["bytes"] += len(block)
-                        if receipt["bytes"] > size:
+                        count += len(block)
+                        if offset+count > size or f.write(block) != len(block):
                             raise ValueError("size_mismatch")
-                        f.write(block)
-                    f.flush()
                     os.fsync(f.fileno())
-            if receipt["bytes"] != size or file_digest(temporary) != digest:
-                raise ValueError("corrupt_file")
-            os.replace(temporary, target)
-            receipt.update(outcome="verified", sha256=digest)
         except Exception:
-            # HTTP exceptions may contain a signed URL. Do not echo their text.
-            if receipt["bytes"] is not None and receipt["bytes"] > size:
-                receipt["bytes"] = None
-        finally:
-            if temporary:
-                temporary.unlink(missing_ok=True)
-        with tempfile.NamedTemporaryFile(mode="w", dir=folder, delete=False) as f:
-            json.dump(receipt, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(f.name, pending)
-        acknowledge(call, pending)
+            # Never log a URL from a transport exception.
+            pass
+        receipt = _finish(call, pending, partial, target, digest, size, count)
         if receipt["outcome"] != "verified":
-            raise RuntimeError("download_failed")
+            raise RuntimeError(failure)
         return target, receipt["bytes"]
+
 
 
 def mcp_session(bearer):
@@ -164,6 +242,7 @@ def mcp_session(bearer):
             payload["id"] = os.urandom(16).hex()
         req = urllib.request.Request(endpoint, data=json.dumps(payload).encode(), headers={
             "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+            "X-MonitorIA-Delivery": "direct-storage-v1",
             "MCP-Protocol-Version": version, "Authorization": "Bearer "+bearer})
         try:
             with opener.open(req, timeout=60) as result:
@@ -193,4 +272,94 @@ def mcp_session(bearer):
         if reply.get("isError"):
             raise PermissionError("tool_rejected")
         return json.loads(reply["content"][0]["text"])
+    return call
+
+
+def record_visual(call, camera, kind, audit_id, item, path, observation, checkpoints_ms, *, root, agent):
+    """Commit a real independent reading before requesting a receipt. Never auto-fill."""
+    digest = item["sha256"]
+    expected = Path(root) / agent / str(UUID(audit_id))
+    for k in ("organization_id","site_id","camera_id"):
+        expected /= str(UUID(camera[k]))
+    if (agent not in ("codex","claude") or kind not in ("event","sale")
+            or path.parent != expected or expected.absolute() != expected.resolve()
+            or path.name != digest+".mp4" or path.is_symlink() or file_digest(path) != digest or
+            path.stat().st_size != item["bytes"] or not 24 <= len(observation.strip()) <= 8000
+            or not checkpoints_ms or any(type(t) is not int or t < 0 for t in checkpoints_ms)
+            or sorted(set(checkpoints_ms)) != checkpoints_ms):
+        raise ValueError("invalid_visual")
+    file_id = str(UUID(item["file_id"]))
+    visual = dict(sha256=digest, observation=observation.strip(), checkpoints_ms=checkpoints_ms)
+    note = path.with_name(kind+"-"+file_id+".visual.json")
+    with path.with_suffix(".lock").open("r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if note.is_symlink() or (note.exists() and json.loads(note.read_text()) != visual):
+            raise ValueError("immutable_original")
+        if not note.exists():
+            durable_json(note, visual)
+        args = dict(camera, action="visual", kind=kind, audit_id=audit_id, file_id=file_id, visual=visual)
+        result = call("get_evidence", args)["files"][0]
+        if result["file_id"] != file_id or result.get("visual_recorded") is not True:
+            raise RuntimeError("visual_pending")
+        return note
+
+
+def rotating_session(client_id, client_secret, vault, *, clock=None):
+    """vault() is an exclusive transactional context yielding a mutable secret dict.
+    It must persist both tokens atomically on exit, before issuing any MCP calls.
+    Never retry a possibly consumed refresh token after transport failure.
+    """
+    import time
+    from urllib.parse import urlencode
+    now = clock or time.time
+    resource = "https://monitoria.cam/mcp/auditoria"
+    if not re.fullmatch(r"audit-[a-zA-Z0-9_-]{12,80}", client_id) or len(client_secret) < 32:
+        raise ValueError("invalid_registration")
+    session = None
+    current = None
+
+    def call(tool, args):
+        nonlocal current, session
+        with vault() as state:
+            if state.get("resource") != resource or state.get("client_id") != client_id:
+                raise PermissionError("invalid_audience")
+            if state.get("uncertain"):
+                raise PermissionError("reauthorization_required")
+            bearer = state["access_token"]
+            token = None
+            if state["expires_at"] <= now()+75:
+                token = state["refresh_token"]
+                if not re.fullmatch(r"vr_[A-Za-z0-9_-]{43}", token):
+                    raise PermissionError("invalid_refresh_token")
+                # Durable intent before network. A hard stop requires reauthorization,
+                # never a second redemption of an ambiguously consumed token.
+                state["uncertain"] = True
+        if token:
+            data = urlencode(dict(grant_type="refresh_token", client_id=client_id,
+                                  client_secret=client_secret, resource=resource,
+                                  refresh_token=token)).encode()
+            req = urllib.request.Request(resource+"/token", data=data)
+            start = now()
+            try:
+                with urllib.request.build_opener(NoRedirect).open(req, timeout=30) as r:
+                    fresh = json.load(r)
+                if (fresh["scope"] != "video_audit.read" or fresh["token_type"] != "Bearer"
+                        or not 0 < fresh["expires_in"] <= 3600
+                        or not re.fullmatch(r"va_[A-Za-z0-9_-]{43}", fresh["access_token"])
+                        or not re.fullmatch(r"vr_[A-Za-z0-9_-]{43}", fresh["refresh_token"])
+                        or fresh["refresh_token"] == token):
+                    raise ValueError("invalid_exchange")
+            except Exception:
+                raise PermissionError("reauthorization_required") from None
+            with vault() as state:
+                if not state.get("uncertain") or state.get("refresh_token") != token:
+                    raise PermissionError("vault_changed")
+                bearer = fresh["access_token"]
+                state.update(access_token=bearer,refresh_token=fresh["refresh_token"],
+                             expires_at=start+fresh["expires_in"],uncertain=False)
+        if current != bearer:
+            session = mcp_session(bearer)
+            current = bearer
+        return session(tool, args)
+
     return call

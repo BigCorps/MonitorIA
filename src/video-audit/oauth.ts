@@ -44,15 +44,13 @@ const log = async (
   action: string,
   ref: string,
 ) => {
-  const result = await db
-    .from("mcp_tool_audit_logs")
-    .insert({
-      user_id: user,
-      client_id: client,
-      tool_name: "video_audit." + action,
-      status: "success",
-      argument_hash: sha(ref),
-    });
+  const result = await db.from("mcp_tool_audit_logs").insert({
+    user_id: user,
+    client_id: client,
+    tool_name: "video_audit." + action,
+    status: "success",
+    argument_hash: sha(ref),
+  });
   if (result.error) throw Error("audit_log_failed");
 };
 
@@ -121,22 +119,47 @@ export async function consent(
                 c.id +
                 '">Revogar ' +
                 c.agent +
-                "</button></form>",
+                " em todas as organizações</button></form>" +
+                [
+                  ...new Set(
+                    c.allow.filter((k) => k.user === user).map((k) => k.org),
+                  ),
+                ]
+                  .map(
+                    (org) =>
+                      '<form method="post"><input type="hidden" name="org" value="' +
+                      org +
+                      '"><button name="revoke" value="' +
+                      c.id +
+                      '">Revogar ' +
+                      c.agent +
+                      " na organização " +
+                      org +
+                      "</button></form>",
+                  )
+                  .join(""),
             )
             .join(""),
       );
     const c = cfg.clients.find((c) => c.id === single(form, "revoke"));
     if (!c) return invalid();
-    const result = await db
+    const org = single(form, "org");
+    if (
+      form.has("org") &&
+      !c.allow.some((k) => k.user === user && k.org === org)
+    )
+      return invalid();
+    const revoke = db
       .from("video_audit_sessions")
       .update({ revoked_at: new Date().toISOString() })
       .eq("user_id", user)
       .eq("client_id", c.id)
       .is("revoked_at", null);
+    const result = await (org ? revoke.contains("cameras", [{ org }]) : revoke);
     if (result.error) return denied(503);
-    await log(db, user, c.id, "revoke", user);
+    await log(db, user, c.id, "revoke", user + org);
     return html(
-      "<p>Acesso revogado. URLs já emitidas expiram em até 60 segundos.</p>",
+      "<p>Acesso revogado. Tokens de links já emitidos têm validade de até 60 segundos. Cópias locais podem persistir.</p>",
     );
   }
 
@@ -176,7 +199,7 @@ export async function consent(
     return html(
       "<p>Você autoriza o agente interno <strong>" +
         c.agent +
-        "</strong> da BigCorps a consultar vídeos originais e dados fiscais das câmeras selecionadas por até uma hora. Links privados valem até 60 segundos. O agente não poderá alterar arquivos ou análises.</p>" +
+        "</strong> da BigCorps a consultar vídeos originais e dados fiscais das câmeras selecionadas por até sete dias, com sessões de uma hora renovadas automaticamente. Você pode revogar a autorização a qualquer momento. Selecione câmeras de uma única organização por autorização. Links privados valem até 60 segundos. O agente não poderá alterar arquivos ou análises.</p>" +
         "<p>Destino OAuth <code>" +
         escape(c.redirect) +
         '</code></p><form method="post">' +
@@ -207,20 +230,21 @@ export async function consent(
   if (
     !ids.length ||
     cameras.length !== ids.length ||
+    new Set(cameras.map((x) => x.org)).size !== 1 ||
     new Set(ids).size !== ids.length
   )
     return denied();
   const code = random();
-  const result = await db
-    .from("video_audit_sessions")
-    .insert({
-      client_id: c.id,
-      user_id: user,
-      cameras,
-      registration_hash: fingerprint(cfg, c),
-      challenge,
-      code_hash: sha(code),
-    });
+  const result = await db.from("video_audit_sessions").insert({
+    client_id: c.id,
+    user_id: user,
+    cameras,
+    registration_hash: fingerprint(cfg, c),
+    challenge,
+    code_hash: sha(code),
+    // Only new, versioned consent. Leave one minute for clock skew.
+    renewal_until: new Date(Date.now() + 7 * 86400000 - 60000).toISOString(),
+  });
   if (result.error) return denied(503);
   await log(db, user, c.id, "approve", JSON.stringify(cameras));
   return redirect("code", code);
@@ -234,16 +258,12 @@ export async function exchange(req: Request, cfg: Config, db: SupabaseClient) {
     secret = single(q, "client_secret");
   const auth = req.headers.get("authorization");
   if (auth) {
-    if (
-      !auth.startsWith("Basic ") ||
-      q.has("client_id") ||
-      q.has("client_secret")
-    )
-      return invalid();
+    if (!auth.startsWith("Basic ") || q.has("client_secret")) return invalid();
     const decoded = Buffer.from(auth.slice(6), "base64").toString("utf8");
     const index = decoded.indexOf(":");
     if (index < 1) return invalid();
     id = decodeURIComponent(decoded.slice(0, index));
+    if (q.has("client_id") && single(q, "client_id") !== id) return invalid();
     secret = decodeURIComponent(decoded.slice(index + 1));
   }
   const c = cfg.clients.find((c) => c.id === id);
@@ -256,6 +276,66 @@ export async function exchange(req: Request, cfg: Config, db: SupabaseClient) {
     )
   )
     return denied(401, "invalid_client");
+  async function activeAccount(user: string) {
+    const { data, error } = await db.auth.admin.getUserById(user);
+    return (
+      !error &&
+      data?.user?.id === user &&
+      !data.user.is_anonymous &&
+      (!data.user.banned_until ||
+        Date.parse(data.user.banned_until) <= Date.now())
+    );
+  }
+  const token = "va_" + random();
+  const refresh = "vr_" + random();
+  function issued(expires: string) {
+    const expires_in = Math.floor((Date.parse(expires) - Date.now()) / 1000);
+    if (!Number.isFinite(expires_in) || expires_in <= 0)
+      return denied(400, "invalid_grant");
+    return Response.json(
+      {
+        access_token: token,
+        refresh_token: refresh,
+        token_type: "Bearer",
+        scope,
+        expires_in,
+      },
+      { headers },
+    );
+  }
+  if (single(q, "grant_type") === "refresh_token") {
+    const current = single(q, "refresh_token");
+    // An omitted refresh resource inherits the exact original audience via
+    // the grant fingerprint. The initial request and exchange always require it.
+    if (
+      !/^vr_[A-Za-z0-9_-]{43}$/.test(current) ||
+      (q.has("scope") && single(q, "scope") !== scope) ||
+      (q.has("resource") && single(q, "resource") !== cfg.resource) ||
+      q.has("code") ||
+      q.has("redirect_uri") ||
+      q.has("audience")
+    )
+      return invalid();
+    const rotated = await db.rpc("video_audit_rotate_v1", {
+      p_client: c.id,
+      p_registration: fingerprint(cfg, c),
+      p_old: sha(current),
+      p_new: sha(refresh),
+      p_token: sha(token),
+    });
+    const row = rotated.data?.[0];
+    if (rotated.error || !row) return denied(400, "invalid_grant");
+    await log(
+      db,
+      row.user_id,
+      c.id,
+      row.replayed ? "refresh_replay" : "refresh",
+      row.id,
+    );
+    if (row.replayed || !(await activeAccount(row.user_id)))
+      return denied(400, "invalid_grant");
+    return issued(row.expires_at);
+  }
   const verifier = single(q, "code_verifier"),
     code = single(q, "code");
   if (
@@ -267,30 +347,26 @@ export async function exchange(req: Request, cfg: Config, db: SupabaseClient) {
     !/^[\w.~\-]{43,128}$/.test(verifier)
   )
     return invalid();
-  const token = "va_" + random();
   // Conditional UPDATE consumes the code once, even with concurrent exchanges.
   const result = await db
     .from("video_audit_sessions")
-    .update({ code_hash: null, token_hash: sha(token) })
+    .update({
+      code_hash: null,
+      token_hash: sha(token),
+      refresh_hash: sha(refresh),
+    })
     .eq("registration_hash", fingerprint(cfg, c))
     .eq("client_id", c.id)
     .eq("code_hash", sha(code))
     .eq("challenge", createHash("sha256").update(verifier).digest("base64url"))
+    .gt("renewal_until", new Date().toISOString())
     .gt("code_until", new Date().toISOString())
     .is("revoked_at", null)
     .select("user_id,id,expires_at")
     .maybeSingle();
   if (result.error || !result.data) return denied(400, "invalid_grant");
   await log(db, result.data.user_id, c.id, "exchange", result.data.id);
-  return Response.json(
-    {
-      access_token: token,
-      token_type: "Bearer",
-      scope,
-      expires_in: Math.floor(
-        (Date.parse(result.data.expires_at) - Date.now()) / 1000,
-      ),
-    },
-    { headers },
-  );
+  if (!(await activeAccount(result.data.user_id)))
+    return denied(400, "invalid_grant");
+  return issued(result.data.expires_at);
 }
