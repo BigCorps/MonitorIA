@@ -12,6 +12,11 @@ import {
 import { sanitizePostgresText } from "@/src/lib/postgres-safe-json";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
 import { ordinaryEventAdmission } from "@/src/lib/ordinary-event-bridge";
+import {
+  DirectConfirmSchema, claimVerifiedDirectEvent, copyDirectEventFrame,
+  abortDirectEvent, acknowledgeDirectEvent, recoverStaleDirectJob,
+  DirectUploadError,
+} from "@/src/lib/event-direct-upload";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -175,13 +180,24 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: false, error: "invalid_json" }, { status: 400 });
   }
 
+  // Direct confirm carries only an event/grant pointer, not the bytes or a
+  // caller-provided path. The normal parser remains unchanged for old Agents.
+  const direct = DirectConfirmSchema.safeParse(raw);
+  let directGrant: Awaited<ReturnType<typeof claimVerifiedDirectEvent>> | undefined;
   const parsed = EventSubmissionSchema.safeParse(raw);
-  if (!parsed.success) {
+  if (direct.success) {
+    try { directGrant = await claimVerifiedDirectEvent(authenticated, direct.data); }
+    catch (error) {
+      return NextResponse.json({ ok: false, error: error instanceof DirectUploadError ? error.code : "direct_upload_fallback" },
+        { status: error instanceof DirectUploadError ? error.status : 503, headers: { "Cache-Control": "no-store" } });
+    }
+  } else if (!parsed.success) {
     console.error("Evento v2 rejeitado:", parsed.error.issues.map((i: { message: string }) => i.message).join("; "));
     return NextResponse.json({ ok: false, error: "invalid_event_payload" }, { status: 400 });
   }
 
-  const input = parsed.data;
+  const input = directGrant?.manifest ?? (parsed.success ? parsed.data : null);
+  if (!input) return NextResponse.json({ ok: false,error:"invalid_event_payload" },{status:400});
   const startedAt = new Date(input.startedAt);
   const endedAt = new Date(input.endedAt);
   if (endedAt < startedAt || endedAt.getTime() - startedAt.getTime() > 15 * 60 * 1000) {
@@ -199,13 +215,23 @@ export async function POST(request: NextRequest, context: RouteContext) {
     width: number | null;
     height: number | null;
     timeline: Record<string, unknown>;
-    buffer: Buffer;
+    buffer?: Buffer;
+    byteSize: number;
     sha256: string;
   }> = [];
   let totalBytes = 0;
 
   try {
     for (const frame of input.frames) {
+      // Direct manifests were streamed and hash-verified before reaching this
+      // common admission path. Legacy bytes are still validated identically.
+      if ("sha256" in frame && directGrant) {
+        totalBytes += frame.byteSize;
+        decoded.push({ label: frame.label,capturedAt:new Date(frame.capturedAt).toISOString(),
+          width:frame.width,height:frame.height,timeline:frame.timeline??{},byteSize:frame.byteSize,sha256:frame.sha256 });
+        continue;
+      }
+      if (!("imageBase64" in frame)) throw new Error("invalid_frame_contract");
       const buffer = decodeBase64(frame.imageBase64);
       if (
         buffer.length !== frame.byteSize ||
@@ -222,6 +248,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         height: frame.height,
         timeline: frame.timeline ?? {},
         buffer,
+        byteSize:buffer.length,
         sha256: createHash("sha256").update(buffer).digest("hex"),
       });
     }
@@ -259,7 +286,16 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: false, error: "event_idempotency_unavailable" }, { status: 500 });
   }
   const ordinary = ordinaryEventAdmission(authenticated, cameraId);
-  if (existing) return existingResponse(supabase, existing, ordinary);
+  if (existing) {
+    // Retry after a crashed direct writer: reclaim ONLY its reserved job after
+    // six minutes. Ready receipts and existing legacy jobs are never removed.
+    let reclaimed=false;
+    if (!directGrant && existing.status==="queued") {
+      try { reclaimed=await recoverStaleDirectJob(authenticated,input.eventId,String(existing.id)); }
+      catch { /* Preserve legacy idempotency if recovery is unavailable. */ }
+    }
+    if (!reclaimed) return existingResponse(supabase, existing, ordinary);
+  }
   const ordinaryMode = ordinary?.mode;
   let localOwner = ordinaryMode === "live";
   let preliminaryContext;
@@ -283,6 +319,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const { data: job, error: jobError } = await supabase
     .from("analysis_jobs")
     .insert({
+      ...(directGrant ? {id:directGrant.admission_job_id} : {}),
       organization_id: authenticated.camera.organizationId,
       camera_id: cameraId,
       capture_session_id: input.sessionId,
@@ -416,7 +453,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
     .select("id")
     .maybeSingle();
   if (linkError || !linkedJob) {
-    await rollbackIncompleteIngestion(supabase, {
+    if (directGrant) await abortDirectEvent(supabase,directGrant).catch(()=>false);
+    else await rollbackIncompleteIngestion(supabase, {
       analysisJobId, ingestionId, storagePaths: [],
     });
     return NextResponse.json(
@@ -426,7 +464,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   const uploadedStoragePaths: string[] = [];
-  let ordinaryReadyRequested = false;
+  let readyRequested = false;
 
   try {
     for (const frame of effectiveDecoded) {
@@ -440,14 +478,21 @@ export async function POST(request: NextRequest, context: RouteContext) {
         `${frame.label}.jpg`,
       ].join("/");
 
-      const { error: uploadError } = await supabase.storage
-        .from("event-keyframes")
-        .upload(storagePath, frame.buffer, {
-          contentType: "image/jpeg",
-          cacheControl: "3600",
-          upsert: true,
-        });
-      if (uploadError) throw uploadError;
+      if (directGrant) {
+        // Storage-to-Storage copy, not a retransmission through Vercel.
+        // The grant derives and verifies the source AND the exact destination.
+        await copyDirectEventFrame(supabase,directGrant,frame.label,storagePath,frame.sha256);
+      } else {
+        if (!frame.buffer) throw new Error("legacy_frame_missing");
+        const { error: uploadError } = await supabase.storage
+          .from("event-keyframes")
+          .upload(storagePath, frame.buffer, {
+            contentType: "image/jpeg",
+            cacheControl: "3600",
+            upsert: true,
+          });
+        if (uploadError) throw uploadError;
+      }
       uploadedStoragePaths.push(storagePath);
 
       const { data: asset, error: assetError } = await supabase
@@ -462,7 +507,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
           bucket: "event-keyframes",
           storage_path: storagePath,
           mime_type: "image/jpeg",
-          byte_size: frame.buffer.length,
+          byte_size: frame.byteSize,
           width: frame.width,
           height: frame.height,
           captured_at: frame.capturedAt,
@@ -486,7 +531,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
           captured_at: frame.capturedAt,
           width: frame.width,
           height: frame.height,
-          byte_size: frame.buffer.length,
+          byte_size: frame.byteSize,
           content_sha256: frame.sha256,
           timeline: frame.timeline,
         });
@@ -494,8 +539,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const evidenceReadyAt = new Date().toISOString();
+    readyRequested = Boolean(ordinary || directGrant);
     if (ordinary) {
-      ordinaryReadyRequested = true;
       localOwner = await markOrdinaryReady(supabase, ingestionId, ordinary);
     } else {
       const { data: readyRow, error: readyError } = await supabase.from("event_ingestions").update({
@@ -510,13 +555,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
   } catch (error) {
     const message = sanitizePostgresText(error instanceof Error ? error.message : String(error));
     console.error(`Falha ao persistir evidência ${ingestionId}:`, message.slice(0, 800));
-    if (ordinaryReadyRequested) {
-      // A ready response may be lost after commit. The next upload rechecks the
-      // full manifest and resumes the same receipt without deleting evidence.
-      return NextResponse.json({ ok: false, error: "ordinary_ready_unconfirmed" },
+    if (readyRequested) {
+      // A direct or ordinary ready response may be lost after commit. The next
+      // upload rechecks the durable receipt without deleting evidence.
+      return NextResponse.json({ ok: false, error: ordinary ? "ordinary_ready_unconfirmed" : "event_ready_unconfirmed" },
         { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } });
     }
-    await rollbackIncompleteIngestion(supabase, {
+    if (directGrant) {
+      // Atomically abort only a still-receiving, unacknowledged reserved job;
+      // if another retry made it durable, no evidence is deleted.
+      await abortDirectEvent(supabase,directGrant).catch(()=>false);
+    } else await rollbackIncompleteIngestion(supabase, {
       analysisJobId,
       ingestionId,
       storagePaths: uploadedStoragePaths,
@@ -524,6 +573,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: false, error: "event_evidence_persist_failed" }, { status: 500 });
   }
 
+  // The durable receipt is authoritative. Grant marking is advisory only and
+  // must never suppress ACK or trigger a second analysis.
+  if(directGrant) await acknowledgeDirectEvent(supabase,directGrant).catch(()=>{});
   // O recibo e todas as evidências já estão duráveis neste ponto. `after()`
   // libera o Agent imediatamente e usa a Function atual apenas como disparo
   // do processamento. Se a execução for interrompida por deploy/timeout, a

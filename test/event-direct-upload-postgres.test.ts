@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { PGlite } from "@electric-sql/pglite";
+import {readFile} from "node:fs/promises";
+const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+const org=id(1),camera=id(2),agent=id(3),site=id(4),session=id(5);
+const sql=await readFile(new URL("../docs/operations/sql/phase2c-direct-event-grants.sql",import.meta.url),"utf8");
+test("direct grants: restricted bucket and ACL, one reservation/claim, quota, locked safe abandonment",async()=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`
+ create role anon; create role authenticated; create role service_role bypassrls; create role supabase_storage_admin;
+ create schema storage;
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+ create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text);
+ alter table storage.objects enable row level security;
+ create policy mock_broad on storage.objects to public using(true) with check(true);
+ create table agents(id uuid primary key,organization_id uuid,site_id uuid,platform text,status text);
+ create table cameras(id uuid primary key,organization_id uuid,site_id uuid,status text);
+ create table agent_cameras(agent_id uuid,camera_id uuid,enabled boolean);
+ create table camera_entitlements(camera_id uuid,organization_id uuid,monitoring_allowed boolean);
+ create table capture_sessions(id uuid,organization_id uuid,camera_id uuid,agent_id uuid);
+ create table analysis_jobs(id uuid primary key,organization_id uuid,camera_id uuid,source_agent_id uuid,agent_event_id uuid,status text,unique(camera_id,agent_event_id));
+ create table event_ingestions(id uuid primary key,analysis_job_id uuid references analysis_jobs(id) on delete cascade,organization_id uuid,camera_id uuid,source_agent_id uuid,agent_event_id uuid,status text,evidence_ready_at timestamptz);
+ create table events(id uuid primary key,analysis_job_id uuid references analysis_jobs(id));
+ create table storage_assets(id uuid primary key,analysis_job_id uuid references analysis_jobs(id),organization_id uuid,camera_id uuid,event_id uuid,bucket text);
+ grant usage on schema public,storage to service_role,anon,authenticated;
+ grant all on all tables in schema public to service_role;
+ grant select,insert on storage.objects to anon,authenticated;
+ insert into agents values('${agent}','${org}','${site}','linux','online');
+ insert into cameras values('${camera}','${org}','${site}','online');
+ insert into agent_cameras values('${agent}','${camera}',true);
+ insert into camera_entitlements values('${camera}','${org}',true);
+ insert into capture_sessions values('${session}','${org}','${camera}','${agent}');
+ `);
+ await db.exec(sql);
+ await db.exec("insert into storage.objects(bucket_id,name) values('event-keyframe-staging','private'),('other','ordinary');");
+ await db.exec("set role authenticated");
+ assert.deepEqual((await db.query("select bucket_id from storage.objects")).rows,[{bucket_id:"other"}]);
+ await assert.rejects(db.exec("insert into storage.objects(bucket_id,name) values('event-keyframe-staging','fake')"));
+ await assert.rejects(db.query("select * from event_direct_upload_grants"));
+ await assert.rejects(db.query("select public.event_direct_upload_scope_v1($1,$2,$3)",[org,camera,agent]));
+ await db.exec("reset role; set role service_role");
+ assert.equal((await db.query<{ok:boolean}>("select public.event_direct_upload_scope_v1($1,$2,$3) ok",[org,camera,agent])).rows[0]?.ok,false);
+ await db.exec("update event_direct_upload_storage_probe set verified_at=now() where id=true");
+ const manifest=(event:string,ss:string|null=session,frames=1)=>({eventId:event,sessionId:ss,frames:Array.from({length:frames},()=>({label:"start"}))});
+ const reserve=async(event:string,ss:string|null=session,frames=1,o=org,c=camera,a=agent)=>
+  (await db.query<{g:{id:string;admission_job_id:string}|null}>("select public.reserve_event_direct_grant_v1($1,$2,$3,$4,$5::jsonb) g",[o,c,a,event,JSON.stringify(manifest(event,ss,frames))])).rows[0]!.g;
+ assert.equal(await reserve(id(10),id(99)),null);
+ assert.equal(await reserve(id(10),session,1,id(99)),null);
+ const event=id(10),g=await reserve(event);assert.ok(g);
+ assert.equal(await reserve(event),null);
+ const row=(await db.query<{l:boolean;c:boolean}>("select confirm_until-created_at=interval '10 minutes' l, cleanup_after-created_at=interval '3 hours' c from event_direct_upload_grants where id=$1",[g.id])).rows[0];
+ assert.deepEqual(row,{l:true,c:true});
+ const claim=async(gid:string,o=org)=>(await db.query<{result:unknown}>("select public.claim_event_direct_grant_v1($1,$2,$3,$4) result",[gid,o,camera,agent])).rows[0]!.result;
+ assert.equal(await claim(g.id,id(99)),null);
+ assert.ok(await claim(g.id));
+ assert.equal(await claim(g.id),null);
+ const abort=async(gid:string,stale:boolean)=>(await db.query<{r:string}>("select public.abort_event_direct_grant_v1($1,$2,$3,$4,$5) r",[gid,org,camera,agent,stale])).rows[0]!.r;
+ await db.query("insert into analysis_jobs values($1,$2,$3,$4,$5,'queued')",[g.admission_job_id,org,camera,agent,event]);
+ await db.query("insert into event_ingestions values($1,$2,$3,$4,$5,$6,'receiving',null)",[id(11),g.admission_job_id,org,camera,agent,event]);
+ await db.query("insert into storage_assets values($1,$2,$3,$4,null,'event-keyframes')",[id(12),g.admission_job_id,org,camera]);
+ assert.equal(await abort(g.id,true),"busy");
+ assert.equal(await abort(g.id,false),"aborted");
+ assert.equal(await abort(g.id,false),"aborted");
+ assert.equal((await db.query("select id from analysis_jobs")).rows.length,0);
+ assert.equal((await db.query("select id from storage_assets")).rows.length,0);
+ const readyEvent=id(20),ready=await reserve(readyEvent);assert.ok(ready);assert.ok(await claim(ready.id));
+ await db.query("insert into analysis_jobs values($1,$2,$3,$4,$5,'queued')",[ready.admission_job_id,org,camera,agent,readyEvent]);
+ await db.query("insert into event_ingestions values($1,$2,$3,$4,$5,$6,'queued',now())",[id(21),ready.admission_job_id,org,camera,agent,readyEvent]);
+ await db.query("insert into storage_assets values($1,$2,$3,$4,null,'event-keyframes')",[id(22),ready.admission_job_id,org,camera]);
+ assert.equal(await abort(ready.id,false),"durable");
+ assert.equal((await db.query("select id from storage_assets")).rows.length,1);
+ // A legacy job of the same camera/event prevents issuing new tickets.
+ await db.query("insert into analysis_jobs values($1,$2,$3,$4,$5,'queued')",[id(31),org,camera,agent,id(30)]);
+ assert.equal(await reserve(id(30)),null);
+ // The issued-but-not-cleaned grant count/physical byte budget includes expired grants.
+ for(let i=0;i<15;i++)assert.ok(await reserve(id(100+i),session,4));
+ assert.equal(await reserve(id(999),session,3),null);
+ await db.exec("update agent_cameras set enabled=false");
+ assert.equal(await reserve(id(500)),null);
+ const unclaimed=(await db.query<{id:string}>("select id from event_direct_upload_grants where confirm_started_at is null limit 1")).rows[0]!;
+ assert.equal(await claim(unclaimed.id),null);
+ }finally{await db.close();}
+});
