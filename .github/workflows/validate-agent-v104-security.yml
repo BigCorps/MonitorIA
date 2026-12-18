@@ -4,8 +4,12 @@ on:
   pull_request:
     paths:
       - "src/lib/agent-installation-proof.ts"
-      - "test/agent-0104-*.test.ts"
+      - "src/lib/agent-proof-request.ts"
+      - "agent/src/v104/request-proof.ts"
+      - "test/agent-0104-installation-proof.test.ts"
+      - "test/agent-0104-http-proof.test.ts"
       - ".github/workflows/validate-agent-v104-security.yml"
+  workflow_dispatch:
 concurrency:
   group: agent-security-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -38,6 +42,6 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Verify Ed25519 proof contract
-        run: node --import tsx --test test/agent-0104-installation-proof.test.ts
+        run: node --import tsx --test test/agent-0104-installation-proof.test.ts test/agent-0104-http-proof.test.ts
       - name: Check server TypeScript
         run: npx tsc --noEmit

@@ -39,3 +39,6 @@ __pycache__/
 
 # Generated private server decoder (never committed or published as public assets)
 /runtime-assets/pdv/
+
+# Downloaded cache for the verified web build and CI test assets
+/.cache/monitoria-web/

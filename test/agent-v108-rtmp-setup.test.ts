@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { createRtmpKey, deriveRtmpSession, matchesRtmpPublisher, openRtmpPreview, sealRtmpPreview } from "../agent/src/v107/rtmp-capability";
-import { RtmpBridge } from "../agent/src/v107/rtmp-bridge";
+import { mediaMtxPushConfig, RtmpBridge } from "../agent/src/v107/rtmp-bridge";
 import { captureFrame } from "../agent/src/ffmpeg";
 import type { PathLayout } from "../agent/src/paths";
 import type { Logger } from "../agent/src/logger";
@@ -45,16 +45,40 @@ test("Mibo suffix compatibility requires the intact secret as a whole segment", 
   }
 });
 
+function rtmpTestAddress(interfaces = networkInterfaces()): string | undefined {
+  for (const entry of Object.values(interfaces).flat()) {
+    if (!entry || entry.internal || entry.family !== "IPv4") continue;
+    try {
+      // Use the same checks as the managed receiver before starting real media.
+      mediaMtxPushConfig({ bindAddress: entry.address, publishers: [] }, interfaces, undefined, true);
+      return entry.address;
+    } catch (error) {
+      if (!(error instanceof Error) || !["config", "interface"].includes(error.message)) throw error;
+    }
+  }
+}
+
+test("the real-media fixture selects an Agent-accepted bind address on each private IPv4 range", () => {
+  const nic = (address: string, internal = false) => ({
+    address, internal, family: "IPv4" as const, netmask: "255.255.255.0", cidr: `${address}/24`, mac: "02:00:00:00:00:01",
+  });
+  const rejected = [nic("127.0.0.1", true), nic("192.0.2.1"), nic("100.64.0.1")];
+  for (const address of ["10.1.2.3", "172.16.1.2", "192.168.1.2"]) {
+    assert.equal(rtmpTestAddress({ eth0: [...rejected, nic(address)] }), address);
+  }
+  assert.equal(rtmpTestAddress({ eth0: rejected }), undefined);
+});
+
 test("pinned MediaMTX receives real video, reloads without disconnecting another camera, and revokes one path", {
   skip: !process.env.MONITORIA_MEDIAMTX_PATH,
   timeout: 65_000,
 }, async () => {
-  const nic = Object.values(networkInterfaces()).flat().find((entry) => entry?.family === "IPv4" && !entry.internal && /^172\.(1[6-9]|2[0-9]|3[01])\./.test(entry.address));
-  assert.ok(nic);
+  const address = rtmpTestAddress();
+  assert.ok(address, "Real MediaMTX requires a local IPv4 interface accepted by the Agent");
   const root = await mkdtemp(path.join(tmpdir(), "monitoria-rtmp-test-"));
   const logger: Logger = { warn() {}, debug() {}, info() {}, error() {}, log() {}, async flush() {} };
   const bridge = new RtmpBridge({ root, restricted: true } as PathLayout, logger, true);
-  const lan = { address: nic.address, subnet: `${nic.address}/32`, publishPort: 19350 };
+  const lan = { address, subnet: `${address}/32`, publishPort: 19350 };
   const first = { secret: "A".repeat(43), readPassword: "B".repeat(43) };
   const second = { secret: "C".repeat(43), readPassword: "D".repeat(43) };
   const children: ReturnType<typeof spawn>[] = [];

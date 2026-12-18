@@ -22,6 +22,12 @@
 7. **Antes de lançar um workflow pesado:** conferir conta/billing Actions Storage, último run, SHA, segredo de assinatura, disponibilidade de Blob, arquitetura e versão. Se storage estiver cheio, não repetir compilação para testar a mesma falha. Cota recalculada pelo GitHub em 6–12 horas.
 8. **Controle pós-mudança:** validar no Actions que um PR exclusivo de docs/web não lançou Windows/Linux. Verificar separadamente `Actions Linux`, `Actions Windows`, `Actions Linux ARM`, `Actions storage`, billing bruto e billed.
 
+## Qualificação web e filtros da Fase 2.2B
+
+- O PR classifica o conteúdo do diff e conserva o check barato para documentação ou código nativo independente. Na `main`, a qualificação também considera o diff desde o SHA servido nos domínios, com suíte completa se essa base não puder ser comprovada. O CI cobre testes, workflows e o grafo de módulos web compartilhados em `agent/src`, inclusive Mosaico VIP e RTMP.
+- Mudança só no backend, nas APIs de PDV ou nos seus testes recebe a cobertura do CI web. O Linux PDV conserva o gatilho para mudanças no Agent além do modo manual. A matriz Gate 1 acompanha as primitivas e o contrato HTTP de PoP com paths específicos.
+- O prebuild legado continua como fallback. A troca do comando de produção exige provar o vínculo entre SHA, CI e autorização de domínio, conforme o [guia de ativação e rollback](VERCEL-PHASE-2.2B-WEB-CI.md).
+
 ## Distribuição Microsoft Store 1.0.5 sem artifact
 
 Workflow dedicado `.github/workflows/build-agent-v105-store-direct-blob.yml`.
