@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { notifyTrialCaptureEnded, trialEmailConfigured } from "@/src/lib/trial-notification";
+import { purgeTrialMetadataBatches } from "@/src/lib/trial-purge-batches";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -221,6 +222,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const startedAt = Date.now();
   const supabase = createAdminClient();
   const now = new Date().toISOString();
   const { data: transitions, error: transitionError } =
@@ -277,19 +279,15 @@ export async function GET(request: NextRequest) {
         continue;
       }
 
-      const { data: purge, error: purgeError } = await supabase.rpc(
-        "purge_monitoria_trial_data",
-        { p_trial_run_id: trial.id },
-      );
-
-      if (purgeError) throw new Error(purgeError.message);
-
-      results.push({
-        trialId: trial.id,
-        status: "purged",
-        storage,
-        purge,
+      const metadata = await purgeTrialMetadataBatches(trial.id, startedAt, async (limit) => {
+        const { data, error } = await supabase.rpc("purge_monitoria_trial_event_batch_v1", {
+          p_trial_run_id: trial.id,
+          p_limit: limit,
+        });
+        if (error) throw new Error(error.message);
+        return data;
       });
+      results.push({ trialId: trial.id, storage, ...metadata });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
@@ -314,3 +312,4 @@ export async function GET(request: NextRequest) {
     { headers: { "Cache-Control": "no-store" } },
   );
 }
+
