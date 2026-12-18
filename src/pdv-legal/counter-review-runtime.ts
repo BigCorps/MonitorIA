@@ -28,15 +28,22 @@ const BOM_PRECO_COUNTER_SCOPE={
  cameraId:"ae08e44e-537d-43bd-bf12-650744401047",
  agentId:"f17b478f-5284-409c-b751-3a7899e256da",
 } as const;
-/** Both explicitly authorized pilots keep separate durable one-call permits.
+const ONII_COUNTER_SCOPE={
+ organizationId:"cfb8a0b6-795b-4e52-a655-e3650a0ac1be",
+ moduleId:"c37e71aa-8dcb-4755-addf-34ca22230a9a",
+ cameraId:"9c599c12-f640-42db-b39c-5d92df26a285",
+ agentId:"e740cb61-1a45-4f06-b8ed-03fcea12b52f",
+} as const;
+/** Explicitly authorized pilots keep separate durable one-call permits.
  * Preserve the PDV Legal environment selection; no Agent or fiscal changes. */
 export async function runPdvCounterReviewCycle(){
  const original=process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
- const [legacy,pilot]=await Promise.all([
-   original===BOM_PRECO_COUNTER_SCOPE.organizationId?Promise.resolve({status:"off"}):runCounterReviewForOrganization(original).catch(()=>({status:"unavailable"})),
+ const [legacy,pilot,onii]=await Promise.all([
+   (original===BOM_PRECO_COUNTER_SCOPE.organizationId||original===ONII_COUNTER_SCOPE.organizationId)?Promise.resolve({status:"off"}):runCounterReviewForOrganization(original).catch(()=>({status:"unavailable"})),
    runCounterReviewForOrganization(BOM_PRECO_COUNTER_SCOPE.organizationId).catch(()=>({status:"unavailable"})),
+   runCounterReviewForOrganization(ONII_COUNTER_SCOPE.organizationId).catch(()=>({status:"unavailable"})),
  ]);
- return {status:original&&original!==BOM_PRECO_COUNTER_SCOPE.organizationId?legacy.status:pilot.status,bomPrecoStatus:pilot.status};
+ return {status:original===ONII_COUNTER_SCOPE.organizationId?onii.status:original&&original!==BOM_PRECO_COUNTER_SCOPE.organizationId?legacy.status:pilot.status,bomPrecoStatus:pilot.status,oniiStatus:onii.status};
 }
 async function runCounterReviewForOrganization(org:string|undefined){
  if(!org||!uuid.safeParse(org).success||process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true"||!process.env.OPENAI_API_KEY?.trim())return {status:"off"};
@@ -75,12 +82,18 @@ async function runCounterReviewForOrganization(org:string|undefined){
    c.data.local_module_id!==BOM_PRECO_COUNTER_SCOPE.moduleId||
    seq.localReceipt?.moduleId!==BOM_PRECO_COUNTER_SCOPE.moduleId
   ))throw new Error("counter_syndata_scope_mismatch");
+  if(org===ONII_COUNTER_SCOPE.organizationId&&(
+   c.data.camera_id!==ONII_COUNTER_SCOPE.cameraId||
+   c.data.agent_id!==ONII_COUNTER_SCOPE.agentId||
+   c.data.local_module_id!==ONII_COUNTER_SCOPE.moduleId||
+   seq.localReceipt?.moduleId!==ONII_COUNTER_SCOPE.moduleId||seq.localReceipt?.provider!=="onii"||seq.localReceipt.saleId!==c.data.sale_id
+  ))throw new Error("counter_onii_scope_mismatch");
   if(!await authorizeTemporalIngestion(admin,seq))throw new Error("counter_denied");
   const continuous=await loadContinuousCountingProfile(admin,seq);
   const mediaGeometry=continuous?await loadPdvMediaGeometry(admin,seq):undefined;
   const zone=await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext});if(!zone)throw new Error("counter_zone_unavailable");
   zoneHash=zone.context.polygonHash;
-  if(!sameTemporalZone(visual.zoneContext,zone.context)&&!(org!==BOM_PRECO_COUNTER_SCOPE.organizationId&&job.is_test&&visual.zoneContext?.polygonHash===job.test_previous_zone_hash&&visual.zoneContext.profileId===zone.context.profileId&&visual.zoneContext.zoneId===zone.context.zoneId))throw new Error("counter_zone_changed");
+  if(!sameTemporalZone(visual.zoneContext,zone.context)&&!(org!==BOM_PRECO_COUNTER_SCOPE.organizationId&&org!==ONII_COUNTER_SCOPE.organizationId&&job.is_test&&visual.zoneContext?.polygonHash===job.test_previous_zone_hash&&visual.zoneContext.profileId===zone.context.profileId&&visual.zoneContext.zoneId===zone.context.zoneId))throw new Error("counter_zone_changed");
   const manifest=z.array(frameSchema).min(2).max(64).parse(t.data.frames);
   if(manifest.length!==seq.frames.length||manifest.some((f,i)=>f.evidenceId!==seq.frames[i]!.evidenceId||f.storagePath!==org+"/"+job.clip_id+"/"+f.evidenceId+"/"+f.sha256+".jpg")||manifest.reduce((n,f)=>n+f.byteSize,0)>2500*1024)throw new Error("counter_manifest_invalid");
   const sharp=(await import("sharp")).default;

@@ -36,3 +36,16 @@ test("24-frame evidence is opt-in for legacy; no regression for V4's default 12-
  assert.equal(contextualObservedCount(result,23,24),null);
  assert.equal(contextualEvidenceCount({...result,visibility:"partial"},24,24),null);
 });
+
+test("Onii accepts its scoped paid receipt ID without weakening Syndata or including financial fields",()=>{
+ const oniiScope={branchCode:"rubi",terminalId:"1",saleId:"ab".repeat(12)};
+ const oniiReceipt={...receipt,...oniiScope,source:"onii"};
+ assert.deepEqual(legacyContextReceipt(oniiReceipt,oniiScope,hash)?.items,[{name:"Pote de vidro",quantity:2,cancelled:false}]);
+ assert.equal(legacyContextReceipt({...oniiReceipt,source:"syndata"},oniiScope,hash),null);
+ assert.equal(legacyContextReceipt({...oniiReceipt,hasPaymentRecord:false},oniiScope,hash),null);
+ assert.equal(legacyContextReceipt({...oniiReceipt,saleId:"42"},{...oniiScope,saleId:"42"},hash),null);
+ const id="6f993444-13a0-4433-82c1-efcbd46ed1b1";
+ const job={...oniiScope,key:"receipt",permit:"12",revision:1,clips:[{id,hash,digest:hash,part:0,zoneId:id}]};
+ assert.equal(legacyContextJobSchema.safeParse(job).success,true);
+ assert.equal(legacyContextJobSchema.safeParse({...job,saleId:"42"}).success,false);
+});
