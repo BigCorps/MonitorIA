@@ -129,16 +129,16 @@ export async function GET(request: NextRequest) {
     if (!currentEvents && !currentJobs && !currentAssets) break;
   }
 
-  const { data: healthRows, error: healthError } = await supabase
-    .from("camera_retention_usage")
-    .select("events_with_keyframe_mismatch");
-  const keyframeMismatches = healthError
-    ? null
-    : (healthRows ?? []).reduce(
-        (total: number, row: any) => total + Number(row.events_with_keyframe_mismatch ?? 0),
-        0,
-      );
-  if (healthError) console.error("Falha ao consultar saúde da retenção:", healthError.message);
+  // This cron needs a global scalar, not the camera dashboard projection.
+  const { data: healthTotal, error: healthError } = await supabase
+    .rpc("retention_keyframe_health_total_v1");
+  const healthCount = typeof healthTotal === "number" || (typeof healthTotal === "string" && /^\d+$/.test(healthTotal))
+    ? Number(healthTotal) : NaN;
+  const keyframeMismatches = !healthError && Number.isSafeInteger(healthCount) && healthCount >= 0
+    ? healthCount : null;
+  if (keyframeMismatches === null) {
+    console.error("Falha ao consultar saúde da retenção:", healthError?.message ?? "invalid_health_result");
+  }
 
   // Agent 1.0.4: 24-hour replay ledger. The existing three-hour
   // CRON_SECRET-protected job must keep up with dozens of cameras; the old
@@ -209,3 +209,4 @@ export async function GET(request: NextRequest) {
     headers: { "Cache-Control": "no-store" },
   });
 }
+

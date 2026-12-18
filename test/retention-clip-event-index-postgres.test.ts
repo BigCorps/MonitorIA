@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import test from "node:test";
-const migration = await readFile(new URL("../supabase/migrations/20261218202610_index_clip_requests_event_for_retention.sql", import.meta.url),"utf8");
+const migration = readFileSync(new URL("../supabase/migrations/20261218202610_index_clip_requests_event_for_retention.sql", import.meta.url),"utf8");
 test("event FK index preserves lookup and targeted cascade, including rollback", async () => {
 const db = new PGlite();
 const rows=async(q: string)=>(await db.query<Record<string, unknown>>(q)).rows;
