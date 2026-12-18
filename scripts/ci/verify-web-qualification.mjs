@@ -70,6 +70,17 @@ export async function verifyProductionQualification(sha, request = fetch, expect
       && job.steps?.some(step => step.name === "Report success for the exact SHA" && step.conclusion === "success"))) {
     throw Error("The exact SHA was not reported by the production qualification workflow");
   }
+  // The reporter's historical success is not sufficient: a later status can
+  // withdraw qualification. Check the latest occurrence of the exact context.
+  const currentStatus = await github(`commits/${sha}/status?per_page=100`);
+  const statuses = currentStatus?.statuses;
+  const approval = Array.isArray(statuses)
+    ? statuses.filter(status => status?.context === "monitoria/web-production-sha") : [];
+  if (currentStatus?.sha !== sha || approval.length !== 1 || approval[0].state !== "success"
+      || approval[0].target_url !== `https://github.com/${repository}/actions/runs/${run.id}`
+      || approval[0].creator?.login !== "github-actions[bot]") {
+    throw Error("The current exact-SHA GitHub qualification status is absent, invalid or withdrawn");
+  }
   return run.id;
 }
 

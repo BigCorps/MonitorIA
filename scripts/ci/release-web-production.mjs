@@ -10,10 +10,34 @@ const stage = "monitoria-web-stage";
 const promotion = "monitoria-web-promote";
 const terminal = new Set(["ERROR", "CANCELED", "DELETED"]);
 const promotionActive = request => ["pending", "in-progress"].includes(request?.jobStatus);
+const qualificationContext = "monitoria/web-production-sha";
 
-function readyToPromote(candidate) {
-  return candidate.readyState === "READY" && candidate.readySubstate === "STAGED"
-    && candidate.checksState === "completed" && candidate.checksConclusion === "succeeded";
+async function readyToPromote(candidate, io) {
+  if (candidate.readyState !== "READY" || candidate.readySubstate !== "STAGED") return false;
+  const runs = await io.checkRuns(candidate.id);
+  if (!Array.isArray(runs) || runs.some(run => run?.deploymentId !== candidate.id
+      || (run.projectId != null && run.projectId !== projectId)
+      || !["queued", "running", "completed"].includes(run.status))) {
+    throw Error("Vercel returned an invalid or mismatched deployment check list");
+  }
+  if (runs.some(run => run.status === "completed" && run.conclusion !== "succeeded"
+      || run.conclusion != null && run.conclusion !== "succeeded")) {
+    throw Error("A Vercel deployment check failed or was not successful");
+  }
+  const allSucceeded = runs.every(run => run.status === "completed" && run.conclusion === "succeeded");
+  const aggregateSucceeded = candidate.checksState === "completed" && candidate.checksConclusion === "succeeded";
+  if (allSucceeded && aggregateSucceeded) return true;
+  // Vercel only attaches native Deployment Checks with automatic domain
+  // assignment enabled. In our explicitly staged mode, a successful empty
+  // list and no aggregate checks are the supported no-run state, NOT success
+  // for any Vercel check. The independent GitHub gate remains mandatory.
+  const noRuns = runs.length === 0 && candidate.checksState == null && candidate.checksConclusion == null;
+  if (noRuns) {
+    console.log(`Vercel ${candidate.id}: READY/STAGED, zero check runs; exact GitHub qualification still required`);
+    return true;
+  }
+  console.log(`Vercel ${candidate.id}: awaiting checks (count=${runs.length}, state=${candidate.checksState ?? "absent"}, conclusion=${candidate.checksConclusion ?? "absent"})`);
+  return false;
 }
 
 function promotionFailed(intent, live, request) {
@@ -81,10 +105,10 @@ export async function releaseProduction(sha, runId, io) {
     if (candidate.readyState === "BLOCKED") {
       throw Error("Vercel blocked the staged deployment; waiting for provider resolution before any retry");
     }
-    if (terminal.has(candidate.readyState) || ["failed", "canceled", "skipped"].includes(candidate.checksConclusion)) {
+    if (terminal.has(candidate.readyState) || (candidate.checksConclusion != null && candidate.checksConclusion !== "succeeded")) {
       throw Error("The staged deployment or its Vercel checks failed");
     }
-    return readyToPromote(candidate);
+    return readyToPromote(candidate, io);
   });
 
   // Check again after the build and as close to promotion as possible.
@@ -101,12 +125,13 @@ export async function releaseProduction(sha, runId, io) {
   try {
     await io.assertStagingOnly();
     const staged = await io.deployment(candidate.id, sha);
-    if (staged.meta?.monitoriaReleaseIntent !== String(stageId) || !readyToPromote(staged)) {
+    if (staged.meta?.monitoriaReleaseIntent !== String(stageId) || !await readyToPromote(staged, io)) {
       throw Error("Deployment is no longer eligible for promotion");
     }
-    await io.verify(sha, runId);
     const before = await io.live();
     if (before.id !== live.id || before.sha !== live.sha) throw Error("Production changed before promotion");
+    if (promotionActive(await io.lastAliasRequest())) throw Error("Vercel reports an active production promotion");
+    await io.verify(sha, runId);
   } catch (error) {
     await io.close(intent, "failure");
     throw error;
@@ -183,6 +208,26 @@ export function productionReleaseServices(env, request = fetch) {
       if (result.buildCommand !== "npm run build:vercel" || result.installCommand !== "npm ci") {
         throw Error("Vercel must use the qualified build and pinned install commands");
       }
+      // The one approved production check remains configured. Do not treat an
+      // empty deployment run list as permission when project policy changed.
+      const { checks } = await vercel(`/v2/projects/${projectId}/checks`);
+      if (!Array.isArray(checks) || checks.some(check => !check || !Array.isArray(check.targets))) {
+        throw Error("Cannot verify Vercel project check policy");
+      }
+      const active = checks.filter(check => check.deletedAt == null && check.targets.includes("production"));
+      const check = active[0];
+      if (active.length !== 1 || check.projectId !== projectId
+          || !["deployment-alias", "deployment-promotion"].includes(check.blocks)
+          || check.source?.kind !== "git-provider" || check.source.provider !== "github"
+          || check.source.externalCheckName !== qualificationContext) {
+        throw Error("Unexpected Vercel production check policy; refusing publication");
+      }
+    },
+    async checkRuns(id) {
+      if (!isDeploymentId(id)) throw Error("Invalid check deployment ID");
+      const result = await vercel(`/v2/deployments/${id}/check-runs`);
+      if (!Array.isArray(result?.runs)) throw Error("Vercel did not return an explicit deployment check list");
+      return result.runs;
     },
     async lastAliasRequest() { return (await project()).lastAliasRequest ?? null; },
     live: () => readPublishedProduction(vercel),

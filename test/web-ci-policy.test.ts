@@ -54,7 +54,10 @@ test("the Vercel build requires independently verified Actions evidence for prot
     name: "Publish production qualification status", head_sha: sha, run_id: 123, conclusion: "success",
     steps: [{ name: "Report success for the exact SHA", conclusion: "success" }],
   };
-  function github(candidate = [run], recordedJobs = [job, reporter], branch = main): typeof fetch {
+  const status = { context: "monitoria/web-production-sha", state: "success",
+    target_url: "https://github.com/BigCorps/MonitorIA/actions/runs/123", creator: { login: "github-actions[bot]" } };
+  function github(candidate = [run], recordedJobs = [job, reporter], branch = main,
+    statusResponse: unknown = { sha, statuses: [status] }): typeof fetch {
     return async (input, options) => {
       assert.ok(input instanceof URL);
       assert.equal(input.origin, "https://api.github.com");
@@ -66,6 +69,9 @@ test("the Vercel build requires independently verified Actions evidence for prot
         assert.equal(input.searchParams.get("branch"), "main");
         assert.equal(input.searchParams.has("event"), false);
         return Response.json({ workflow_runs: candidate });
+      }
+      if (input.pathname === `/repos/BigCorps/MonitorIA/commits/${sha}/status`) {
+        return Response.json(statusResponse);
       }
       assert.ok(input.pathname.endsWith("/actions/runs/123/attempts/2/jobs"), input.pathname);
       return Response.json({ jobs: recordedJobs });
@@ -94,6 +100,20 @@ test("the Vercel build requires independently verified Actions evidence for prot
   await assert.rejects(verifyProductionQualification(sha, github([run], [{ ...job, steps: skippedAudit }, reporter])), /without all qualification steps/);
   await assert.rejects(verifyProductionQualification(sha, github([run], [job], { ...main, protected: false })), /protected main SHA/);
   await assert.rejects(verifyProductionQualification(sha, github([run], [job], { ...main, commit: { sha: differentSha } })), /protected main SHA/);
+  // A historical successful job cannot hide withdrawn, missing or unrelated
+  // current qualification. Never promote on a homonymous status alone.
+  for (const response of [
+    { sha, statuses: [] }, { sha: differentSha, statuses: [status] },
+    { sha, statuses: [{ ...status, state: "pending" }] },
+    { sha, statuses: [{ ...status, state: "failure" }] },
+    { sha, statuses: [{ ...status, state: "error" }] },
+    { sha, statuses: [{ ...status, target_url: "https://github.com/BigCorps/MonitorIA/actions/runs/456" }] },
+    { sha, statuses: [{ ...status, creator: { login: "other" } }] },
+    { sha, statuses: [{ ...status, context: "Vercel" }] },
+    { sha, statuses: [status, status] }, { sha }, null,
+  ]) {
+    await assert.rejects(verifyProductionQualification(sha, github([run], [job, reporter], main, response)), /current exact-SHA GitHub qualification status/);
+  }
 });
 
 test("qualification runs for code, test and workflow changes while documentation and binaries stay outside web deployment", () => {

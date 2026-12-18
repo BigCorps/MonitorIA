@@ -18,12 +18,14 @@ function fixture() {
   const approvals = new Map([[first, 1], [hotfix, 2]]);
   const intents: Intent[] = [];
   const deployments: (Awaited<ReturnType<IO["deployment"]>> & { sha: string })[] = [];
+  const checkRuns = new Map<string, Awaited<ReturnType<IO["checkRuns"]>>>();
   const writes: string[] = [];
   const io: IO = {
     async verify(sha, id) {
       if (sha !== main || approvals.get(sha) !== id) throw Error("stale or unqualified source");
     },
     async assertStagingOnly() {},
+    async checkRuns(id) { return checkRuns.get(id) ?? []; },
     async lastAliasRequest() { return aliasRequest; },
     async live() { return publicSource; },
     hasDeployableChanges(base, sha) { return base !== sha; },
@@ -42,6 +44,7 @@ function fixture() {
         id, sha, readyState: "READY", readySubstate: "STAGED",
         checksState: "completed", checksConclusion: "succeeded", meta: { monitoriaReleaseIntent: String(intentId) },
       });
+      checkRuns.set(id, [{ deploymentId: id, projectId, status: "completed", conclusion: "succeeded" }]);
       return id;
     },
     async deployment(id, sha) {
@@ -58,7 +61,7 @@ function fixture() {
     async waitUntil(read) { if (!await read()) throw Error("operation did not settle"); },
   };
   return {
-    io, writes, deployments, intents, approvals,
+    io, writes, deployments, intents, approvals, checkRuns,
     changeMain: (sha: string) => { main = sha; },
     serve: (value: typeof initial) => { publicSource = value; },
     reportPromotion: (value: AliasRequest) => { aliasRequest = value; },
@@ -218,6 +221,10 @@ test("production has one non-cancelable coordinator, disabled by default and ind
 test("the provider adapter journals an exact Git source and stages it without assigning production aliases", async () => {
   let autoAssign = true;
   let buildCommand = "npm run build";
+  const configured = { projectId, blocks: "deployment-promotion", targets: ["production"],
+    source: { kind: "git-provider", provider: "github", externalCheckName: "monitoria/web-production-sha" } };
+  let projectChecks: unknown = [configured];
+  let deploymentChecks: unknown = [];
   const events: string[] = [];
   const request: typeof fetch = async (input, init) => {
     assert.ok(input instanceof URL);
@@ -241,6 +248,14 @@ test("the provider adapter journals an exact Git source and stages it without as
       assert.equal(input.searchParams.get("rollbackInfo"), "true");
       return Response.json({ id: projectId, autoAssignCustomDomains: autoAssign, buildCommand, installCommand: "npm ci" });
     }
+    if (input.pathname === `/v2/projects/${projectId}/checks`) {
+      assert.equal(init?.method, "GET");
+      return Response.json({ checks: projectChecks });
+    }
+    if (input.pathname === "/v2/deployments/dpl_staged/check-runs") {
+      assert.equal(init?.method, "GET");
+      return Response.json({ runs: deploymentChecks });
+    }
     assert.equal(input.pathname, "/v13/deployments");
     assert.equal(input.searchParams.has("forceNew"), false);
     assert.equal(init?.method, "POST");
@@ -260,8 +275,20 @@ test("the provider adapter journals an exact Git source and stages it without as
   await assert.rejects(io.assertStagingOnly(), /qualified build and pinned install commands/);
   buildCommand = "npm run build:vercel";
   await io.assertStagingOnly();
+  for (const changed of [[], [configured, configured], [{ ...configured, targets: ["preview"] }],
+    [{ ...configured, source: { ...configured.source, externalCheckName: "other" } }],
+    [{ ...configured, projectId: "prj_other" }], [{ ...configured, blocks: "none" }]]) {
+    projectChecks = changed;
+    await assert.rejects(io.assertStagingOnly(), /Unexpected Vercel production check policy/);
+  }
+  projectChecks = null;
+  await assert.rejects(io.assertStagingOnly(), /Cannot verify/);
+  projectChecks = [configured];
   const intent = await io.open("monitoria-web-stage", first, { runId: 1 });
   assert.equal(await io.stage(first, intent.id, false), "dpl_staged");
+  assert.deepEqual(await io.checkRuns("dpl_staged"), []);
+  deploymentChecks = null;
+  await assert.rejects(io.checkRuns("dpl_staged"), /explicit deployment check list/);
   assert.deepEqual(events, ["journal", "stage"]);
 });
 
@@ -279,6 +306,89 @@ test("even a provider-ready staged deployment fails closed if qualification chan
     return result;
   };
   await assert.rejects(releaseProduction(first, 1, io), /stale or unqualified source/);
+  assert.deepEqual(writes, [`stage:${first}`]);
+  assert.equal(intents.at(-1)?.closed, true);
+});
+
+test("explicit Vercel zero-run staged mode uses independent qualification and rechecks absence before promotion", async () => {
+  const { io, deployments, checkRuns, writes } = fixture();
+  const stage = io.stage;
+  const check = io.checkRuns;
+  let checksRead = 0;
+  io.stage = async (...args) => {
+    const id = await stage(...args);
+    const deployment = deployments.at(-1)!;
+    delete deployment.checksState;
+    delete deployment.checksConclusion;
+    checkRuns.set(id, []);
+    return id;
+  };
+  io.checkRuns = async id => { checksRead++; return check(id); };
+  assert.equal(await releaseProduction(first, 1, io), "published");
+  assert.equal(checksRead, 2);
+  assert.deepEqual(writes, [`stage:${first}`, `promote:${first}`]);
+});
+
+test("no-run staged mode cannot promote if qualification is withdrawn after promotion intent", async () => {
+  const { io, approvals, deployments, checkRuns, writes, intents } = fixture();
+  const stage = io.stage;
+  io.stage = async (...args) => {
+    const id = await stage(...args);
+    delete deployments.at(-1)!.checksState;
+    delete deployments.at(-1)!.checksConclusion;
+    checkRuns.set(id, []);
+    return id;
+  };
+  const open = io.open;
+  io.open = async (...args) => {
+    const intent = await open(...args);
+    if (args[0] === "monitoria-web-promote") approvals.delete(first);
+    return intent;
+  };
+  await assert.rejects(releaseProduction(first, 1, io), /stale or unqualified/);
+  assert.deepEqual(writes, [`stage:${first}`]);
+  assert.equal(intents.at(-1)?.closed, true);
+});
+
+test("neither a pending, failed, mismatched, nor unavailable provider check permits promotion", async () => {
+  for (const scenario of ["pending-run", "failed-run", "neutral-run", "mismatched-run", "unavailable", "pending-aggregate", "non-staged", "failed-aggregate"]) {
+    const { io, deployments, checkRuns, writes } = fixture();
+    const stage = io.stage;
+    io.stage = async (...args) => {
+      const id = await stage(...args);
+      const d = deployments.at(-1)!;
+      delete d.checksState;
+      delete d.checksConclusion;
+      checkRuns.set(id, []);
+      if (scenario === "pending-run") checkRuns.set(id, [{ deploymentId: id, status: "running" }]);
+      if (scenario === "failed-run") checkRuns.set(id, [{ deploymentId: id, status: "completed", conclusion: "failed" }]);
+      if (scenario === "neutral-run") checkRuns.set(id, [{ deploymentId: id, status: "completed", conclusion: "neutral" }]);
+      if (scenario === "mismatched-run") checkRuns.set(id, [{ deploymentId: "dpl_other", status: "completed", conclusion: "succeeded" }]);
+      if (scenario === "pending-aggregate") d.checksState = "registered";
+      if (scenario === "failed-aggregate") d.checksConclusion = "failed";
+      if (scenario === "non-staged") d.readySubstate = "PROMOTED";
+      if (scenario === "unavailable") io.checkRuns = async () => { throw Error("provider unavailable"); };
+      return id;
+    };
+    await assert.rejects(releaseProduction(first, 1, io), scenario);
+    assert.deepEqual(writes, [`stage:${first}`], scenario);
+  }
+});
+
+test("a new pending check after a no-run observation closes the promotion intent without sending the request", async () => {
+  const { io, deployments, checkRuns, writes, intents } = fixture();
+  const stage = io.stage;
+  io.stage = async (...args) => {
+    const id = await stage(...args);
+    delete deployments.at(-1)!.checksState;
+    delete deployments.at(-1)!.checksConclusion;
+    checkRuns.set(id, []);
+    return id;
+  };
+  const read = io.checkRuns;
+  let count = 0;
+  io.checkRuns = async id => ++count === 1 ? read(id) : [{ deploymentId: id, status: "queued" }];
+  await assert.rejects(releaseProduction(first, 1, io), /no longer eligible/);
   assert.deepEqual(writes, [`stage:${first}`]);
   assert.equal(intents.at(-1)?.closed, true);
 });
