@@ -18,3 +18,26 @@ export function dashboardOriginRedirect(href: string, context: DashboardContext,
   url.protocol = "https:"; url.hostname = host; url.port = "";
   return url;
 }
+
+// PostgREST's explicit rejection means the JWT is no longer sufficient;
+// transport/other database errors must continue to fail closed, not log out.
+export function dashboardContextRequiresLogin(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const value = error as { code?: unknown; message?: unknown };
+  return value.code === "P0001" && value.message === "authentication_required";
+}
+
+export function dashboardSessionRecoveryUrl(href: string): URL {
+  const url = new URL(href);
+  const next = url.pathname + url.search;
+  if (url.hostname.toLowerCase() === "vip.monitoria.cam") {
+    url.protocol = "https:";
+    url.hostname = "monitoria.cam";
+    url.port = "";
+  }
+  url.pathname = "/login";
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("next", next);
+  return url;
+}
