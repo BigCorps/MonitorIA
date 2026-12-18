@@ -17,49 +17,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-const MAX_REQUEST_BYTES = 4_400_000;
-const MAX_FRAME_BYTES = 2 * 1024 * 1024;
-const MAX_TOTAL_FRAME_BYTES = 3 * 1024 * 1024;
-
-const IsoDateSchema = z.string().min(20).max(50).refine(
-  (value: string) => !Number.isNaN(new Date(value).getTime()),
-);
-
-const TimelineSchema = z.object({
-  segmentId: z.string().trim().max(180).optional(),
-  segmentStartedAt: IsoDateSchema.optional(),
-  offsetMs: z.number().int().min(0).max(30 * 60 * 1000).optional(),
-  sourceTimestamp: IsoDateSchema.optional(),
-  source: z.literal("rtsp_timeline").optional(),
-}).passthrough();
-
-const FrameSchema = z.object({
-  label: z.enum(["start", "peak", "end", "extra"]),
-  capturedAt: IsoDateSchema,
-  imageBase64: z.string().min(1000).max(2_900_000),
-  width: z.number().int().positive().max(7680).nullable(),
-  height: z.number().int().positive().max(4320).nullable(),
-  byteSize: z.number().int().positive().max(MAX_FRAME_BYTES),
-  timeline: TimelineSchema.optional(),
-}).strict();
-
-const LocalMetricsSchema = z.object({
-  planCode: z.enum(["basic", "standard", "intensive"]).optional(),
-  peakMotionPercent: z.number().min(0).max(100),
-  meanMotionPercent: z.number().min(0).max(100),
-  durationSeconds: z.number().min(0).max(900),
-  framesObserved: z.number().int().min(1).max(1000000),
-  closeReason: z.string().trim().min(1).max(80),
-}).passthrough();
-
-const EventSubmissionSchema = z.object({
-  eventId: z.string().uuid(),
-  sessionId: z.string().uuid().nullable(),
-  startedAt: IsoDateSchema,
-  endedAt: IsoDateSchema,
-  localMetrics: LocalMetricsSchema,
-  frames: z.array(FrameSchema).min(1).max(4),
-}).strict();
+import {
+  EventSubmissionSchema,
+  MAX_REQUEST_BYTES,
+  MAX_FRAME_BYTES,
+  MAX_TOTAL_FRAME_BYTES,
+} from "@/src/lib/event-ingestion-frame-contract";
 
 type RouteContext = { params: Promise<{ cameraId: string }> };
 
@@ -591,3 +554,4 @@ export async function POST(request: NextRequest, context: RouteContext) {
     clipRequest: null,
   }, { status: 202, headers: { "Cache-Control": "no-store" } });
 }
+
