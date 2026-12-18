@@ -70,8 +70,9 @@ test("Vídeo Lab carrega ffmpeg.wasm fora do bundle do Turbopack", () => {
   const vendor = read("scripts/vendor-ffmpeg.mjs");
   const packageJson = JSON.parse(read("package.json"));
 
-  const buildSteps = packageJson.scripts.prebuild.split("&&").map((step: string) => step.trim());
-  assert.ok(buildSteps.includes("node scripts/vendor-ffmpeg.mjs"), "the build must prepare the browser FFmpeg module");
+  const preparation = packageJson.scripts["prepare:web"].split("&&").map((step: string) => step.trim());
+  assert.ok(preparation.includes("node scripts/vendor-ffmpeg.mjs"), "web preparation must vendor the browser FFmpeg module");
+  assert.match(packageJson.scripts.prebuild, /^npm run prepare:web && npm run test:build-fallback$/);
   assert.equal(
     packageJson.scripts?.predev,
     "node scripts/vendor-ffmpeg.mjs",

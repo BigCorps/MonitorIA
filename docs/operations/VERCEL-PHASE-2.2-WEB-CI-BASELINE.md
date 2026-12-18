@@ -79,6 +79,8 @@ O smoke HTTP executou os sete métodos do Next em cada uma das seis rotas cloud-
 
 Referências de implementação futura [política de custos do repositório](GITHUB-ACTIONS-COST-GATES.md), [gatilhos Git da Vercel](https://vercel.com/docs/git) e [Deployment Checks](https://vercel.com/docs/deployment-checks).
 
+A implementação, as medições e a sequência de ativação estão no [registro operacional da Fase 2.2B](VERCEL-PHASE-2.2B-WEB-CI.md). Este relatório permanece como referência da Fase 2.2A.
+
 ## Riscos para revisão
 
 - Em cache frio, a preparação depende da disponibilidade da origem externa do decoder. A mudança futura precisa validar a recuperação de cache corrompido e medir duração e taxa de acerto antes de assumir economia.

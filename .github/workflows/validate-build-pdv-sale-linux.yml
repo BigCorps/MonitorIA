@@ -4,26 +4,18 @@ on:
     branches: [main]
     paths:
       - "agent/**"
-      - "src/pdv-legal/**"
-      - "app/api/agent/pdv/**"
-      - "app/api/pdv/**"
-      - "test/agent-pdv-*.test.ts"
-      - "test/pdv-sale-*.test.ts"
-      - ".github/workflows/validate-build-pdv-sale-linux.yml"
+      - "!agent/**/*.md"
   push:
     branches: [main]
     paths:
       - "agent/**"
-      - "src/pdv-legal/**"
-      - "app/api/agent/pdv/**"
-      - "app/api/pdv/**"
-      - ".github/workflows/validate-build-pdv-sale-linux.yml"
+      - "!agent/**/*.md"
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: pdv-sale-linux-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   linux-pdv:
     name: Agent Linux x64, test and offline package

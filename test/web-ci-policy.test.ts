@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { globSync, readFileSync } from "node:fs";
+import test from "node:test";
+import { shouldSkipVercel, webScope } from "../scripts/ci/web-change-scope.mjs";
+import { verifyProductionQualification } from "../scripts/ci/verify-web-qualification.mjs";
+
+const read = (path: string) => readFileSync(new URL(path, new URL("../", import.meta.url)), "utf8");
+
+test("web qualification covers every legacy prebuild test once and the default build keeps its fallback", () => {
+  const { scripts } = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+  const fullGlob = scripts.test.match(/^node --import tsx --test (test\/.+)$/)?.[1];
+  assert.ok(fullGlob);
+  const coveredByQualification = new Set(globSync(fullGlob));
+  const fallback = scripts["test:build-fallback"].split(" && ").map(command => {
+    const script = command.match(/^npm run (test:[\w-]+)$/)?.[1];
+    return script ? scripts[script] : command;
+  }).flatMap(command => {
+    assert.match(command, /^node --import tsx --test /);
+    return command.substring("node --import tsx --test ".length).split(" ");
+  });
+  assert.equal(fallback.length, 61);
+  assert.equal(new Set(fallback).size, fallback.length);
+  for (const file of fallback) assert.ok(coveredByQualification.has(file), file);
+  assert.match(scripts.prebuild, /^npm run prepare:web && npm run test:build-fallback$/);
+  assert.match(scripts["prepare:web"], /vendor-ffmpeg\.mjs && node scripts\/vendor-pdv-decoder\.mjs$/);
+  assert.equal(scripts["build:from-prepared"], "next build && npm run postbuild");
+});
+
+test("the Vercel build requires independently verified Actions evidence for protected main", async () => {
+  const sha = "a".repeat(40);
+  const differentSha = "b".repeat(40);
+  const repository = { id: 1315024254 };
+  const main = { protected: true, commit: { sha } };
+  const run = {
+    id: 123, run_attempt: 2, head_sha: sha, event: "push", head_branch: "main",
+    status: "completed", conclusion: "success", path: ".github/workflows/validate-web.yml",
+    workflow_id: 353486082, head_repository: repository, repository,
+  };
+  const steps = [
+    "Verify and prepare web components and all test profiles", "TypeScript check",
+    "Full suite with all real-media and Docker profiles",
+    "Native PostgreSQL 17.6 Avisos financial and security regressions",
+    "Production build with the verified components", "Record the qualified source",
+  ].map(name => ({ name, conclusion: "success" }));
+  const job = { name: "MonitorIA Web Review", head_sha: sha, run_id: 123, conclusion: "success", steps };
+  function github(candidate = [run], recordedJobs = [job], branch = main): typeof fetch {
+    return async (input, options) => {
+      assert.ok(input instanceof URL);
+      assert.equal(input.origin, "https://api.github.com");
+      assert.equal(options?.redirect, "error");
+      assert.equal(input.pathname.startsWith("/repos/BigCorps/MonitorIA/"), true);
+      if (input.pathname.endsWith("/branches/main")) return Response.json(branch);
+      if (input.pathname.endsWith("/actions/workflows/validate-web.yml/runs")) {
+        assert.equal(input.searchParams.get("head_sha"), sha);
+        assert.equal(input.searchParams.get("branch"), "main");
+        assert.equal(input.searchParams.get("event"), "push");
+        return Response.json({ workflow_runs: candidate });
+      }
+      assert.ok(input.pathname.endsWith("/actions/runs/123/attempts/2/jobs"), input.pathname);
+      return Response.json({ jobs: recordedJobs });
+    };
+  }
+  assert.equal(await verifyProductionQualification(sha, github()), 123);
+  await assert.rejects(verifyProductionQualification(sha, github([], [])), /No completed web qualification/);
+  for (const changed of [
+    { head_sha: differentSha }, { event: "pull_request" }, { head_branch: "staging" },
+    { conclusion: "failure" }, { workflow_id: 42 }, { head_repository: { id: 42 } },
+  ]) {
+    await assert.rejects(verifyProductionQualification(sha, github([{ ...run, ...changed }])), /No completed web qualification/);
+  }
+  await assert.rejects(verifyProductionQualification(sha, github([run], [{ ...job, steps: [] }])), /without all qualification steps/);
+  const skipped = steps.map(step => step.name.startsWith("Full suite") ? { ...step, conclusion: "skipped" } : step);
+  await assert.rejects(verifyProductionQualification(sha, github([run], [{ ...job, steps: skipped }])), /without all qualification steps/);
+  await assert.rejects(verifyProductionQualification(sha, github([run], [job], { ...main, protected: false })), /protected main SHA/);
+  await assert.rejects(verifyProductionQualification(sha, github([run], [job], { ...main, commit: { sha: differentSha } })), /protected main SHA/);
+});
+
+test("qualification runs for code, test and workflow changes while documentation and binaries stay outside web deployment", () => {
+  assert.deepEqual(webScope(["AGENTS.md", "docs/operations/report.md"]), { qualify: false, deploy: false });
+  assert.deepEqual(webScope(["test/pdv-sale-evidence-independence.test.ts"]), { qualify: true, deploy: false });
+  assert.deepEqual(webScope([".github/workflows/validate-web.yml"]), { qualify: true, deploy: false });
+  assert.deepEqual(webScope(["agent/native/desktop-host.c"]), { qualify: false, deploy: false });
+  assert.deepEqual(webScope(["agent/src/vip-mosaic/layout.ts"]), { qualify: true, deploy: true });
+  assert.deepEqual(webScope(["agent/src/v107/rtmp-capability.ts"]), { qualify: true, deploy: true });
+  assert.deepEqual(webScope(["docs/report.md", "package-lock.json"]), { qualify: true, deploy: true });
+  assert.deepEqual(webScope(["app/ajuda/page.tsx"]), { qualify: true, deploy: true });
+});
+
+test("Vercel skips technical branches and unchanged or documentation-only deployable trees", () => {
+  const base = "1".repeat(40);
+  const head = "2".repeat(40);
+  const compare = (previous: string, candidate: string) => {
+    assert.equal(previous, base);
+    assert.equal(candidate, head);
+    return ["docs/report.md"];
+  };
+  assert.equal(shouldSkipVercel({ branch: "perf/phase2-2b-web-ci", base, head }, () => ["app/page.tsx"]), true);
+  assert.equal(shouldSkipVercel({ branch: "main", base, head }, compare), true);
+  assert.equal(shouldSkipVercel({ branch: "staging", base, head }, () => []), true);
+  assert.equal(shouldSkipVercel({ branch: "staging", base, head }, () => ["app/page.tsx"]), false);
+  assert.equal(shouldSkipVercel({ branch: "", base, head }, compare), false);
+  assert.equal(shouldSkipVercel({ branch: "main", base: "", head }), false);
+  assert.equal(shouldSkipVercel({ branch: "main", base, head }, () => { throw Error("unavailable base"); }), false);
+});
+
+test("only an exact successful main qualification reports the production commit status", () => {
+  const workflow = read(".github/workflows/validate-web.yml");
+  const [qualification, publish] = workflow.split("\n  publish-sha:\n");
+  assert.ok(publish);
+  assert.match(qualification, /test "\$\(git rev-parse HEAD\)" = "\$GITHUB_SHA"/);
+  const steps = [
+    "npm run prepare:web", "bash scripts/ci/web-test-assets.sh", "npm test | tee",
+    "grep -Fx '# skipped 0'", "bash tests/avisos-postgres/run.sh", "npm run build:from-prepared",
+    'echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"',
+  ];
+  let previous = -1;
+  for (const step of steps) {
+    const current = qualification.indexOf(step);
+    assert.ok(current > previous, step);
+    assert.equal(qualification.lastIndexOf(step), current, step);
+    previous = current;
+  }
+  assert.doesNotMatch(qualification, /continue-on-error|statuses: write/);
+  assert.match(publish, /github\.event_name == 'push'/);
+  assert.match(publish, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(publish, /needs\.validate-web\.result == 'success'/);
+  assert.match(publish, /needs\.validate-web\.outputs\.qualified_sha == github\.sha/);
+  assert.match(publish, /repos\/BigCorps\/MonitorIA\/statuses\/\$GITHUB_SHA/);
+  assert.match(publish, /context=monitoria\/web-production-sha/);
+  assert.doesNotMatch(publish, /actions\/checkout|continue-on-error|client_payload/);
+});
