@@ -1,0 +1,98 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+
+export const scope = "video_audit.read";
+export const headers = {
+  "Cache-Control": "private, no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Robots-Tag": "noindex, nofollow",
+  "Content-Security-Policy":
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+};
+export const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+export const denied = (status = 403, error = "access_denied") =>
+  Response.json({ error }, { status, headers });
+const id = z.string().uuid();
+const grant = z.object({ user: id, org: id, site: id, camera: id }).strict();
+const registration = z
+  .object({
+    agent: z.enum(["codex", "claude"]),
+    id: z.string().regex(/^audit-[a-zA-Z0-9_-]{12,80}$/),
+    redirect: z
+      .string()
+      .url()
+      .refine((s) => {
+        const url = new URL(s);
+        return (
+          url.protocol === "https:" &&
+          !url.username &&
+          !url.password &&
+          !url.hash &&
+          !url.search &&
+          url.href === s
+        );
+      }),
+    secret_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    allow: z.array(grant).min(1),
+  })
+  .strict();
+export type Client = z.infer<typeof registration>;
+export type Config = { origin: string; resource: string; clients: Client[] };
+export const fingerprint = (cfg: Config, c: Client) =>
+  sha(JSON.stringify([cfg.resource, scope, c]));
+
+export function config(
+  request: Request,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Config | null {
+  try {
+    const origin = env.VIDEO_AUDIT_ORIGIN;
+    if (
+      env.VIDEO_AUDIT_ENABLED !== "true" ||
+      !origin ||
+      new URL(origin).origin !== origin ||
+      !origin.startsWith("https://") ||
+      new URL(request.url).origin !== origin ||
+      (request.headers.has("origin") &&
+        request.headers.get("origin") !== origin)
+    )
+      return null;
+    const clients = z
+      .array(registration)
+      .min(1)
+      .max(2)
+      .parse(JSON.parse(env.VIDEO_AUDIT_CLIENTS_JSON ?? ""));
+    for (const key of ["id", "agent", "secret_sha256"] as const)
+      if (new Set(clients.map((c) => c[key])).size !== clients.length)
+        return null;
+    return { origin, resource: origin + "/mcp/auditoria", clients };
+  } catch {
+    return null;
+  }
+}
+
+export function discovery(request: Request, issuer: boolean) {
+  const cfg = config(request);
+  if (!cfg) return denied(404);
+  const { resource } = cfg;
+  const metadata = issuer
+    ? {
+        issuer: resource,
+        authorization_endpoint: resource + "/authorize",
+        token_endpoint: resource + "/token",
+        response_types_supported: ["code"],
+        grant_types_supported: ["authorization_code"],
+        token_endpoint_auth_methods_supported: [
+          "client_secret_basic",
+          "client_secret_post",
+        ],
+        code_challenge_methods_supported: ["S256"],
+      }
+    : {
+        resource,
+        authorization_servers: [resource],
+        bearer_methods_supported: ["header"],
+      };
+  return Response.json({ ...metadata, scopes_supported: [scope] }, { headers });
+}
