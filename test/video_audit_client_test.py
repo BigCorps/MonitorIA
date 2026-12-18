@@ -1,4 +1,8 @@
 import hashlib
+import json
+import base64
+import os
+from unittest.mock import patch
 import io
 import subprocess
 import sys
@@ -9,7 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from video_audit_client import inventory, obtain, STORAGE
+from video_audit_client import inventory, obtain, STORAGE, record_visual, unseal
 
 
 class Response(io.BytesIO):
@@ -51,7 +55,8 @@ class ClientTest(unittest.TestCase):
 
     def access(self, agent="codex"):
         self.item.update(bytes=len(self.media), sha256=hashlib.sha256(self.media).hexdigest())
-        return obtain(self.rpc, self.tmp.name, agent, self.audit, self.cam, "event", self.item, self.download)
+        with patch("video_audit_client.unseal", lambda signed,key: signed["url"]):
+            return obtain(self.rpc, self.tmp.name, agent, self.audit, self.cam, "event", self.item, self.download)
 
     def test_mp4_original_and_agent_isolation(self):
         self.media = subprocess.check_output([
@@ -98,6 +103,95 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(self.history[-1][1]["outcome"], "failed")
         self.assertEqual(self.history[-1][1]["bytes"], 3)
         self.assertFalse(list(Path(self.tmp.name).rglob("*.mp4")))
+
+    def test_node_to_private_worker_delivery(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key
+        key = generate_private_key(public_exponent=65537, key_size=3072)
+        spki = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+        args = dict(transfer_id=str(uuid4()), audit_id=self.audit, file_id=self.item["file_id"])
+        script = """
+        const { seal } = require("./src/video-audit/delivery.ts");
+        const [pub, payload] = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        process.stdout.write(seal(pub, payload));
+        """
+        url = "https://synthetic.invalid/fixture?token=synthetic"
+        delivery = subprocess.check_output(["node", "--import", "tsx", "-e", script],
+                         cwd=Path(__file__).resolve().parents[1], text=True,
+                         input=json.dumps([base64.b64encode(spki).decode(), dict(args,url=url)]))
+        self.assertNotIn("token=",delivery)
+        signed = dict(args, delivery=delivery)
+        self.assertEqual(unseal(signed, key), url)
+        other = generate_private_key(public_exponent=65537, key_size=3072)
+        with self.assertRaises(PermissionError):
+            unseal(signed, other)
+        with self.assertRaises(PermissionError):
+            unseal(dict(signed, file_id=str(uuid4())), key)
+
+    def test_crash_on_both_sides_of_rename(self):
+        original = os.replace
+        for before in [True, False]:
+            self.audit = str(uuid4())
+            def crash(source, dest):
+                if str(dest).endswith(".mp4"):
+                    if not before:
+                        original(source, dest)
+                    raise KeyboardInterrupt()
+                original(source, dest)
+            n = len(self.gets)
+            with patch("os.replace", crash), self.assertRaises(KeyboardInterrupt):
+                self.access()
+            path, count = self.access()
+            self.assertEqual(count, 0)
+            self.assertEqual(path.read_bytes(), self.media)
+            self.assertEqual(len(self.gets), n+1)
+            self.assertEqual(self.history[-2][1]["outcome"], "verified")
+            self.assertEqual(self.history[-1][1]["action"], "reuse")
+
+    def test_range_after_crash_and_rejected_full_body(self):
+        class Torn(Response):
+            def read(inner, n):
+                if inner.tell():
+                    raise KeyboardInterrupt()
+                return inner.read1(3)
+        self.download = lambda url: Torn(self.media)
+        with self.assertRaises(KeyboardInterrupt):
+            self.access()
+        self.download = lambda url, offset: Response(self.media)
+        with self.assertRaises(RuntimeError):
+            self.access()
+        self.assertEqual(next(Path(self.tmp.name).rglob("*.part")).read_bytes(), self.media[:3])
+        def resume(url, offset):
+            self.assertEqual(offset, 3)
+            r = Response(self.media[offset:])
+            r.status = 206
+            r.headers = Message()
+            r.headers["Content-Type"] = "video/mp4"
+            r.headers["Content-Range"] = "bytes 3-8/9"
+            return r
+        self.download = resume
+        path, n = self.access()
+        self.assertEqual(path.read_bytes(), self.media)
+        self.assertEqual(n, 6)
+        self.assertEqual([a["bytes"] for t,a in self.history if t=="record_transfer"], [3, None, 6])
+        self.assertEqual([a["resume_from"] for t,a in self.history if t=="get_evidence"], [0, 3, 3])
+
+    def test_visual_must_be_explicit_and_immutable(self):
+        path, _ = self.access()
+        self.assertFalse(list(path.parent.glob("*.visual.json")))
+        def commit(text, times):
+            def confirm(tool, args):
+                self.assertEqual(args["action"], "visual")
+                return {"files": [dict(file_id=self.item["file_id"], visual_recorded=True)]}
+            return record_visual(confirm, self.cam, "event", self.audit, self.item, path, text, times,root=self.tmp.name,agent="codex")
+        observation = "Descrição de teste em vídeo sintético."
+        for times in [[], [5, 3], [-1]]:
+            with self.assertRaises(ValueError):
+                commit(observation, times)
+        note = commit(observation, [0, 10])
+        self.assertEqual(note, commit(observation, [0, 10]))
+        with self.assertRaises(ValueError):
+            commit(observation+" alterada", [0, 10])
 
     def test_full_local_day_and_pagination(self):
         cursor = str(uuid4())
