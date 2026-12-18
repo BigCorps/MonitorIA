@@ -79,7 +79,7 @@ export async function loadModuleSalesPage(input:{
   let moduleId:string|null=null,saleId:string|null=null;
   if(input.cursor){
    const keys=input.cursor.key.split(":").map(decodeURIComponent);
-   if(keys.length!==3||keys[0]!=="syndata"||!(/^[0-9a-f-]{36}$/i).test(keys[1]!)||!keys[2]||keys[2].length>120)return null;
+   if(keys.length!==3||!["syndata","onii"].includes(keys[0]!)||!(/^[0-9a-f-]{36}$/i).test(keys[1]!)||!keys[2]||keys[2].length>120)return null;
    moduleId=keys[1]!;saleId=keys[2];
   }
   const versioned=input.review==="difference"||input.direction!==undefined;

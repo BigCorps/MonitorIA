@@ -10,6 +10,7 @@ import { PdvOfficialBranchCard } from "./pdv-official-branch-card";
 import { IntegrationInstallerBanner } from "../integration-installer-banner";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { SalesFileDiagnostic } from "./sales-file-diagnostic";
+import {OniiDailyUpload} from "./onii-daily-upload";
 import fileStyles from "./sales-file-diagnostic.module.css";
 
 export const metadata = { title: "Integrações" };
@@ -26,6 +27,8 @@ export default async function IntegrationsPage() {
     .eq("organization_id", organization.id)
     .eq("version_notes", "csv_sales_diagnostic/v1")
     .order("created_at", { ascending: false }).limit(1) : null;
+  const oniiResult=canManage?await createAdminClient().from("agent_pdv_modules").select("id,config").eq("organization_id",organization.id).eq("provider","onii").eq("enabled",true).eq("paused",false).not("activated_at","is",null).limit(32):null;
+  const dailyModules=(oniiResult?.data??[]).filter(m=>m.config?.kind==="onii_daily_file_v1"&&typeof m.config.exportStore==="string").map(m=>({id:String(m.id),label:String(m.config.exportStore)}));
   const csvRequest = csvRequests && !csvRequests.error ? csvRequests.data?.[0] : null;
 
   return (
@@ -89,9 +92,11 @@ export default async function IntegrationsPage() {
           <SalesFileDiagnostic previous={csvRequest ? {status:String(csvRequest.status),provider:String(csvRequest.other_system??""),createdAt:String(csvRequest.created_at)} : null} />
           <section className={fileStyles.card} aria-labelledby="daily-sales-title">
             <h2 id="daily-sales-title">Carregamento diário de vendas</h2>
+            {dailyModules.length?<OniiDailyUpload modules={dailyModules}/>:<>
             <p className={fileStyles.pending}>Aguardando validação da integração</p>
             <p>Após validarmos o arquivo inicial e os vínculos das câmeras, esta área será liberada para enviar os relatórios de vendas em CSV ou Excel (.xlsx).</p>
             <button type="button" className={fileStyles.primary} disabled>Carregar relatório</button>
+            </>}
           </section>
         </> : null}
 
