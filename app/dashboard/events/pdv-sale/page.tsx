@@ -9,6 +9,7 @@ import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {evidenceContext,evidenceListHref,evidenceWindow} from "@/src/lib/evidence-navigation-context";
 import {parseCameraSelection} from "@/src/lib/camera-selection";
 import {loadAdjacentPdvSales,pdvSaleDetailHref,loadFilteredAdjacentPdvSales} from "@/src/pdv-legal/sale-adjacent-navigation";
+import {loadOniiContextVideos} from "@/src/pdv/onii-context-video";
 import {fiscalQuantityLabel} from "@/src/pdv-legal/fiscal-quantity";
 import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
 import {fiscalSaleEventDisplay} from "@/src/pdv-legal/fiscal-event-display";
@@ -67,7 +68,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   organizationId:org.id,fromIso:new Date(timestamp-120000).toISOString(),
   toIso:new Date(timestamp+120001).toISOString(),
  });
- const localKey=/^syndata:[a-f0-9-]{36}:\d{1,120}$/i.test(key);
+ const localKey=/^(?:syndata:[a-f0-9-]{36}:\d{1,120}|onii:[a-f0-9-]{36}:[a-f0-9]{24})$/i.test(key);
  const localCameras=localKey?await getOrganizationCameras(org.id):[];
  const local=localKey?await loadRecentModuleSales({organizationId:org.id,cameraIds:localCameras.map(c=>c.id),from:new Date(timestamp-120000).toISOString(),to:new Date(timestamp+120001).toISOString()}):{sales:[]};
  const localSales=local.sales.flatMap(s=>{const item=localMonitoringSale(s,localCameras.find(c=>c.id===s.cameraId)?.name??"Câmera");return item?[item]:[];});
@@ -103,14 +104,15 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   url:pdvSaleFrameHref(frame),
   label:labels[index]??("Imagem "+(index+1)),
  }));
- const videos:PdvMediaClip[]=(visual?.videos??[]).map((video,index,list)=>{
+ const contextVideos=visual?.videos.length?[]:await loadOniiContextVideos(org.id,sale);
+ const videos:PdvMediaClip[]=(visual?.videos.length?visual.videos:contextVideos).map((video,index,list)=>{
   const url=video.saleClipId?"/api/pdv/sale-clips/"+video.saleClipId:
    "/api/storage-assets/"+video.assetId;
   return {
    id:video.saleClipId??video.assetId,
    url,
    downloadUrl:url+"?download=1",
-   label:list.length>1?"Vídeo da venda · trecho "+(index+1)+" de "+list.length:"Vídeo do atendimento",
+   label:contextVideos.length?"Gravação do horário informado":list.length>1?"Vídeo da venda · trecho "+(index+1)+" de "+list.length:"Vídeo do atendimento",
   };
  });
  const duration=sale.openedAt?
@@ -146,7 +148,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     </div>
     <div className={styles.stats}>
      <div><span>{sale.hasPaymentRecord===true&&!sale.isReversed?"Produtos efetivamente vendidos":"Produtos registrados no caixa"}</span><strong>{fiscalQuantityLabel(sale.fiscalDetails)??units(sale.registeredUnits)}</strong></div>
-     <div><span>Produtos cancelados</span><strong>{fiscalQuantityLabel(sale.fiscalDetails,true)??units(sale.cancelledUnits)}</strong></div>
+     <div><span>Produtos cancelados</span><strong>{sale.localReceipt?.provider==="onii"?"—":fiscalQuantityLabel(sale.fiscalDetails,true)??units(sale.cancelledUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
      <div><span>Produtos encontrados</span><strong>{presentation.found===null?"—":units(presentation.found)}</strong></div>
      <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
@@ -171,6 +173,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     {!videos.length?<p className={styles.footnote}>{visual?.videoStatus==="incomplete"
       ?"A gravação desta venda não ficou completa. O registro fiscal continua preservado."
       :"O vídeo desta venda está sendo preparado. Acompanhe esta página para consultar a gravação."}</p>:null}
+    {contextVideos.length>0?<p className={styles.caution}>Gravação do horário informado pelo Onii. O vídeo mostra o contexto desse horário, não comprova o atendimento integral nem a quantidade de produtos.</p>:null}
     {visual?.shared?<p className={styles.caution}>
      Este registro contém imagens de um período compartilhado por outras vendas do mesmo caixa.
      Confira o horário e a gravação antes de relacionar movimentos ao cupom.
@@ -188,7 +191,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
        {Number(i.cancelledQuantity)>0?<span>Cancelado: {units(Number(i.cancelledQuantity))} {i.unit}{i.cancelledAt?" · "+fmt(i.cancelledAt):""}</span>:<span>Registro fiscal</span>}
       </div>)}
      </div>:sale.localReceipt&&items?.length===0?<><dl className={styles.facts}>
-     <div><dt>Quantidade informada pela Syndata</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
+     <div><dt>Quantidade informada pelo caixa</dt><dd>{units(sale.registeredUnits)} unidade(s)</dd></div>
      <div><dt>Quantidade cancelada informada</dt><dd>{units(sale.cancelledUnits)} unidade(s)</dd></div>
      <div><dt>Valor do cupom</dt><dd>{total}</dd></div>
     </dl><p className={styles.footnote}>Os totais fiscais estão disponíveis. Os detalhes dos produtos ainda não foram recebidos.</p></>:items===null?<p>Não foi possível consultar os itens neste momento. O registro fiscal permanece preservado.</p>:
@@ -245,11 +248,11 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <dl className={styles.facts}>
      <div><dt>Caixa</dt><dd>{sale.zoneName?`${sale.zoneName} · ${sale.terminalId}`:sale.terminalId}</dd></div>
      <div><dt>Filial</dt><dd>{sale.branchCode}</dd></div>
-     <div><dt>Registro recebido</dt><dd>{fmt(sale.receivedAt)}</dd></div>
+     <div><dt>{sale.localReceipt?.provider==="onii"?"Horário informado pelo Onii":"Registro recebido"}</dt><dd>{fmt(sale.receivedAt)}</dd></div>
      {sale.openedAt?<div><dt>Abertura fiscal</dt><dd>{fmt(sale.openedAt)}</dd></div>:null}
      <div><dt>Situação</dt><dd>{fiscal.status}</dd></div>
      <div><dt>Quantidades registradas</dt><dd>{fiscalQuantityLabel(sale.fiscalDetails)??units(sale.registeredUnits)}</dd></div>
-     <div><dt>Quantidades canceladas</dt><dd>{fiscalQuantityLabel(sale.fiscalDetails,true)??units(sale.cancelledUnits)}</dd></div>
+     <div><dt>Quantidades canceladas</dt><dd>{sale.localReceipt?.provider==="onii"?"Não informado por item":fiscalQuantityLabel(sale.fiscalDetails,true)??units(sale.cancelledUnits)}</dd></div>
      <div><dt>Valor informado</dt><dd>{total}</dd></div>
     </dl>
    </section>

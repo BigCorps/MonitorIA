@@ -19,9 +19,10 @@ export function projectModuleSale(scope:Scope,row:ReceiptRow,bindings:readonly B
   const b=matches[0];
   if(!row.receipt||typeof row.receipt!=="object"||Array.isArray(row.receipt))return null;
   const r=row.receipt as Record<string,unknown>;
+  const receivedAt=scope.provider==="onii"&&r.timestampKind==="transaction_reported_gmt_minus_3"&&r.receivedAt===null?r.sourceTransactionAt:r.receivedAt;
   if(r.source!==scope.provider||r.branchCode!==scope.branch_code||r.saleId!==row.sale_id||r.terminalId!==row.terminal_id||
-     r.hasPaymentRecord!==true||typeof r.isReversed!=="boolean"||typeof r.receivedAt!=="string"||
-     !Number.isFinite(Date.parse(r.receivedAt))||
+     r.hasPaymentRecord!==true||typeof r.isReversed!=="boolean"||typeof receivedAt!=="string"||
+     !Number.isFinite(Date.parse(receivedAt))||
      (r.openedAt!==null&&(typeof r.openedAt!=="string"||!Number.isFinite(Date.parse(r.openedAt))))||
      typeof r.registeredUnits!=="string"||!/^\d{1,11}\.\d{3}$/.test(r.registeredUnits)||
      typeof r.cancelledUnits!=="string"||!/^\d{1,11}\.\d{3}$/.test(r.cancelledUnits)||
@@ -29,7 +30,7 @@ export function projectModuleSale(scope:Scope,row:ReceiptRow,bindings:readonly B
   const fiscalDetails=parseLocalFiscalDetails(r.fiscalDetails,{registeredUnits:r.registeredUnits,cancelledUnits:r.cancelledUnits,totalAmount:r.totalAmount as string|null});
   return {key:[scope.provider,scope.id,row.sale_id].map(encodeURIComponent).join(":"),
     provider:scope.provider,branchCode:scope.branch_code,terminalId:row.terminal_id,cameraId:b.camera_id,zoneId:b.zone_id,
-    receivedAt:r.receivedAt,openedAt:r.openedAt as string|null,revision:row.revision,
+    receivedAt,openedAt:r.openedAt as string|null,revision:row.revision,
     totalAmount:r.totalAmount as string|null,registeredUnits:r.registeredUnits,cancelledUnits:r.cancelledUnits,
     isReversed:r.isReversed,...(fiscalDetails?{fiscalDetails}:{}),evidenceStatus:"not_verified"};
 }
