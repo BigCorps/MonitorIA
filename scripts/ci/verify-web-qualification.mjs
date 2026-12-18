@@ -16,6 +16,7 @@ const qualifiedSteps = [
   "Verify and prepare web components and all test profiles",
   "TypeScript check",
   "Full suite with all real-media and Docker profiles",
+  "Python private audit client",
   "Native PostgreSQL 17.6 Avisos financial and security regressions",
   "Production build with the verified components",
   "Record the qualified source",

@@ -45,7 +45,7 @@ test("the Vercel build requires independently verified Actions evidence for prot
     "Checkout the candidate SHA", "Setup Node.js 22", "Record toolchain", "Install and audit cached package integrity",
     "Setup Python for the ONNX test", "Install real-media test dependencies",
     "Verify and prepare web components and all test profiles", "TypeScript check",
-    "Full suite with all real-media and Docker profiles",
+    "Full suite with all real-media and Docker profiles", "Python private audit client",
     "Native PostgreSQL 17.6 Avisos financial and security regressions",
     "Production build with the verified components", "Record the qualified source",
   ].map(name => ({ name, conclusion: "success" }));
@@ -90,6 +90,8 @@ test("the Vercel build requires independently verified Actions evidence for prot
   await assert.rejects(verifyProductionQualification(sha, github([run], [{ ...job, steps: [] }])), /without all qualification steps/);
   const skipped = steps.map(step => step.name.startsWith("Full suite") ? { ...step, conclusion: "skipped" } : step);
   await assert.rejects(verifyProductionQualification(sha, github([run], [{ ...job, steps: skipped }])), /without all qualification steps/);
+  const skippedAudit = steps.map(step => step.name === "Python private audit client" ? { ...step, conclusion: "skipped" } : step);
+  await assert.rejects(verifyProductionQualification(sha, github([run], [{ ...job, steps: skippedAudit }, reporter])), /without all qualification steps/);
   await assert.rejects(verifyProductionQualification(sha, github([run], [job], { ...main, protected: false })), /protected main SHA/);
   await assert.rejects(verifyProductionQualification(sha, github([run], [job], { ...main, commit: { sha: differentSha } })), /protected main SHA/);
 });
@@ -147,7 +149,9 @@ test("only an exact successful main qualification reports the production commit 
   assert.match(qualification, /test "\$\(git rev-parse HEAD\)" = "\$GITHUB_SHA"/);
   const steps = [
     "npm run prepare:web", "bash scripts/ci/web-test-assets.sh", "npm test | tee",
-    "grep -Fx '# skipped 0'", "bash tests/avisos-postgres/run.sh", "npm run build:from-prepared",
+    "grep -Fx '# skipped 0'", "python3 test/video_audit_client_test.py -v",
+    "grep -E '^Ran 4 tests in '", "grep -Fx 'OK'",
+    "bash tests/avisos-postgres/run.sh", "npm run build:from-prepared",
     'echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"',
   ];
   let previous = -1;

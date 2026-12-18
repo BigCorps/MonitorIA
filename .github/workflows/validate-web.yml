@@ -114,6 +114,13 @@ jobs:
           set -o pipefail
           time npm test | tee "$RUNNER_TEMP/monitoria-web.tap"
           grep -Fx '# skipped 0' "$RUNNER_TEMP/monitoria-web.tap"
+      - name: Python private audit client
+        if: steps.scope.outputs.qualify == 'true'
+        run: |
+          set -o pipefail
+          python3 test/video_audit_client_test.py -v 2>&1 | tee "$RUNNER_TEMP/monitoria-video-audit-python.log"
+          grep -E '^Ran 4 tests in ' "$RUNNER_TEMP/monitoria-video-audit-python.log"
+          grep -Fx 'OK' "$RUNNER_TEMP/monitoria-video-audit-python.log"
       - name: Native PostgreSQL 17.6 Avisos financial and security regressions
         if: steps.scope.outputs.qualify == 'true'
         run: time bash tests/avisos-postgres/run.sh
