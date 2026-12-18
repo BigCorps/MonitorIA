@@ -5,7 +5,7 @@ import { getAuthorizedPdvBranches } from "./authorized-terminals";
 import { decryptPdvCredentials,getOfficialPdvCredentials } from "./credentials";
 import { pdvMayStartWithCamera, uniquePdvTerminalCameraKeys } from "./monitoring-visibility";
 import { nextLivePdvWindow } from "./live-window";
-import { makePdvInternalQueue,makePdvGlobalReadBudget,type PdvInternalRpc } from "./supabase-rpc-adapter";
+import { makePdvInternalQueue,makePdvGlobalReadBudget,makePdvScopedReadBudget,type PdvInternalRpc } from "./supabase-rpc-adapter";
 import { executePdvSyncBatch } from "./live-sync";
 
 export type PdvCycleResult=Readonly<{
@@ -305,18 +305,16 @@ async function runPdvBranchMonitoringCycle(additional?: AdditionalOfficialBranch
   
   }
 
-  const globalBudget=makePdvGlobalReadBudget(rpc,org);
+  // Configured official branches combine the existing revision gate and global
+  // reservation in one DB call per attempt. Legacy pilot stays on its RPC.
+  const globalBudget=additional
+    ? makePdvScopedReadBudget(rpc,org,{branchId:branch,updatedAt:additional.updatedAt})
+    : makePdvGlobalReadBudget(rpc,org);
   const reserve=async()=>{
     // Uma só vaga por HTTP; se outra câmera acabou de consumir a vaga,
     // aguarda brevemente em vez de marcar venda como falha.
     for(let attempt=0;attempt<4;attempt++){
       try{
-        if(additional){
-          const current=await admin.from("pdv_legal_official_branches").select("branch_code")
-            .eq("organization_id",org).eq("branch_code",branch).eq("status","enabled")
-            .eq("updated_at",additional.updatedAt).maybeSingle();
-          if(current.error||!current.data)throw new Error("pdv_lease_lost");
-        }
         await globalBudget();return;
       }catch(error){
         if(!(error instanceof Error)||error.message!=="pdv_rate_limited"||attempt===3)

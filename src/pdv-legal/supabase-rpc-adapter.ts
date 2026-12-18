@@ -13,7 +13,8 @@ export type PdvInternalRpc = (
     | "pdv_legal_renew_batch_lease"
     | "pdv_legal_release_failed_batch"
     | "pdv_legal_commit_prepared_batch"
-    | "pdv_legal_try_reserve_read_slot",
+    | "pdv_legal_try_reserve_read_slot"
+    | "pdv_legal_try_reserve_scoped_read_slot",
   args: Readonly<Record<string, string | number | readonly object[]>>,
 ) => Promise<{ data: unknown; error: unknown }>;
 
@@ -106,5 +107,26 @@ export function makePdvGlobalReadBudget(rpc:PdvInternalRpc,organizationId:string
   return async function acquireGlobalReadSlot():Promise<void>{
     const raw=await call(rpc,"pdv_legal_try_reserve_read_slot",{p_organization_id:organizationId});
     if(raw!==true)throw new Error(raw===false?"pdv_rate_limited":"pdv_rpc_response_invalid");
+  };
+}
+
+/** Official configured branches must revalidate the exact enabled revision on every attempt. */
+export function makePdvScopedReadBudget(
+  rpc: PdvInternalRpc, organizationId: string, scope: Readonly<{branchId: string; updatedAt: string}>,
+) {
+  if (!uuid.test(organizationId) || !/^[1-9]\d{0,9}$/.test(scope.branchId) ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/i.test(scope.updatedAt) || !Number.isFinite(Date.parse(scope.updatedAt)))
+    fail("pdv_rpc_scope_invalid");
+  return async function acquireScopedReadSlot(): Promise<void> {
+    // Preserve the original revision string (Postgres timestamps may contain
+    // microseconds); do not round it through Date.toISOString().
+    const raw = await call(rpc, "pdv_legal_try_reserve_scoped_read_slot", {
+      p_organization_id: organizationId, p_branch_code: scope.branchId,
+      p_expected_updated_at: scope.updatedAt,
+    });
+    if (raw === "reserved") return;
+    if (raw === "lease_lost") fail("pdv_lease_lost");
+    if (raw === "rate_limited") fail("pdv_rate_limited");
+    fail("pdv_rpc_response_invalid");
   };
 }
