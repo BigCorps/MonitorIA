@@ -42,11 +42,45 @@ type Props = {
   }) => void;
 };
 
-export function RepairDiscoveryPanel({
+export function RepairDiscoveryPanel(props: Props) {
+  const [attempt, setAttempt] = useState(0);
+  const [cameraCount, setCameraCount] = useState(
+    String(Math.max(props.defaultCameraCount, 1)),
+  );
+  const [username, setUsername] = useState("admin");
+
+  // Remount only the discovery attempt, not the pairing flow. Old action
+  // results, polling, and password input must not survive a new attempt.
+  return (
+    <RepairDiscoveryAttempt
+      key={`${props.agentId}:${attempt}`}
+      {...props}
+      cameraCount={cameraCount}
+      username={username}
+      setCameraCount={setCameraCount}
+      setUsername={setUsername}
+      onRetry={() => setAttempt((value) => value + 1)}
+    />
+  );
+}
+
+type AttemptProps = Props & {
+  cameraCount: string;
+  username: string;
+  setCameraCount: (value: string) => void;
+  setUsername: (value: string) => void;
+  onRetry: () => void;
+};
+
+function RepairDiscoveryAttempt({
   agentId,
-  defaultCameraCount,
   onCompleted,
-}: Props) {
+  cameraCount,
+  username,
+  setCameraCount,
+  setUsername,
+  onRetry,
+}: AttemptProps) {
   const [
     state,
     formAction,
@@ -81,6 +115,8 @@ export function RepairDiscoveryPanel({
           typeof setTimeout
         >
       | null = null;
+
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
     async function check() {
       try {
@@ -122,38 +158,20 @@ export function RepairDiscoveryPanel({
           }
         }
 
-        return next.status;
+        if (["completed", "failed", "expired", "canceled"].includes(next.status)) {
+          return;
+        }
       } catch {
-        return "unknown" as const;
+        // A temporary failure must not force another pairing.
       }
+      if (!cancelled) pollTimer = setTimeout(() => void check(), 2_000);
     }
 
     void check();
 
-    const timer =
-      window.setInterval(
-        async () => {
-          const current =
-            await check();
-          if (
-            [
-              "completed",
-              "failed",
-              "expired",
-              "canceled",
-            ].includes(current)
-          ) {
-            window.clearInterval(
-              timer,
-            );
-          }
-        },
-        2_000,
-      );
-
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      if (pollTimer) clearTimeout(pollTimer);
       if (completionTimer) {
         clearTimeout(
           completionTimer,
@@ -255,7 +273,7 @@ export function RepairDiscoveryPanel({
       status.connected +
       status.alreadyConnected;
     const missing = Math.max(
-      status.cameraCountHint -
+      Math.max(status.cameraCountHint, 1) -
         totalConnected,
       0,
     );
@@ -379,34 +397,38 @@ export function RepairDiscoveryPanel({
           </ul>
         ) : null}
 
-        {totalConnected > 0 &&
-        missing > 0 ? (
-          <div
-            className={
-              discoveryStyles.actions
-            }
-          >
-            <button
-              type="button"
-              className={
-                discoveryStyles.primary
-              }
-              onClick={() =>
-                onCompleted({
-                  connected:
-                    status.connected,
-                  alreadyConnected:
-                    status.alreadyConnected,
-                })
-              }
-            >
-              Continuar com{" "}
-              {totalConnected}{" "}
-              {totalConnected === 1
-                ? "câmera"
-                : "câmeras"}
-            </button>
-          </div>
+        {status.status !== "completed" || missing > 0 ? (
+          <>
+            <p className={discoveryStyles.hint}>
+              Confira o usuário e a senha ONVIF/RTSP. Você pode procurar
+              novamente sem gerar outro código de conexão. As câmeras já
+              associadas permanecem no local.
+            </p>
+            <div className={discoveryStyles.actions}>
+              {totalConnected > 0 ? (
+                <button
+                  type="button"
+                  className={discoveryStyles.primary}
+                  onClick={() =>
+                    onCompleted({
+                      connected: status.connected,
+                      alreadyConnected: status.alreadyConnected,
+                    })
+                  }
+                >
+                  Continuar com {totalConnected}{" "}
+                  {totalConnected === 1 ? "câmera" : "câmeras"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={totalConnected > 0 ? discoveryStyles.secondary : discoveryStyles.primary}
+                onClick={onRetry}
+              >
+                Tentar novamente
+              </button>
+            </div>
+          </>
         ) : null}
       </div>
     );
@@ -468,10 +490,8 @@ export function RepairDiscoveryPanel({
             name="cameraCount"
             min={1}
             max={64}
-            defaultValue={Math.max(
-              defaultCameraCount,
-              1,
-            )}
+            value={cameraCount}
+            onChange={(event) => setCameraCount(event.target.value)}
             required
           />
         </label>
@@ -488,7 +508,8 @@ export function RepairDiscoveryPanel({
             type="text"
             name="username"
             autoComplete="off"
-            defaultValue="admin"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
             required
           />
         </label>
