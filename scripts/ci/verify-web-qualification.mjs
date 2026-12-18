@@ -76,9 +76,16 @@ export async function verifyProductionQualification(sha, request = fetch, expect
   const statuses = currentStatus?.statuses;
   const approval = Array.isArray(statuses)
     ? statuses.filter(status => status?.context === "monitoria/web-production-sha") : [];
-  if (currentStatus?.sha !== sha || approval.length !== 1 || approval[0].state !== "success"
-      || approval[0].target_url !== `https://github.com/${repository}/actions/runs/${run.id}`
-      || approval[0].creator?.login !== "github-actions[bot]") {
+  // The request URL is already bound to the verified SHA. Some representations
+  // omit redundant SHA and creator metadata. The verified official workflow,
+  // attempt and reporter job are the primary provenance; reject contradictions.
+  const returnedSha = currentStatus?.sha;
+  const actor = approval[0]?.creator?.login;
+  const shaMatches = returnedSha == null || returnedSha === sha;
+  const actorMatches = actor == null || actor === "github-actions[bot]";
+  const runMatches = approval[0]?.target_url === `https://github.com/${repository}/actions/runs/${run.id}`;
+  if (!shaMatches || approval.length !== 1 || approval[0].state !== "success" || !runMatches || !actorMatches) {
+    console.error(`Qualification metadata: sha=${returnedSha == null ? "absent" : shaMatches ? "match" : "mismatch"}, contexts=${approval.length}, success=${approval[0]?.state === "success"}, run=${runMatches}, creator=${actor == null ? "absent" : actorMatches ? "match" : "mismatch"}`);
     throw Error("The current exact-SHA GitHub qualification status is absent, invalid or withdrawn");
   }
   return run.id;

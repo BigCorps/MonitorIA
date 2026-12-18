@@ -220,6 +220,7 @@ export function productionReleaseServices(env, request = fetch) {
           || !["deployment-alias", "deployment-promotion"].includes(check.blocks)
           || check.source?.kind !== "git-provider" || check.source.provider !== "github"
           || check.source.externalCheckName !== qualificationContext) {
+        console.error(`Vercel check policy: activeProduction=${active.length}, projectMatches=${check?.projectId === projectId}, blocking=${["deployment-alias", "deployment-promotion"].includes(check?.blocks)}, github=${check?.source?.kind === "git-provider" && check?.source?.provider === "github"}, contextMatches=${check?.source?.externalCheckName === qualificationContext}`);
         throw Error("Unexpected Vercel production check policy; refusing publication");
       }
     },

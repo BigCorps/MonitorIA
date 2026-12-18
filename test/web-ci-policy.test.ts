@@ -78,6 +78,11 @@ test("the Vercel build requires independently verified Actions evidence for prot
     };
   }
   assert.equal(await verifyProductionQualification(sha, github()), 123);
+  const minimalStatus = { context: status.context, state: status.state, target_url: status.target_url };
+  for (const response of [{ statuses: [minimalStatus] }, { sha, statuses: [minimalStatus] }, { statuses: [status] }]) {
+    assert.equal(await verifyProductionQualification(sha, github([run], [job, reporter], main, response)), 123);
+    await assert.rejects(verifyProductionQualification(sha, github([run], [job], main, response)), /was not reported/);
+  }
   const manual = [{ ...run, event: "workflow_dispatch" }];
   await assert.rejects(verifyProductionQualification(sha, github(manual)), /did not verify the protected main/);
   const manualJob = { ...job, steps: [...steps, { name: "Check the requalification target", conclusion: "success" }] };
