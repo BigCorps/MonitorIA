@@ -167,7 +167,7 @@ export default function VmpayTutorialPage() {
                   key={id}
                   title={`Acessar ${documentTitle}`}
                   href={`${vmpayDocumentBasePath}/${id}`}
-                  description="Área autenticada. Disponível após liberação pelo suporte."
+                  description="Download do PDF original para clientes autenticados."
                 />
               ))}
             </ul>
