@@ -128,29 +128,7 @@ export function AdminShell({
   );
 }
 
-export function AdminMetric({
-  title,
-  value,
-  subtitle,
-  emphasized = false,
-}: {
-  title: string;
-  value: ReactNode;
-  subtitle?: string;
-  emphasized?: boolean;
-}) {
-  return (
-    <article
-      className={`${styles.metricCard} ${
-        emphasized ? styles.metricCardEmphasized : ""
-      }`}
-    >
-      <span>{title}</span>
-      <strong>{value}</strong>
-      {subtitle ? <small>{subtitle}</small> : null}
-    </article>
-  );
-}
+export { AdminMetric } from "./admin-metric";
 
 export function RelativeTime({ value }: { value: string | null }) {
   if (!value) return <>—</>;

@@ -3,7 +3,7 @@ import {notFound,redirect} from "next/navigation";
 import {requireAuthenticatedUser} from "@/src/lib/auth";
 import {loadRecentModuleSales} from "@/src/lib/pdv-module-sales-data";
 import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
-import {getOrganizationCameras,getCurrentOrganization} from "@/src/lib/dashboard-data";
+import {getOrganizationSetupCameras,getCurrentOrganization} from "@/src/lib/dashboard-data";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {evidenceContext,evidenceListHref,evidenceWindow} from "@/src/lib/evidence-navigation-context";
@@ -69,7 +69,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   toIso:new Date(timestamp+120001).toISOString(),
  });
  const localKey=/^(?:syndata:[a-f0-9-]{36}:\d{1,120}|onii:[a-f0-9-]{36}:[a-f0-9]{24})$/i.test(key);
- const localCameras=localKey?await getOrganizationCameras(org.id):[];
+ const localCameras=localKey?await getOrganizationSetupCameras(org.id):[];
  const local=localKey?await loadRecentModuleSales({organizationId:org.id,cameraIds:localCameras.map(c=>c.id),from:new Date(timestamp-120000).toISOString(),to:new Date(timestamp+120001).toISOString()}):{sales:[]};
  const localSales=local.sales.flatMap(s=>{const item=localMonitoringSale(s,localCameras.find(c=>c.id===s.cameraId)?.name??"Câmera");return item?[item]:[];});
  const sale=(localKey?localSales:snapshot.connected?snapshot.sales:[]).find(item=>item.key===key&&Math.abs(Date.parse(item.receivedAt)-timestamp)<1000);
@@ -79,7 +79,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     fields[2]!==sale.terminalId||!fields[3]||fields[3].length>200))notFound();
 
  const context=evidenceContext(params),window=evidenceWindow(context);
- const cameras=window?await getOrganizationCameras(org.id):[];
+ const cameras=window?(localKey?localCameras:await getOrganizationSetupCameras(org.id)):[];
  const selected=parseCameraSelection(context.get("cameras")??context.get("camera")??undefined,cameras);
  const scope=cameras.filter(c=>(!context.get("site")||c.siteId===context.get("site"))&&(!selected.length||selected.includes(c.id)));
  const [itemsResult,visualMap,navigation]=await Promise.all([

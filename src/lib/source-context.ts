@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createClient } from "@/src/lib/supabase/server";
 import {
   EMPTY_SOURCE_CONTEXT,
@@ -67,3 +68,7 @@ export async function getOrganizationSourceContext(
     ).length,
   };
 }
+
+// React render cache only: layout and overview share this read within one request.
+// No persistent cache, no auth/entitlement decision, and organization is the key.
+export const getDashboardSourceContext = cache(getOrganizationSourceContext);
