@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
-import { globSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import test from "node:test";
-import { shouldSkipVercel, webScope } from "../scripts/ci/web-change-scope.mjs";
+import { shouldQualifyWeb, shouldSkipVercel, webScope } from "../scripts/ci/web-change-scope.mjs";
 import { verifyProductionQualification } from "../scripts/ci/verify-web-qualification.mjs";
 
 const read = (path: string) => readFileSync(new URL(path, new URL("../", import.meta.url)), "utf8");
@@ -37,13 +42,19 @@ test("the Vercel build requires independently verified Actions evidence for prot
     workflow_id: 353486082, head_repository: repository, repository,
   };
   const steps = [
+    "Checkout the candidate SHA", "Setup Node.js 22", "Record toolchain", "Install and audit cached package integrity",
+    "Setup Python for the ONNX test", "Install real-media test dependencies",
     "Verify and prepare web components and all test profiles", "TypeScript check",
     "Full suite with all real-media and Docker profiles",
     "Native PostgreSQL 17.6 Avisos financial and security regressions",
     "Production build with the verified components", "Record the qualified source",
   ].map(name => ({ name, conclusion: "success" }));
   const job = { name: "MonitorIA Web Review", head_sha: sha, run_id: 123, conclusion: "success", steps };
-  function github(candidate = [run], recordedJobs = [job], branch = main): typeof fetch {
+  const reporter = {
+    name: "Publish production qualification status", head_sha: sha, run_id: 123, conclusion: "success",
+    steps: [{ name: "Report success for the exact SHA", conclusion: "success" }],
+  };
+  function github(candidate = [run], recordedJobs = [job, reporter], branch = main): typeof fetch {
     return async (input, options) => {
       assert.ok(input instanceof URL);
       assert.equal(input.origin, "https://api.github.com");
@@ -53,7 +64,7 @@ test("the Vercel build requires independently verified Actions evidence for prot
       if (input.pathname.endsWith("/actions/workflows/validate-web.yml/runs")) {
         assert.equal(input.searchParams.get("head_sha"), sha);
         assert.equal(input.searchParams.get("branch"), "main");
-        assert.equal(input.searchParams.get("event"), "push");
+        assert.equal(input.searchParams.has("event"), false);
         return Response.json({ workflow_runs: candidate });
       }
       assert.ok(input.pathname.endsWith("/actions/runs/123/attempts/2/jobs"), input.pathname);
@@ -61,9 +72,17 @@ test("the Vercel build requires independently verified Actions evidence for prot
     };
   }
   assert.equal(await verifyProductionQualification(sha, github()), 123);
+  const manual = [{ ...run, event: "workflow_dispatch" }];
+  await assert.rejects(verifyProductionQualification(sha, github(manual)), /did not verify the protected main/);
+  const manualJob = { ...job, steps: [...steps, { name: "Check the requalification target", conclusion: "success" }] };
+  assert.equal(await verifyProductionQualification(sha, github(manual, [manualJob, reporter]), 123), 123);
+  await assert.rejects(verifyProductionQualification(sha, github(), 456), /No completed/);
+  await assert.rejects(verifyProductionQualification(sha, github([run], [job])), /was not reported/);
+  await assert.rejects(verifyProductionQualification(sha, github([{ ...run, event: "workflow_dispatch" }], [{ ...job, steps: [] }, reporter])), /without all qualification steps/);
   await assert.rejects(verifyProductionQualification(sha, github([], [])), /No completed web qualification/);
   for (const changed of [
     { head_sha: differentSha }, { event: "pull_request" }, { head_branch: "staging" },
+    { event: "workflow_dispatch", head_branch: "perf/phase2-2b-web-ci" },
     { conclusion: "failure" }, { workflow_id: 42 }, { head_repository: { id: 42 } },
   ]) {
     await assert.rejects(verifyProductionQualification(sha, github([{ ...run, ...changed }])), /No completed web qualification/);
@@ -95,12 +114,30 @@ test("Vercel skips technical branches and unchanged or documentation-only deploy
     return ["docs/report.md"];
   };
   assert.equal(shouldSkipVercel({ branch: "perf/phase2-2b-web-ci", base, head }, () => ["app/page.tsx"]), true);
-  assert.equal(shouldSkipVercel({ branch: "main", base, head }, compare), true);
+  assert.equal(shouldSkipVercel({ branch: "main", base, head, published: base }, compare), true);
+  assert.equal(shouldSkipVercel({ branch: "main", base, head }), false);
   assert.equal(shouldSkipVercel({ branch: "staging", base, head }, () => []), true);
   assert.equal(shouldSkipVercel({ branch: "staging", base, head }, () => ["app/page.tsx"]), false);
   assert.equal(shouldSkipVercel({ branch: "", base, head }, compare), false);
   assert.equal(shouldSkipVercel({ branch: "main", base: "", head }), false);
   assert.equal(shouldSkipVercel({ branch: "main", base, head }, () => { throw Error("unavailable base"); }), false);
+});
+
+test("main qualifies the pending production diff even when the push only edits docs", () => {
+  const published = "a".repeat(40);
+  const base = "b".repeat(40);
+  const head = "c".repeat(40);
+  const context = { event: "push", published, base, head };
+  const pending = (from: string, to: string) => {
+    assert.equal(to, head);
+    return from === published ? ["app/page.tsx", "docs/runbook.md"] : ["docs/runbook.md"];
+  };
+  assert.equal(shouldQualifyWeb(context, pending), true);
+  assert.equal(shouldSkipVercel({ ...context, branch: "main" }, pending), false);
+  assert.equal(shouldQualifyWeb({ ...context, published: base }, pending), false);
+  assert.equal(shouldQualifyWeb({ ...context, event: "pull_request" }, pending), false);
+  assert.equal(shouldQualifyWeb({ ...context, event: "workflow_dispatch", published: base }, pending), true);
+  assert.equal(shouldQualifyWeb({ ...context, published: undefined }), true);
 });
 
 test("only an exact successful main qualification reports the production commit status", () => {
@@ -121,11 +158,74 @@ test("only an exact successful main qualification reports the production commit 
     previous = current;
   }
   assert.doesNotMatch(qualification, /continue-on-error|statuses: write/);
-  assert.match(publish, /github\.event_name == 'push'/);
+  assert.match(publish, /github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'/);
+  assert.match(publish, /github\.ref_protected/);
+  assert.match(qualification, /Check the requalification target/);
+  assert.match(qualification, /PUBLISHED_SHA: \$\{\{ steps\.production\.outputs\.sha \}\}/);
   assert.match(publish, /github\.ref == 'refs\/heads\/main'/);
   assert.match(publish, /needs\.validate-web\.result == 'success'/);
   assert.match(publish, /needs\.validate-web\.outputs\.qualified_sha == github\.sha/);
   assert.match(publish, /repos\/BigCorps\/MonitorIA\/statuses\/\$GITHUB_SHA/);
   assert.match(publish, /context=monitoria\/web-production-sha/);
   assert.doesNotMatch(publish, /actions\/checkout|continue-on-error|client_payload/);
+});
+
+
+test("web scope includes the direct and transitive Agent imports resolved by the web build", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const files = globSync(["app/**/*.{ts,tsx,js,mjs}", "src/**/*.{ts,tsx,js,mjs}",
+    "next.config.ts", "scripts/eval-deepinfra-camera-sample.ts"], { cwd: root });
+  const config = ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile);
+  assert.equal(config.error, undefined);
+  const { options } = ts.convertCompilerOptionsFromJson(config.config.compilerOptions, root);
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const file of files) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const absolute = join(root, file);
+    for (const { fileName } of ts.preProcessFile(readFileSync(absolute, "utf8"), true, true).importedFiles) {
+      const imported = ts.resolveModuleName(fileName, absolute, options, ts.sys).resolvedModule;
+      if (!imported || imported.isExternalLibraryImport) continue;
+      const path = relative(root, imported.resolvedFileName).split(sep).join("/");
+      if (path.startsWith("../") || path.startsWith("node_modules/")) continue;
+      if (path.startsWith("agent/")) {
+        assert.deepEqual(webScope([path]), { qualify: true, deploy: true }, path);
+        shared.add(path);
+      }
+      files.push(path);
+    }
+  }
+  assert.ok(shared.has("agent/src/vip-mosaic/layout.ts"));
+  assert.ok(shared.has("agent/src/v107/rtmp-capability.ts"));
+});
+
+test("the CI entry point walks the real Git diff through a failed web deployment and a following docs commit", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "monitoria-release-history-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("config", "user.name", "MonitorIA Test");
+  git("config", "user.email", "ci@example.test");
+  git("config", "commit.gpgsign", "false");
+  const write = (path: string, value: string) => {
+    mkdirSync(join(cwd, path, ".."), { recursive: true });
+    writeFileSync(join(cwd, path), value);
+  };
+  const commit = (message: string) => {
+    git("add", ".");
+    git("commit", "-qm", message);
+    return git("rev-parse", "HEAD");
+  };
+  write("app/page.tsx", "published");
+  const published = commit("published");
+  write("app/page.tsx", "awaiting successful publication");
+  const failed = commit("web build failed before reaching the alias");
+  write("docs/runbook.md", "documentation");
+  const docs = commit("docs");
+  const scope = (base: string) => execFileSync(process.execPath, [
+    fileURLToPath(new URL("../scripts/ci/web-change-scope.mjs", import.meta.url)), "ci", failed, docs, base,
+  ], { cwd, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_NAME: "push" } }).trim();
+  assert.equal(scope(published), "qualify=true");
+  assert.equal(scope(failed), "qualify=false");
 });

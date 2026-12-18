@@ -1,1 +1,1 @@
-export function verifyProductionQualification(sha: string, request?: typeof fetch): Promise<number>;
+export function verifyProductionQualification(sha: string, request?: typeof fetch, expectedRunId?: number): Promise<number>;

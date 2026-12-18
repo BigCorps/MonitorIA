@@ -55,7 +55,7 @@ Este é o ordenamento operacional e de desenvolvimento decorrente das prioridade
 
 ### Continuidade do item B
 
-A Fase 2.2A homologou a base web. A Fase 2.2B prepara uma suíte por qualificação, cache verificado, autorização produtiva pelo SHA e filtros de build. O [registro operacional da Fase 2.2B](../operations/VERCEL-PHASE-2.2B-WEB-CI.md) contém as evidências e os procedimentos de ativação, hotfix e rollback. O item B fica aberto até comprovar a ativação e comparar os custos dos dois provedores.
+A Fase 2.2A homologou a base web. A revisão da Fase 2.2B prepara uma suíte por qualificação, cache verificado e autorização do SHA atual da `main`. A comparação acumulada parte dos domínios produtivos, de modo que documentação após um build pendente não perde a cobertura web. O workflow de requalificação usa a `main` protegida e a suíte integral. O coordenador serializado aproveita builds prontos quando possível e mantém intenções duráveis para evitar duplicatas e promoções antigas. O item B fica aberto até provar a ativação e comparar os custos dos dois provedores. [Evidências, hotfix e rollback](../operations/VERCEL-PHASE-2.2B-WEB-CI.md)
 
 ### Prioridade 3 — OpenAI Decisions API, antes de Frigate
 

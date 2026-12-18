@@ -28,13 +28,29 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check the requalification target
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REPOSITORY" = BigCorps/MonitorIA
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$(gh api repos/BigCorps/MonitorIA/branches/main --jq 'select(.protected == true) | .commit.sha')"
+      - name: Read the published production SHA
+        if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected
+        id: production
+        env:
+          VERCEL_API_TOKEN: ${{ secrets.MONITORIA_VERCEL_BASELINE_TOKEN }}
+          VERCEL_TEAM_ID: ${{ vars.MONITORIA_VERCEL_TEAM_ID }}
+        run: node scripts/ci/vercel-production.mjs >> "$GITHUB_OUTPUT"
       - name: Determine if web qualification is required
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PUBLISHED_SHA: ${{ steps.production.outputs.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          scope="$(node scripts/ci/web-change-scope.mjs ci "$BASE_SHA" "$GITHUB_SHA")"
+          scope="$(node scripts/ci/web-change-scope.mjs ci "$BASE_SHA" "$GITHUB_SHA" "$PUBLISHED_SHA")"
           [[ "$scope" = 'qualify=true' || "$scope" = 'qualify=false' ]]
           echo "$scope" >> "$GITHUB_OUTPUT"
       - name: Setup Node.js 22
@@ -116,8 +132,9 @@ jobs:
     name: Publish production qualification status
     needs: validate-web
     if: >-
-      github.repository == 'BigCorps/MonitorIA' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && needs.validate-web.result == 'success' &&
+      github.repository == 'BigCorps/MonitorIA' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' && github.ref_protected && needs.validate-web.result == 'success' &&
       needs.validate-web.outputs.qualified_sha == github.sha
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -131,6 +148,7 @@ jobs:
           QUALIFIED_SHA: ${{ needs.validate-web.outputs.qualified_sha }}
         run: |
           test "$QUALIFIED_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_SHA" = "$(gh api repos/BigCorps/MonitorIA/branches/main --jq 'select(.protected == true) | .commit.sha')"
           gh api --method POST "repos/BigCorps/MonitorIA/statuses/$GITHUB_SHA" \
             -f state=success \
             -f context=monitoria/web-production-sha \

@@ -1,0 +1,252 @@
+import { pathToFileURL } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
+import { changedPaths, webScope } from "./web-change-scope.mjs";
+import { verifyProductionQualification } from "./verify-web-qualification.mjs";
+import {
+  isDeploymentId, isSha, productionSource, projectId, readDeployment, readPublishedProduction, vercelClient,
+} from "./vercel-production.mjs";
+
+const stage = "monitoria-web-stage";
+const promotion = "monitoria-web-promote";
+const terminal = new Set(["ERROR", "CANCELED", "DELETED"]);
+const promotionActive = request => ["pending", "in-progress"].includes(request?.jobStatus);
+
+function readyToPromote(candidate) {
+  return candidate.readyState === "READY" && candidate.readySubstate === "STAGED"
+    && candidate.checksState === "completed" && candidate.checksConclusion === "succeeded";
+}
+
+function promotionFailed(intent, live, request) {
+  return request?.type === "promote" && ["failed", "skipped"].includes(request.jobStatus)
+    && request.toDeploymentId === intent.payload.deploymentId
+    && request.fromDeploymentId === intent.payload.fromDeploymentId
+    && request.requestedAt > intent.payload.previousRequestAt
+    && live?.id === intent.payload.fromDeploymentId;
+}
+
+// GitHub serializes this coordinator. Its journal also survives runner loss,
+// cancellation and an ambiguous response from Vercel.
+export async function releaseProduction(sha, runId, io) {
+  await io.verify(sha, runId);
+  await io.assertStagingOnly();
+  const live = await io.live();
+  const request = await io.lastAliasRequest();
+  const pending = await io.lastIntent(promotion);
+  if (pending && !pending.closed) {
+    if (live.id === pending.payload?.deploymentId && live.sha === pending.sha) {
+      await io.close(pending, "success");
+    } else if (promotionFailed(pending, live, request)) {
+      await io.close(pending, "failure");
+    } else {
+      throw Error("A prior production promotion is unresolved");
+    }
+  }
+  if (promotionActive(request)) throw Error("Vercel reports an active production promotion");
+  if (live.sha === sha || !io.hasDeployableChanges(live.sha, sha)) return "unchanged";
+
+  const stageIntent = await io.lastIntent(stage, sha);
+  const candidates = await io.candidates(sha);
+  const active = candidates.filter(candidate => !terminal.has(candidate.readyState));
+  if (active.length > 1) throw Error("More than one non-terminal deployment exists for this SHA");
+  let candidate = active[0];
+  let stageId = stageIntent?.id;
+  if (candidate && (!stageId || candidate.meta?.monitoriaReleaseIntent !== String(stageId))) {
+    throw Error("Existing deployment is not linked to this coordinator's stage intent");
+  }
+  if (stageIntent && !stageIntent.closed) {
+    const recovered = candidates.filter(item => item.meta?.monitoriaReleaseIntent === String(stageIntent.id));
+    if (recovered.length !== 1) throw Error("A prior deployment request for this SHA is unresolved");
+    await io.close(stageIntent, "success");
+  }
+  if (!candidate) {
+    if (stageIntent?.payload?.runId === runId) {
+      throw Error("A new full qualification is required to retry this deployment");
+    }
+    await io.verify(sha, runId);
+    await io.assertStagingOnly();
+    const intent = await io.open(stage, sha, { runId });
+    stageId = intent.id;
+    const id = await requestChange(io, intent, () => io.stage(sha, intent.id, candidates.length > 0));
+    candidate = await io.deployment(id, sha);
+    if (candidate.meta?.monitoriaReleaseIntent !== String(intent.id)) {
+      throw Error("Vercel did not identify the deployment with the recorded intent");
+    }
+    // If the result is lost before this write, the next run reconciles by intent ID.
+    await io.close(intent, "success");
+  }
+
+  await io.waitUntil(async () => {
+    candidate = await io.deployment(candidate.id, sha);
+    if (candidate.meta?.monitoriaReleaseIntent !== String(stageId)) throw Error("Staged deployment intent changed");
+    if (candidate.readyState === "BLOCKED") {
+      throw Error("Vercel blocked the staged deployment; waiting for provider resolution before any retry");
+    }
+    if (terminal.has(candidate.readyState) || ["failed", "canceled", "skipped"].includes(candidate.checksConclusion)) {
+      throw Error("The staged deployment or its Vercel checks failed");
+    }
+    return readyToPromote(candidate);
+  });
+
+  // Check again after the build and as close to promotion as possible.
+  await io.verify(sha, runId);
+  const current = await io.live();
+  if (current.id !== live.id || current.sha !== live.sha) {
+    throw Error("Production changed during the build; refusing to replace it");
+  }
+  const priorRequest = await io.lastAliasRequest();
+  if (promotionActive(priorRequest)) throw Error("Vercel reports an active production promotion");
+  const intent = await io.open(promotion, sha, {
+    deploymentId: candidate.id, fromDeploymentId: live.id, previousRequestAt: priorRequest?.requestedAt ?? 0, runId,
+  });
+  try {
+    await io.assertStagingOnly();
+    const staged = await io.deployment(candidate.id, sha);
+    if (staged.meta?.monitoriaReleaseIntent !== String(stageId) || !readyToPromote(staged)) {
+      throw Error("Deployment is no longer eligible for promotion");
+    }
+    await io.verify(sha, runId);
+    const before = await io.live();
+    if (before.id !== live.id || before.sha !== live.sha) throw Error("Production changed before promotion");
+  } catch (error) {
+    await io.close(intent, "failure");
+    throw error;
+  }
+  await requestChange(io, intent, () => io.promote(candidate.id));
+  await io.waitUntil(async () => {
+    // Domains may briefly disagree while the accepted promotion is in progress.
+    const published = await io.live().catch(() => null);
+    if (published?.id === candidate.id && published.sha === sha) return true;
+    if (promotionFailed(intent, published, await io.lastAliasRequest())) {
+      await io.close(intent, "failure");
+      throw Error("Vercel reported a failed production promotion");
+    }
+    return false;
+  });
+  await io.close(intent, "success");
+  return "published";
+}
+
+async function requestChange(io, intent, change) {
+  try {
+    return await change();
+  } catch (error) {
+    // These responses explicitly reject the request. Transport errors, conflicts,
+    // rate limits and ambiguous provider errors keep the durable intent open.
+    if ([400, 401, 403, 404, 422].includes(error.status)) await io.close(intent, "failure");
+    throw error;
+  }
+}
+
+function githubJournal(token, request) {
+  if (!token) throw Error("Missing GitHub release token");
+  return async (path, { query, body } = {}) => {
+    const url = new URL(`https://api.github.com/repos/BigCorps/MonitorIA/deployments${path}`);
+    url.search = new URLSearchParams(query).toString();
+    const response = await request(url, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json",
+        "Content-Type": "application/json", "X-GitHub-Api-Version": "2022-11-28",
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw Error(`GitHub release journal failed (HTTP ${response.status})`);
+    return response.json();
+  };
+}
+
+export function productionReleaseServices(env, request = fetch) {
+  const vercel = vercelClient({ token: env.VERCEL_API_TOKEN, teamId: env.VERCEL_TEAM_ID, request });
+  const journal = githubJournal(env.GH_TOKEN, request);
+  const environment = "monitoria-web-production-journal";
+  const project = () => vercel(`/v9/projects/${projectId}`, { query: { rollbackInfo: "true" } });
+
+  async function deployment(id, sha) {
+    const result = await readDeployment(vercel, id);
+    if (productionSource(result, id).sha !== sha || result.autoAssignCustomDomains !== false) {
+      throw Error("Deployment SHA or staged-domain policy does not match");
+    }
+    return result;
+  }
+
+  return {
+    verify: (sha, id) => verifyProductionQualification(sha, request, id),
+    async assertStagingOnly() {
+      const result = await project();
+      if (result.id !== projectId || result.autoAssignCustomDomains !== false) {
+        throw Error("Vercel must have automatic production domain assignment disabled");
+      }
+    },
+    async lastAliasRequest() { return (await project()).lastAliasRequest ?? null; },
+    live: () => readPublishedProduction(vercel),
+    hasDeployableChanges: (base, head) => webScope(changedPaths(base, head)).deploy,
+    async lastIntent(task, sha) {
+      const [intent] = await journal("", {
+        query: { task, environment, per_page: "1", ...(sha ? { sha } : {}) },
+      });
+      if (!intent) return null;
+      if (intent.task !== task || intent.environment !== environment || !isSha(intent.sha)
+          || (sha && intent.sha !== sha) || !Number.isSafeInteger(intent.id)) {
+        throw Error("GitHub release journal returned an unexpected record");
+      }
+      const [status] = await journal(`/${intent.id}/statuses`, { query: { per_page: "1" } });
+      return { ...intent, closed: ["success", "failure"].includes(status?.state) };
+    },
+    async open(task, sha, payload) {
+      const intent = await journal("", {
+        body: {
+          ref: sha, task, environment, payload, auto_merge: false,
+          required_contexts: ["monitoria/web-production-sha"], production_environment: false,
+        },
+      });
+      if (!Number.isSafeInteger(intent.id) || intent.sha !== sha) throw Error("Release intent was not recorded");
+      return intent;
+    },
+    async close(intent, state) {
+      await journal(`/${intent.id}/statuses`, { body: { state, auto_inactive: false } });
+    },
+    async candidates(sha) {
+      const page = await vercel("/v6/deployments", {
+        query: { projectId, sha, target: "production", limit: "100" },
+      });
+      if (page.pagination?.next) throw Error("Vercel deployment history is incomplete");
+      return Promise.all(page.deployments.map(item => {
+        if (item.state === "DELETED" && isDeploymentId(item.uid)) {
+          return { id: item.uid, readyState: "DELETED", meta: item.meta };
+        }
+        return deployment(item.uid, sha);
+      }));
+    },
+    async stage(sha, intentId, replacesFailedBuild) {
+      const created = await vercel("/v13/deployments", {
+        query: replacesFailedBuild ? { forceNew: "1" } : undefined,
+        body: {
+          name: "monitoria", project: projectId, target: "production",
+          autoAssignCustomDomains: false,
+          gitSource: { type: "github", repoId: 1315024254, ref: "main", sha },
+          meta: { monitoriaReleaseIntent: String(intentId) },
+        },
+      });
+      return created.id;
+    },
+    deployment,
+    promote: id => vercel(`/v10/projects/${projectId}/promote/${id}`, { body: {} }),
+    async waitUntil(read) {
+      const deadline = Date.now() + 8 * 60_000;
+      do {
+        if (await read()) return;
+        await sleep(5_000);
+      } while (Date.now() < deadline);
+      throw Error("Timed out waiting for Vercel; the deployment or promotion may still be in progress");
+    },
+  };
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const sha = process.env.RELEASE_SHA;
+  const runId = Number(process.env.QUALIFICATION_RUN_ID);
+  if (!isSha(sha) || !Number.isSafeInteger(runId) || runId <= 0) throw Error("Invalid release candidate");
+  console.log(`MonitorIA ${sha}: ${await releaseProduction(sha, runId, productionReleaseServices(process.env))}`);
+}

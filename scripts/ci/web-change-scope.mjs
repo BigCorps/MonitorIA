@@ -4,7 +4,9 @@ import { pathToFileURL } from "node:url";
 const sha = /^[a-f0-9]{40}$/;
 const documentation = /^(?:docs\/|[^/]+\.md$)/i;
 const nativeOnly = /^(?:installer|packaging|agent)\//;
-const sharedAgent = /^agent\/src\/(?:vip-mosaic|v107)\//;
+// Next imports Agent source directly. Include its entire source root so a
+// transitive import or a new module-resolution candidate is never filtered out.
+const sharedAgent = /^agent\/(?:src\/|(?:package\.json|[jt]sconfig(?:\.[^/]+)?\.json)$)/;
 const ciOnly = /^(?:\.github|test|tests)\//;
 
 export function webScope(paths) {
@@ -26,20 +28,31 @@ export function changedPaths(base, head) {
   }).split("\0").filter(Boolean);
 }
 
-export function shouldSkipVercel({ branch, base, head }, pathsBetween = changedPaths) {
+export function shouldSkipVercel({ branch, base, head, published }, pathsBetween = changedPaths) {
   // On a recognized git ref, block automatic previews outside staging.
   // Missing Git metadata is handled conservatively; Deployment Checks still guard production.
   if (branch && branch !== "main" && branch !== "staging") return true;
   if (!branch) return false;
   try {
-    return !webScope(pathsBetween(base, head)).deploy;
+    return !webScope(pathsBetween(branch === "main" ? published : base, head)).deploy;
   } catch {
     return false;
   }
 }
 
+export function shouldQualifyWeb({ event, base, head, published }, pathsBetween = changedPaths) {
+  if (event === "workflow_dispatch") return true;
+  try {
+    // Keep per-push CI coverage even if the resulting deployable tree equals production.
+    return webScope(pathsBetween(base, head)).qualify
+      || (event === "push" && webScope(pathsBetween(published, head)).deploy);
+  } catch {
+    return true;
+  }
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const [mode, base, head] = process.argv.slice(2);
+  const [mode, base, head, published] = process.argv.slice(2);
   if (mode === "vercel") {
     const skip = shouldSkipVercel({
       branch: process.env.VERCEL_GIT_COMMIT_REF,
@@ -49,12 +62,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     console.log(skip ? "MonitorIA: deployment skipped" : "MonitorIA: deployment eligible for build");
     process.exitCode = skip ? 0 : 1;
   } else if (mode === "ci") {
-    let qualify = true;
-    try {
-      qualify = webScope(changedPaths(base ?? "", head ?? "")).qualify;
-    } catch {
-      console.error("Unable to determine the full change scope. Running web qualification.");
-    }
+    const qualify = shouldQualifyWeb({ event: process.env.GITHUB_EVENT_NAME, base, head, published });
     console.log(`qualify=${qualify}`);
   } else {
     throw new Error("Expected ci or vercel");

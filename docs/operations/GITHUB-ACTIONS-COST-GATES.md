@@ -24,7 +24,7 @@
 
 ## Qualificação web e filtros da Fase 2.2B
 
-- A classificação considera o conteúdo do diff. Documentação e código nativo sem dependência web recebem o check barato. O CI completo cobre testes, workflows e módulos compartilhados que entram no bundle web, inclusive os do Mosaico VIP e do RTMP.
+- O PR classifica o conteúdo do diff e conserva o check barato para documentação ou código nativo independente. Na `main`, a qualificação também considera o diff desde o SHA servido nos domínios, com suíte completa se essa base não puder ser comprovada. O CI cobre testes, workflows e o grafo de módulos web compartilhados em `agent/src`, inclusive Mosaico VIP e RTMP.
 - Mudança só no backend, nas APIs de PDV ou nos seus testes recebe a cobertura do CI web. O Linux PDV conserva o gatilho para mudanças no Agent além do modo manual. A matriz Gate 1 acompanha as primitivas e o contrato HTTP de PoP com paths específicos.
 - O prebuild legado continua como fallback. A troca do comando de produção exige provar o vínculo entre SHA, CI e autorização de domínio, conforme o [guia de ativação e rollback](VERCEL-PHASE-2.2B-WEB-CI.md).
 

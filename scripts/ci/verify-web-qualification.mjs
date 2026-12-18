@@ -5,7 +5,14 @@ const repository = "BigCorps/MonitorIA";
 const repositoryId = 1315024254;
 const workflow = "validate-web.yml";
 const workflowId = 353486082;
+const productionEvents = new Set(["push", "workflow_dispatch"]);
 const qualifiedSteps = [
+  "Checkout the candidate SHA",
+  "Setup Node.js 22",
+  "Record toolchain",
+  "Install and audit cached package integrity",
+  "Setup Python for the ONNX test",
+  "Install real-media test dependencies",
   "Verify and prepare web components and all test profiles",
   "TypeScript check",
   "Full suite with all real-media and Docker profiles",
@@ -15,7 +22,7 @@ const qualifiedSteps = [
 ];
 const validSha = /^[a-f0-9]{40}$/;
 
-export async function verifyProductionQualification(sha, request = fetch) {
+export async function verifyProductionQualification(sha, request = fetch, expectedRunId) {
   if (!validSha.test(sha)) throw Error("Missing or invalid production SHA");
 
   // MonitorIA is public. Read Actions metadata without a deploy credential.
@@ -29,7 +36,7 @@ export async function verifyProductionQualification(sha, request = fetch) {
     return response.json();
   }
 
-  const query = new URLSearchParams({ branch: "main", event: "push", head_sha: sha });
+  const query = new URLSearchParams({ branch: "main", head_sha: sha });
   const [main, { workflow_runs: runs }] = await Promise.all([
     github("branches/main"),
     github(`actions/workflows/${workflow}/runs?${query}`),
@@ -38,11 +45,12 @@ export async function verifyProductionQualification(sha, request = fetch) {
     throw Error("Production requires the current protected main SHA");
   }
 
-  const run = runs.find(candidate => candidate.head_sha === sha && candidate.event === "push"
+  const run = runs.find(candidate => candidate.head_sha === sha && productionEvents.has(candidate.event)
     && candidate.head_branch === "main" && candidate.path === `.github/workflows/${workflow}`
     && candidate.workflow_id === workflowId
     && candidate.repository?.id === repositoryId && candidate.head_repository?.id === repositoryId);
   if (run?.status !== "completed" || run.conclusion !== "success"
+      || (expectedRunId !== undefined && run.id !== expectedRunId)
       || !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt)) {
     throw Error("No completed web qualification for this production SHA");
   }
@@ -51,6 +59,15 @@ export async function verifyProductionQualification(sha, request = fetch) {
     && job.run_id === run.id && job.head_sha === sha && job.conclusion === "success");
   if (!qualifiedSteps.every(name => qualification?.steps?.some(step => step.name === name && step.conclusion === "success"))) {
     throw Error("A successful run without all qualification steps cannot release production");
+  }
+  if (run.event === "workflow_dispatch" && !qualification.steps.some(step =>
+    step.name === "Check the requalification target" && step.conclusion === "success")) {
+    throw Error("The manual qualification did not verify the protected main target");
+  }
+  if (!jobs.some(job => job.name === "Publish production qualification status" && job.run_id === run.id
+      && job.head_sha === sha && job.conclusion === "success"
+      && job.steps?.some(step => step.name === "Report success for the exact SHA" && step.conclusion === "success"))) {
+    throw Error("The exact SHA was not reported by the production qualification workflow");
   }
   return run.id;
 }

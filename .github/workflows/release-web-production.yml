@@ -1,0 +1,69 @@
+name: Release qualified MonitorIA web
+on:
+  workflow_run:
+    workflows: [Validate Web App]
+    branches: [main]
+    types: [completed]
+permissions: {}
+jobs:
+  release:
+    name: Reconcile and promote production
+    if: >-
+      vars.MONITORIA_WEB_RELEASE_ENABLED == 'true' &&
+      github.repository == 'BigCorps/MonitorIA' &&
+      github.event.workflow_run.workflow_id == 353486082 &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    concurrency:
+      group: monitoria-vercel-production
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: monitoria-web-production
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
+    steps:
+      - name: Find the latest qualified protected main SHA
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current="$(gh api repos/BigCorps/MonitorIA/branches/main --jq 'select(.protected == true) | .commit.sha')"
+          [[ "$current" =~ ^[0-9a-f]{40}$ ]] || exit 0
+          # A completion wakes the coordinator. A stale event cannot crowd out
+          # the latest qualification when GitHub coalesces pending jobs.
+          run="$(gh api -X GET repos/BigCorps/MonitorIA/actions/workflows/validate-web.yml/runs \
+            -f branch=main -f head_sha="$current" \
+            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")][0] | select(.conclusion == "success") | [.id, .run_attempt] | @tsv')"
+          read -r run_id attempt <<< "$run"
+          [[ "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]] || exit 0
+          reported="$(gh api "repos/BigCorps/MonitorIA/actions/runs/$run_id/attempts/$attempt/jobs" \
+            --jq 'any(.jobs[]; .name == "Publish production qualification status" and .conclusion == "success")')"
+          [[ "$reported" == true ]] || exit 0
+          printf 'sha=%s\nrun_id=%s\n' "$current" "$run_id" >> "$GITHUB_OUTPUT"
+      - name: Checkout protected main workflow source
+        if: steps.current.outputs.sha != ''
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ steps.current.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Setup Node.js 22
+        if: steps.current.outputs.sha != ''
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Reconcile current qualification and production
+        if: steps.current.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ steps.current.outputs.sha }}
+          QUALIFICATION_RUN_ID: ${{ steps.current.outputs.run_id }}
+          VERCEL_API_TOKEN: ${{ secrets.MONITORIA_VERCEL_RELEASE_TOKEN }}
+          VERCEL_TEAM_ID: ${{ vars.MONITORIA_VERCEL_TEAM_ID }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          node scripts/ci/release-web-production.mjs
