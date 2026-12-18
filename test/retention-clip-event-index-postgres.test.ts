@@ -5,7 +5,7 @@ import test from "node:test";
 const migration = await readFile(new URL("../supabase/migrations/20261218202610_index_clip_requests_event_for_retention.sql", import.meta.url),"utf8");
 test("event FK index preserves lookup and targeted cascade, including rollback", async () => {
 const db = new PGlite();
-const rows=async(q: string)=>(await db.query(q)).rows;
+const rows=async(q: string)=>(await db.query<Record<string, unknown>>(q)).rows;
 try {
   await db.exec(`create table public.events(id uuid primary key, tenant int not null, expired boolean not null);
   create table public.clip_generation_requests (id int primary key, event_id uuid not null references public.events(id) on delete cascade, payload text not null);
