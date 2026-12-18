@@ -1,4 +1,5 @@
 import { prepareEventFramesForUpload } from "../evidence-budget.js";
+import {directEventPilotScope,tryDirectEventPilot} from "./direct-event-pilot.js";
 import { encodeInstallationProofHeader, signInstallationHttpRequest, type InstallationSigner } from "../v104/request-proof.js";
 import { getInstallationSigner, getReportedRuntimeVersion } from "../v104/signer-state.js";
 import { isTrustedV104AgentRedirect } from "../v104/redirect-policy.js";
@@ -185,35 +186,37 @@ export async function submitCameraEventV102(
 ): Promise<EventSubmissionResponse> {
   const prepared = await prepareEventFramesForUpload(ffmpegPath, event);
 
-  const submit = (
+  const submit = async (
     sessionId: string | null,
     recoveredAfterAgentRepair: boolean,
-  ) => requestAgentJsonV102<EventSubmissionResponse>(
-    baseUrl,
-    token,
-    `/api/agent/v2/cameras/${encodeURIComponent(event.cameraId)}/events`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
+  ): Promise<EventSubmissionResponse> => {
+    const envelope = {
+      eventId: event.eventId,
+      sessionId,
+      startedAt: event.startedAt,
+      endedAt: event.endedAt,
+      localMetrics: {
+        ...event.localMetrics,
+        ...prepared.diagnostics,
+        ...(recoveredAfterAgentRepair ? { captureSessionRecovery: "agent_repair" } : {}),
       },
-      body: JSON.stringify({
-        eventId: event.eventId,
-        sessionId,
-        startedAt: event.startedAt,
-        endedAt: event.endedAt,
-        localMetrics: {
-          ...event.localMetrics,
-          ...prepared.diagnostics,
-          ...(recoveredAfterAgentRepair
-            ? { captureSessionRecovery: "agent_repair" }
-            : {}),
-        },
-        frames: prepared.frames,
-      }),
-    },
-    90_000,
-  );
+      frames: prepared.frames,
+    };
+    const request = (path: string, body: unknown, timeoutMs: number) =>
+      requestAgentJsonV102<EventSubmissionResponse>(baseUrl, token, path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify(body),
+      }, timeoutMs);
+    const scope = directEventPilotScope(event.cameraId, normalizeAgentApiBaseUrl(baseUrl));
+    if (scope && !recoveredAfterAgentRepair) {
+      const direct = await tryDirectEventPilot(scope, envelope, request);
+      if (direct) return direct;
+      // Missing ticket, incomplete upload or lost confirmation: the exact prepared
+      // bytes and eventId go through the established durable Base64 path.
+    }
+    return request(`/api/agent/v2/cameras/${encodeURIComponent(event.cameraId)}/events`, envelope, 90_000);
+  };
 
   try {
     return await submit(event.sessionId ?? null, false);
@@ -227,3 +230,4 @@ export async function submitCameraEventV102(
     return submit(null, true);
   }
 }
+
