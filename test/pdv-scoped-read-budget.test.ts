@@ -59,7 +59,8 @@ test("isolated Postgres shares the existing org budget, rejects stale/paused/cro
     await db.exec("set role service_role");
     const reserve=async(o:string|null,b:string|null,r:string|null)=>
       (await db.query<{result:string}>("select public.pdv_legal_try_reserve_scoped_read_slot($1::uuid,$2,$3::timestamptz) as result",[o,b,r])).rows[0]?.result;
-    const budget=async()=> (await db.query("select next_allowed_at,updated_at,min_interval_ms from pdv_legal_read_budgets where organization_id=$1",[orgA])).rows[0];
+    const budget=async()=> (await db.query<{next_allowed_at:string;updated_at:string;min_interval_ms:number;interval_ms:string|null}>("select next_allowed_at::text as next_allowed_at,updated_at::text as updated_at,min_interval_ms,extract(epoch from (case when isfinite(next_allowed_at) then next_allowed_at-updated_at else null end))*1000 as interval_ms from pdv_legal_read_budgets where organization_id=$1",[orgA])).rows[0];
+    // Compare PostgreSQL timestamp text: the initial value is -infinity, not a JavaScript Date.
     const initial=await budget();
     for(const input of [[orgA,"99999",revision],[orgA,"12347",revision],[orgA,branch,"2026-12-18T15:00:00.123000+00:00"],[null,branch,revision],[orgA,null,revision],[orgA,branch,null]] as const)
       assert.equal(await reserve(input[0],input[1],input[2]),"lease_lost");
@@ -68,12 +69,20 @@ test("isolated Postgres shares the existing org budget, rejects stale/paused/cro
     assert.equal(await reserve(orgA,branch,revision),"reserved");
     const granted=await budget();
     assert.notDeepEqual(granted,initial);
+    assert.equal(Number(granted?.interval_ms),1100,"reservation advances the configured interval exactly");
+    // Keep the budget closed during assertions independently of shared-runner scheduling.
+    // The actual interval was verified above; only the isolated fixture clock boundary changes.
+    const closeWindow=()=>db.query("update pdv_legal_read_budgets set next_allowed_at=clock_timestamp()+interval '1 hour' where organization_id=$1",[orgA]);
+    await closeWindow();
+    const blocked=await budget();
     assert.equal(await reserve(orgA,"12346",revision),"rate_limited","second branch shares same global cap");
     const legacy=()=>db.query<{ok:boolean}>("select public.pdv_legal_try_reserve_read_slot($1::uuid) as ok",[orgA]).then(r=>r.rows[0]?.ok);
     assert.equal(await legacy(),false,"legacy and official share cap");
-    assert.deepEqual(await budget(),granted,"failed attempt must not extend budget");
+    assert.deepEqual(await budget(),blocked,"failed attempt must not extend budget");
     await db.query("update pdv_legal_read_budgets set next_allowed_at=clock_timestamp()-interval '1 second' where organization_id=$1",[orgA]);
     assert.equal(await legacy(),true);
+    assert.equal(Number((await budget())?.interval_ms),1100,"legacy advances the same interval");
+    await closeWindow();
     assert.equal(await reserve(orgA,branch,revision),"rate_limited");
     await db.query("update pdv_legal_official_branches set updated_at=clock_timestamp() where organization_id=$1 and branch_code=$2",[orgA,branch]);
     assert.equal(await reserve(orgA,branch,revision),"lease_lost","credential/config revision changed");
