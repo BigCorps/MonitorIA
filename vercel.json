@@ -101,5 +101,11 @@
       "path": "/api/cron/pdv-luna-overdue",
       "schedule": "* * * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "staging": true
+    }
+  }
 }
