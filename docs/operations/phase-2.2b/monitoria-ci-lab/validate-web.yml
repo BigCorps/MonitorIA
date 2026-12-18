@@ -1,0 +1,47 @@
+name: Validate Web App
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: monitoria-ci-lab-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate-web:
+    name: MonitorIA Web Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      qualified_sha: ${{ steps.qualification.outputs.sha }}
+    steps:
+      - name: Checkout the candidate SHA
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the requalification target
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_REF_PROTECTED" = "true"
+          test "$GITHUB_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected == true) | .commit.sha')"
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Validate the static fixture
+        run: |
+          grep -Fx '<title>MonitorIA CI Lab</title>' public/index.html
+          for script in scripts/ci/*.mjs; do node --check "$script"; done
+      - name: Record the qualified source
+        id: qualification
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code HEAD --
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"

@@ -1,0 +1,12 @@
+{
+  "name": "MonitorIA web production SHA",
+  "source": {
+    "kind": "git-provider",
+    "provider": "github",
+    "externalCheckName": "monitoria/web-production-sha"
+  },
+  "targets": ["production"],
+  "requires": "none",
+  "blocks": "deployment-promotion",
+  "timeout": 300
+}
