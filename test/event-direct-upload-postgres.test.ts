@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {readFile} from "node:fs/promises";
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const org=id(1),camera=id(2),agent=id(3),site=id(4),session=id(5);
-const sql=await readFile(new URL("../docs/operations/sql/phase2c-direct-event-grants.sql",import.meta.url),"utf8");
+const sql=(await Promise.all(["20261218220544_phase2c_direct_event_upload_staging.sql","20261218220700_phase2c_direct_event_upload_safe_abort.sql"].map(name=>readFile(new URL("../supabase/migrations/"+name,import.meta.url),"utf8")))).join("\n");
 test("direct grants: restricted bucket and ACL, one reservation/claim, quota, locked safe abandonment",async()=>{
  const db=new PGlite();
  try{
