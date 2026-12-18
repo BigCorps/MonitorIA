@@ -12,7 +12,7 @@ export function OniiDailyUpload({modules}:{modules:{id:string;label:string}[]}){
    const response=await fetch("/api/integrations/sales-file-daily",{method:"POST",body});
    const result=await response.json();
    if(!response.ok)throw Error(result.message||"Importação indisponível.");
-   setMessage("Relatório de "+result.date+": "+result.published+" novas vendas no painel, "+result.existing+" registros já recebidos, "+result.unpaid+" registros sem pagamento confirmado e "+result.outsideScope+" pagamentos fora do período autorizado. A conferência visual é independente.");
+   setMessage("Relatório de "+result.date+": "+result.published+" novas vendas no painel, "+result.existing+" registros já recebidos, "+result.unpaid+" registros sem pagamento confirmado e "+result.outsideScope+" pagamentos fora do período autorizado. "+(result.automaticEvidence?"Os vídeos disponíveis serão recuperados e encaminhados para análise automaticamente.":"A conferência visual é independente."));
   }catch(e){setError(true);setMessage(e instanceof Error?e.message:"Importação indisponível.");}
   finally{setBusy(false);}
  }

@@ -7,10 +7,13 @@ export function planOniiArchiveWindows(receipts:readonly {sale_id:string;sale_re
  if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)return [];
  const anchors=facts.map(f=>({id:f.sale_id,at:Date.parse(String((f.fact as {sourceTransactionAt?:unknown}|null)?.sourceTransactionAt??"")),paid:(f.fact as {status?:unknown}|null)?.status==="Sucesso"}));
  if(anchors.some(a=>!Number.isFinite(a.at))||new Set(anchors.map(a=>a.id)).size!==anchors.length)return [];
+ const sorted=anchors.slice().sort((a,b)=>a.at-b.at);
+ const byId=new Map(sorted.map((a,i)=>[a.id,i]));
  return receipts.flatMap(r=>{
   const at=Date.parse(r.sale_received_at),from=at-130000,to=at+10000;
-  if(!Number.isFinite(at)||from<start||to>end||!anchors.some(a=>a.id===r.sale_id&&a.at===at&&a.paid)||
-    anchors.some(a=>a.id!==r.sale_id&&a.at>=from&&a.at<=to))return [];
+  const index=byId.get(r.sale_id);
+  if(!Number.isFinite(at)||from<start||to>end||index===undefined||sorted[index].at!==at||!sorted[index].paid||
+    (index>0&&sorted[index-1].at>=from)||(index+1<sorted.length&&sorted[index+1].at<=to))return [];
   return [{saleId:r.sale_id,start:new Date(from).toISOString(),end:new Date(to).toISOString()}];
  }).sort((a,b)=>a.start.localeCompare(b.start));
 }

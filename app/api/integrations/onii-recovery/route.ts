@@ -5,47 +5,94 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadLocalPdvCaptureGrants} from "@/src/pdv/local-receipt-clip-queue";
 import {consumeRateLimit} from "@/src/lib/rate-limit";
 import {planOniiArchiveWindows} from "@/src/pdv/onii-archive-plan";
+import {oniiClosedArchiveDays,oniiDayWindow,validOniiDay} from "@/src/pdv/onii-daily-archive";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const tokenConfig=z.object({keyHash:z.string().regex(/^[0-9a-f]{64}$/),day:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),expiresAt:z.string().datetime({offset:true}),cameraId:z.string().uuid()}).strict();
+const archiveConfig=z.object({version:z.literal(1),keyHash:z.string().regex(/^[0-9a-f]{64}$/),firstDay:z.string().refine(validOniiDay),cameraId:z.string().uuid()}).strict();
 const saleId=z.string().regex(/^[a-f0-9]{24}$/i);
 const action=z.discriminatedUnion("action",[
  z.object({action:z.literal("claim"),saleId}).strict(),
  z.object({action:z.literal("complete"),saleId,claimToken:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),byteSize:z.number().int().min(10000).max(100*1024*1024),durationSeconds:z.number().min(130).max(150)}).strict()
 ]);
+/** Dedicated capability, not an Agent or user credential. Online authorization
+ * always revalidates the existing camera entitlement and exact module binding. */
 async function scope(request:Request){
+ const url=new URL(request.url),daily=url.searchParams.get("daily")==="1";
  const bearer=request.headers.get("authorization")?.match(/^Bearer ([a-f0-9]{64})$/);
  if(!bearer)return null;
  const hash=createHash("sha256").update(bearer[1]).digest("hex"),db=createAdminClient();
  const rows=await db.from("agent_pdv_modules").select("id,organization_id,agent_id,config").eq("provider","onii").eq("enabled",true).eq("paused",false)
-  .eq("config->oniiRecovery->>keyHash",hash).limit(2);
+  .eq(daily?"config->oniiDailyArchive->>keyHash":"config->oniiRecovery->>keyHash",hash).limit(2);
  if(rows.error||rows.data?.length!==1)return null;
- const module=rows.data[0],cfg=tokenConfig.safeParse(module.config?.oniiRecovery);
- if(!cfg.success||cfg.data.keyHash!==hash||Date.parse(cfg.data.expiresAt)<=Date.now())return null;
+ const module=rows.data[0],cfg=daily?archiveConfig.safeParse(module.config?.oniiDailyArchive):tokenConfig.safeParse(module.config?.oniiRecovery);
+ if(!cfg.success||cfg.data.keyHash!==hash||("expiresAt" in cfg.data&&Date.parse(cfg.data.expiresAt)<=Date.now()))return null;
  const rate=await consumeRateLimit({scope:"onii-archive-recovery",subject:module.id,limit:120,windowSeconds:60});
  if(!rate.allowed)return null;
  const grants=await loadLocalPdvCaptureGrants(db,{organizationId:module.organization_id,agentId:module.agent_id,cameraIds:[cfg.data.cameraId],includeOnii:true});
  const grant=grants.find(g=>g.provider==="onii"&&g.moduleId===module.id&&g.cameraId===cfg.data.cameraId);
  if(!grant)return null;
+ const days="firstDay" in cfg.data?oniiClosedArchiveDays(cfg.data.firstDay):[cfg.data.day];
+ const day=daily?url.searchParams.get("day"):days[0];
+ if(day&&!days.includes(day))return null;
+ const captureFrom="firstDay" in cfg.data?new Date(Math.max(Date.parse(grant.captureStartedAt),Date.parse(grant.salesVisibleFrom??grant.captureStartedAt),Date.parse(oniiDayWindow(cfg.data.firstDay).start))).toISOString():grant.captureStartedAt;
+ return {db,grant,days,day,daily,captureFrom};
+}
+type Auth=NonNullable<Awaited<ReturnType<typeof scope>>>;
+/** Exact counts, stable pagination and failure on a concurrent changing snapshot.
+ * Imports accept up to 10,000 transactions; never silently truncate at the
+ * PostgREST default of 1,000. */
+async function readAll<T>(fetchPage:(from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown;count:number|null}>):Promise<T[]|null>{
+ const result:T[]=[];let expected:number|null=null;
+ for(let from=0;from<10000;from+=1000){
+  const page=await fetchPage(from,from+999);
+  if(page.error||!page.data||page.count===null||page.count>10000||(expected!==null&&page.count!==expected))return null;
+  expected=page.count;result.push(...page.data);
+  if(result.length===expected)return result;
+  if(page.data.length!==1000||result.length>expected)return null;
+ }
+ return null;
+}
+async function loadWindows(auth:Auth){
+ const {db,grant,day,daily}=auth;if(!day)return null;
+ const dayRange=oniiDayWindow(day);
  const [facts,receipts]=await Promise.all([
-  db.from("onii_daily_facts").select("sale_id,fact",{count:"exact"}).eq("module_id",module.id).eq("local_date",cfg.data.day).limit(1001),
-  db.from("agent_pdv_receipts").select("sale_id,sale_received_at",{count:"exact"}).eq("module_id",module.id).eq("terminal_id",grant.terminalId)
-   .gte("sale_received_at",cfg.data.day+"T03:00:00Z").lt("sale_received_at",new Date(Date.parse(cfg.data.day+"T03:00:00Z")+86400000).toISOString()).limit(1001)
+  readAll<{sale_id:string;fact:unknown}>((from,to)=>db.from("onii_daily_facts").select("sale_id,fact",{count:"exact"}).eq("module_id",grant.moduleId).eq("local_date",day).order("sale_id").range(from,to)),
+  readAll<{sale_id:string;sale_received_at:string}>((from,to)=>db.from("agent_pdv_receipts").select("sale_id,sale_received_at",{count:"exact"}).eq("module_id",grant.moduleId).eq("terminal_id",grant.terminalId)
+   .gte("sale_received_at",dayRange.start).lt("sale_received_at",dayRange.end).order("sale_id").range(from,to))
  ]);
- if(facts.error||receipts.error||!facts.data||!receipts.data||facts.data.length>1000||receipts.data.length>1000||facts.count!==facts.data.length||receipts.count!==receipts.data.length)return null;
- const windows=planOniiArchiveWindows(receipts.data,facts.data,{start:grant.captureStartedAt,end:grant.captureEndsAt,visibleFrom:grant.salesVisibleFrom});
- return {db,grant,windows};
+ if(!facts||!receipts)return null;
+ // Daily reports cannot establish a neighboring day's transactions until
+ // that report arrives. Never claim a dedicated window spanning midnight.
+ const lower=daily?new Date(Math.max(Date.parse(grant.captureStartedAt),Date.parse(dayRange.start))).toISOString():grant.captureStartedAt;
+ const upper=daily?new Date(Math.min(Date.parse(grant.captureEndsAt),Date.parse(dayRange.end))).toISOString():grant.captureEndsAt;
+ const windows=planOniiArchiveWindows(receipts,facts,{start:lower,end:upper,visibleFrom:grant.salesVisibleFrom});
+ return {windows,receipts:receipts.length};
 }
 export async function GET(request:Request){
  try{
   const auth=await scope(request);if(!auth)return reply({ok:false,error:"unauthorized"},401);
-  const {db,grant,windows}=auth;
-  if(!windows.length)return reply({ok:true,jobs:[],ready:0});
-  const existing=await db.from("pdv_sale_clips").select("sale_id,status").eq("local_module_id",grant.moduleId).eq("organization_id",grant.organizationId).eq("part_index",0).in("sale_id",windows.map(w=>w.saleId)).limit(1001);
-  if(existing.error)return reply({ok:false,error:"unavailable"},503);
-  const ready=new Set((existing.data??[]).filter(r=>r.status==="ready").map(r=>r.sale_id));
-  return reply({ok:true,jobs:windows.filter(w=>!ready.has(w.saleId)),ready:ready.size});
+  const {db,grant}=auth;
+  if(auth.daily&&!auth.day){
+   const days=await Promise.all(auth.days.map(async day=>{
+    const found=await db.from("onii_daily_facts").select("sale_id").eq("module_id",grant.moduleId).eq("local_date",day).limit(1);
+    if(found.error)throw Error("import_status");
+    return found.data?.length?day:null;
+   }));
+   return reply({ok:true,days:days.filter(Boolean),captureFrom:auth.captureFrom,captureUntil:grant.captureEndsAt});
+  }
+  const planned=await loadWindows(auth);if(!planned)return reply({ok:false,error:"unavailable"},503);
+  const {windows,receipts}=planned;
+  if(!windows.length)return reply({ok:true,jobs:[],ready:0,receipts,eligible:0});
+  // Bound IN URL size independently of the number of fiscal rows in a day.
+  const ready=new Set<string>();
+  for(let n=0;n<windows.length;n+=100){
+   const existing=await db.from("pdv_sale_clips").select("sale_id,status").eq("local_module_id",grant.moduleId).eq("organization_id",grant.organizationId).eq("camera_id",grant.cameraId).eq("part_index",0).in("sale_id",windows.slice(n,n+100).map(w=>w.saleId)).limit(101);
+   if(existing.error)return reply({ok:false,error:"unavailable"},503);
+   for(const row of existing.data??[])if(row.status==="ready")ready.add(row.sale_id);
+  }
+  return reply({ok:true,jobs:windows.filter(w=>!ready.has(w.saleId)),ready:ready.size,receipts,eligible:windows.length});
  }catch{return reply({ok:false,error:"unavailable"},503);}
 }
 export async function POST(request:Request){
@@ -54,8 +101,9 @@ export async function POST(request:Request){
   if(Number(request.headers.get("content-length")??0)>2048)return reply({ok:false,error:"invalid"},400);
   const raw=await request.text();if(raw.length>2048)return reply({ok:false,error:"invalid"},400);
   const parsed=action.safeParse(JSON.parse(raw));if(!parsed.success)return reply({ok:false,error:"invalid"},400);
-  const v=parsed.data,{db,grant,windows}=auth;
-  const w=windows.find(x=>x.saleId===v.saleId);if(!w)return reply({ok:false,error:"window_unavailable"},404);
+  const v=parsed.data,{db,grant}=auth;
+  const planned=await loadWindows(auth);if(!planned)return reply({ok:false,error:"unavailable"},503);
+  const w=planned.windows.find(x=>x.saleId===v.saleId);if(!w)return reply({ok:false,error:"window_unavailable"},404);
   const find=()=>db.from("pdv_sale_clips").select("id,status,claim_token,lease_expires_at,attempts,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size").eq("organization_id",grant.organizationId).eq("local_module_id",grant.moduleId).eq("sale_id",v.saleId).eq("camera_id",grant.cameraId).eq("agent_id",grant.agentId).eq("zone_id",grant.zoneId).eq("terminal_id",grant.terminalId).eq("part_index",0);
   let pre=await find().maybeSingle();if(pre.error)return reply({ok:false,error:"unavailable"},503);
   if(v.action==="claim"){
