@@ -5,7 +5,7 @@ import { getAssistantWorkspace } from "@/src/lib/assistant-data";
 import { getAssistantBalance } from "@/src/lib/assistant-commercial-data";
 import {
   getCurrentOrganization,
-  getOrganizationCameras,
+  getOrganizationSetupCameras,
   getOrganizationSites,
 } from "@/src/lib/dashboard-data";
 import { createClient } from "@/src/lib/supabase/server";
@@ -44,7 +44,7 @@ export default async function SearchPage({
   const [sites, cameras, workspace, balance, activeMcpResult] =
     await Promise.all([
       getOrganizationSites(organization.id),
-      getOrganizationCameras(organization.id),
+      getOrganizationSetupCameras(organization.id),
       getAssistantWorkspace(organization.id, requestedThreadId),
       getAssistantBalance(organization.id),
       supabase

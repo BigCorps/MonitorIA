@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createClient } from "@/src/lib/supabase/server";
 import { getCurrentOrganization } from "@/src/lib/dashboard-data";
-import { getOrganizationSourceContext } from "@/src/lib/source-context";
+import { getDashboardSourceContext } from "@/src/lib/source-context";
 import { EMPTY_SOURCE_CONTEXT } from "@/src/lib/source-mode";
 import { getVipProjectForOrganization } from "@/src/vip/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -129,7 +129,7 @@ export default async function PrivateAreaLayout({
   if (currentOrganizationId) {
     try {
       sourceContext =
-        await getOrganizationSourceContext(
+        await getDashboardSourceContext(
           currentOrganizationId,
         );
     } catch (error) {

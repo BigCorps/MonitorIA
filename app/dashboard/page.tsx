@@ -27,7 +27,7 @@ import { EventsRealtimeRefresh } from "./events/events-realtime-refresh";
 import { AgentStorageWarning } from "./agent-storage-warning";
 import { getAgentDiskWarnings } from "@/src/lib/agent-storage-health";
 import styles from "./overview.module.css";
-import { getOrganizationSourceContext } from "@/src/lib/source-context";
+import { getDashboardSourceContext } from "@/src/lib/source-context";
 import { FirstRunSetup } from "./first-run-setup";
 import { getVipProjectForOrganization } from "@/src/vip/server";
 import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
@@ -86,33 +86,25 @@ export default async function DashboardPage({ searchParams }: Props) {
   const organization = await getCurrentOrganization(user.id);
 
   if (!organization) redirect("/onboarding");
-  const managed=await getManagedBilling(organization.id);
-  const assistedSetup=await hasSyndataAssistedSetup(organization.id);
-
-  const sites = await getOrganizationSites(organization.id);
+  const [managed, assistedSetup, sites] = await Promise.all([
+    getManagedBilling(organization.id),
+    hasSyndataAssistedSetup(organization.id),
+    getOrganizationSites(organization.id),
+  ]);
   if (!sites.length) redirect("/onboarding");
 
   const site = sites[0];
-  const [data, cameras, agent, sourceContext, diskWarnings] = await Promise.all([
-    getDashboardData(organization, site),
-    getOrganizationSetupCameras(organization.id),
-    getSiteAgentStatus(organization.id),
-    getOrganizationSourceContext(organization.id),
-    getAgentDiskWarnings(organization.id),
-  ]);
-
   const params = await searchParams;
   const message = typeof params.message === "string" ? params.message : null;
   const showEventsAction = Boolean(
     message && /(teste|demonstração).*(iniciad|andamento)/i.test(message),
   );
 
-  const [firstRun, vipProject] = await Promise.all([
+  const [firstRun, vipProject, periodNotice] = await Promise.all([
     managed?.assistedSetup ? Promise.resolve(null) : getFirstRunStatusAction(),
     getVipProjectForOrganization(organization.id),
+    getDashboardPeriodNotice(organization.id),
   ]);
-
-  const periodNotice = await getDashboardPeriodNotice(organization.id);
   // A managed cloud customer with a current paid period may add more cameras
   // gradually. Do not send them back to first-installation UI for placeholders.
   // This preference affects presentation only; the normal commercial gate
@@ -121,6 +113,10 @@ export default async function DashboardPage({ searchParams }: Props) {
     periodNotice?.kind === "monthly" && Date.parse(periodNotice.expiresAt) > Date.now();
 
   if (firstRun && !assistedSetup && !managedOperational && firstRun.stage < 5) {
+    const [cameras, agent] = await Promise.all([
+      getOrganizationSetupCameras(organization.id),
+      getSiteAgentStatus(organization.id),
+    ]);
     const intake = readOnboardingIntake(user.user_metadata);
 
     return (
@@ -150,6 +146,12 @@ export default async function DashboardPage({ searchParams }: Props) {
     }
   }
 
+  const [data, cameras, sourceContext, diskWarnings] = await Promise.all([
+    getDashboardData(organization, site),
+    getOrganizationSetupCameras(organization.id),
+    getDashboardSourceContext(organization.id),
+    getAgentDiskWarnings(organization.id),
+  ]);
   const periodRenderedAt = new Date().toISOString();
 
   // A página comercial apresenta apenas o monitoramento contínuo.
@@ -345,7 +347,7 @@ export default async function DashboardPage({ searchParams }: Props) {
 
             {data.recentEvents.length ? (
               <div className={styles.eventList}>
-                {data.recentEvents.slice(0, 6).map((event) => (
+                {data.recentEvents.map((event) => (
                   <article key={event.id}>
                     <time>{eventTime(event.startedAt, site.timezone)}</time>
                     <div>

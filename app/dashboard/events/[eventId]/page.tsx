@@ -12,7 +12,7 @@ import { isInternalOperatorEmail } from "@/src/lib/internal-operator";
 import {
   getCurrentOrganization,
   getOrganizationSites,
-  getOrganizationCameras,
+  getOrganizationSetupCameras,
 } from "@/src/lib/dashboard-data";
 import {
   addDaysToDateOnly,
@@ -301,7 +301,7 @@ export default async function EventDetailPage({
   );
   const toDate = contextParams.get("to");
   const window=evidenceWindow(contextParams);
-  const cameras=window?await getOrganizationCameras(organization.id):[];
+  const cameras=window?await getOrganizationSetupCameras(organization.id):[];
   const selected=parseCameraSelection(contextParams.get("cameras")??contextParams.get("camera")??undefined,cameras);
   const eligible=cameras.filter(c=>(!contextParams.get("site")||c.siteId===contextParams.get("site"))&&(!selected.length||selected.includes(c.id)));
   const age=contextParams.get("age");

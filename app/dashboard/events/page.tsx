@@ -10,7 +10,7 @@ import { requireAuthenticatedUser } from "@/src/lib/auth";
 import { getCameraProfileWorkspace } from "@/src/lib/camera-profile-data";
 import {
   getCurrentOrganization,
-  getOrganizationCameras,
+  getOrganizationSetupCameras,
   getOrganizationSites,
 } from "@/src/lib/dashboard-data";
 import {
@@ -153,7 +153,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
 
   const [sites, cameras, trialState, rawParams, diskWarnings] = await Promise.all([
     getOrganizationSites(organization.id),
-    getOrganizationCameras(organization.id),
+    getOrganizationSetupCameras(organization.id),
     getRunningTrialCameraState(organization.id),
     searchParams,
     getAgentDiskWarnings(organization.id),
@@ -507,7 +507,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
                   ))}
                 </select>
               </label>}
-              <CameraMultiSelect cameras={cameras.filter(c=>!siteId||c.siteId===siteId)} selectedIds={cameraIds} />
+              <CameraMultiSelect cameras={cameras.filter(c=>!siteId||c.siteId===siteId).map(({id,name,sourceKind})=>({id,name,sourceKind}))} selectedIds={cameraIds} />
               {pdv.connected&&!eventScopeOnly?<>
                 <label><span>Caixa</span>
                   <select name="pdv_terminal" defaultValue={pdvTerminal}>

@@ -133,18 +133,6 @@ function startOfLocalDayIso(timeZone: string) {
   );
 }
 
-function startOfMonthIso(timeZone: string) {
-  const { year, month } =
-    localDateParts(timeZone);
-
-  return zonedStartIso(
-    timeZone,
-    year,
-    month,
-    1,
-  );
-}
-
 function objectValue(
   value: unknown,
 ): Record<string, unknown> {
@@ -336,14 +324,9 @@ export async function getDashboardData(
   const dayStart =
     startOfLocalDayIso(site.timezone);
 
-  const monthStart =
-    startOfMonthIso(site.timezone);
-
   const [
     cameraResult,
-    agentResult,
     eventResult,
-    usageResult,
     recentResult,
     retentionResult,
   ] = await Promise.all([
@@ -360,19 +343,6 @@ export async function getDashboardData(
       .eq("site_id", site.id),
 
     supabase
-      .from("agents")
-      .select("id", {
-        count: "exact",
-        head: true,
-      })
-      .eq(
-        "organization_id",
-        organization.id,
-      )
-      .eq("site_id", site.id)
-      .eq("status", "online"),
-
-    supabase
       .from("events")
       .select("id", {
         count: "exact",
@@ -385,15 +355,6 @@ export async function getDashboardData(
       .eq("site_id", site.id)
       .is("deleted_at", null)
       .gte("started_at", dayStart),
-
-    supabase
-      .from("usage_events")
-      .select("estimated_cost_usd")
-      .eq(
-        "organization_id",
-        organization.id,
-      )
-      .gte("created_at", monthStart),
 
     supabase
       .from("events")
@@ -418,7 +379,7 @@ export async function getDashboardData(
       .order("started_at", {
         ascending: false,
       })
-      .limit(8),
+      .limit(6),
 
     supabase
       .from("retention_policies")
@@ -435,22 +396,6 @@ export async function getDashboardData(
       )
       .maybeSingle(),
   ]);
-
-  const usageUsd = (
-    usageResult.data ?? []
-  ).reduce(
-    (total: number, row: any) =>
-      total +
-      Number(
-        row.estimated_cost_usd ?? 0,
-      ),
-    0,
-  );
-
-  const exchangeRate = Number(
-    process.env.COST_USD_TO_BRL ??
-      "6",
-  );
 
   const recentEvents: EventSummary[] = (
     recentResult.data ?? []
@@ -476,17 +421,8 @@ export async function getDashboardData(
   }));
 
   return {
-    cameras:
-      cameraResult.count ?? 0,
-
-    agentsOnline:
-      agentResult.count ?? 0,
-
     eventsToday:
       eventResult.count ?? 0,
-
-    estimatedCostBrl:
-      usageUsd * exchangeRate,
 
     recentEvents,
 
@@ -505,10 +441,11 @@ export async function getDashboardData(
 
 export async function getOrganizationCameras(
   organizationId: string,
+  cameraId?: string,
 ): Promise<CameraSummary[]> {
   const supabase = await createClient();
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("cameras")
     .select(
       `
@@ -535,8 +472,9 @@ export async function getOrganizationCameras(
     .eq(
       "organization_id",
       organizationId,
-    )
-    .order("created_at", {
+    );
+  if (cameraId !== undefined) query = query.eq("id", cameraId);
+  const { data, error } = await query.order("created_at", {
       ascending: true,
     });
 
@@ -917,7 +855,7 @@ export async function getOrganizationCamera(
 ): Promise<CameraSummary | null> {
   const cameras =
     await getOrganizationCameras(
-      organizationId,
+      organizationId, cameraId,
     );
 
   return (
