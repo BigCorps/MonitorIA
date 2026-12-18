@@ -138,6 +138,41 @@ test("failed builds and failed checks never promote, and a full requalification 
   assert.deepEqual(failedCheck.writes, [`stage:${first}`]);
 });
 
+test("missing or pending Vercel checks keep a GitHub-qualified deployment staged", async () => {
+  const { io, deployments, intents, writes } = fixture();
+  const stage = io.stage;
+  io.stage = async (...args) => {
+    const id = await stage(...args);
+    delete deployments[0].checksState;
+    delete deployments[0].checksConclusion;
+    return id;
+  };
+  const notReady = async () => {
+    await assert.rejects(releaseProduction(first, 1, io), /operation did not settle/);
+    assert.deepEqual(writes, [`stage:${first}`]);
+    assert.equal(intents.length, 1);
+    assert.deepEqual(await io.live(), initial);
+  };
+  await notReady();
+  deployments[0].checksState = "running";
+  await notReady();
+  deployments[0].checksState = "completed";
+  await notReady();
+  deployments[0].checksConclusion = "succeeded";
+  assert.equal(await releaseProduction(first, 1, io), "published");
+  assert.deepEqual(writes, [`stage:${first}`, `promote:${first}`]);
+});
+
+test("a provider-reported active promotion blocks a new candidate even without a local intent", async () => {
+  const { io, reportPromotion, intents, writes } = fixture();
+  reportPromotion({ type: "promote", jobStatus: "in-progress", toDeploymentId: "dpl_other",
+    fromDeploymentId: initial.id, requestedAt: 10 });
+  await assert.rejects(releaseProduction(first, 1, io), /Vercel reports an active production promotion/);
+  assert.deepEqual(intents, []);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(await io.live(), initial);
+});
+
 test("an in-flight promotion blocks later writes until aliases prove it completed", async () => {
   const { io, deployments, writes, changeMain, serve } = fixture();
   const promote = io.promote;
@@ -260,4 +295,26 @@ test("the provider adapter journals an exact Git source and stages it without as
   const intent = await io.open("monitoria-web-stage", first, { runId: 1 });
   assert.equal(await io.stage(first, intent.id, false), "dpl_staged");
   assert.deepEqual(events, ["journal", "stage"]);
+});
+
+test("the provider adapter rejects a successful, staged check for a different Git SHA", async () => {
+  const id = "dpl_staged";
+  const result = {
+    id, projectId, target: "production", autoAssignCustomDomains: false,
+    readyState: "READY", readySubstate: "STAGED", checksState: "completed", checksConclusion: "succeeded",
+    gitSource: { type: "github", repoId: 1315024254, ref: "main", sha: hotfix },
+  };
+  const request: typeof fetch = async (input, init) => {
+    assert.ok(input instanceof URL);
+    assert.equal(input.origin, "https://api.vercel.com");
+    assert.equal(input.pathname, `/v13/deployments/${id}`);
+    assert.equal(input.searchParams.get("withGitRepoInfo"), "true");
+    assert.equal(init?.method, "GET");
+    return Response.json(result);
+  };
+  const io = productionReleaseServices({
+    GH_TOKEN: "github-fixture", VERCEL_API_TOKEN: "vercel-fixture", VERCEL_TEAM_ID: "team_Test42",
+  }, request);
+  await assert.rejects(io.deployment(id, first), /Deployment SHA or staged-domain policy does not match/);
+  assert.deepEqual(await io.deployment(id, hotfix), result);
 });

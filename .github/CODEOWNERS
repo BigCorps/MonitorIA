@@ -1,0 +1,16 @@
+# Responsável atual pelos controles de qualificação e publicação web.
+# Antes de exigir revisão de owners, incluir um revisor independente autorizado
+# com acesso de escrita nas mesmas regras.
+/.github/ @BigCorps
+/scripts/ci/ @BigCorps
+/scripts/vendor-ffmpeg.mjs @BigCorps
+/scripts/vendor-pdv-decoder.mjs @BigCorps
+/scripts/eval-deepinfra-camera-sample.ts @BigCorps
+/package.json @BigCorps
+/package-lock.json @BigCorps
+/next.config.ts @BigCorps
+/vercel.json @BigCorps
+/test/web-ci-policy.test.ts @BigCorps
+/test/web-production-release.test.ts @BigCorps
+/tests/avisos-postgres/ @BigCorps
+/docs/operations/phase-2.2b/ @BigCorps
