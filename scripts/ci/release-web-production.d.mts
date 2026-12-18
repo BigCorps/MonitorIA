@@ -6,9 +6,11 @@ type Deployment = {
 };
 type Source = { id: string; sha: string };
 type AliasRequest = { type: string; jobStatus: string; toDeploymentId: string; fromDeploymentId: string; requestedAt: number };
+type CheckRun = { deploymentId: string; projectId?: string; status: string; conclusion?: string };
 type ReleaseIO = {
   verify(sha: string, runId: number): Promise<unknown>;
   assertStagingOnly(): Promise<unknown>;
+  checkRuns(id: string): Promise<CheckRun[]>;
   lastAliasRequest(): Promise<AliasRequest | null>;
   live(): Promise<Source>;
   hasDeployableChanges(base: string, sha: string): boolean;

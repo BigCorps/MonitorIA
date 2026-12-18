@@ -30,7 +30,7 @@ export function changedPaths(base, head) {
 
 export function shouldSkipVercel({ branch, base, head, published }, pathsBetween = changedPaths) {
   // On a recognized git ref, block automatic previews outside staging.
-  // Missing Git metadata is handled conservatively; Deployment Checks still guard production.
+  // Missing Git metadata is handled conservatively; the independent build guard and release coordinator protect production.
   if (branch && branch !== "main" && branch !== "staging") return true;
   if (!branch) return false;
   try {
