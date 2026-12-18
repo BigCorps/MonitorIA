@@ -93,3 +93,19 @@ test("deduplicação visual só atua no fallback sem sourceToken ONVIF", async (
   assert.match(discovery, /mesma imagem do canal/);
   assert.match(discovery, /aliases de canal/);
 });
+
+test("a busca de reparo permite corrigir credenciais sem perder o pareamento", async () => {
+  const repairPanel = await readFile(
+    new URL("../app/dashboard/installer/pair/repair-discovery-panel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(repairPanel, /key=\{\x60\$\{props\.agentId\}:\$\{attempt\}\x60\}/);
+  assert.match(repairPanel, /onRetry=\{\(\) => setAttempt\(\(value\) => value \+ 1\)\}/);
+  assert.match(repairPanel, /status\.status !== "completed" \|\| missing > 0/);
+  assert.match(repairPanel, /onClick=\{onRetry\}/);
+  assert.match(repairPanel, /Tentar novamente/);
+  assert.match(repairPanel, /name="agent_id"\s+value=\{agentId\}/);
+  assert.match(repairPanel, /name="password"\s+autoComplete="off"/);
+  assert.doesNotMatch(repairPanel, /window\.location\.reload|createRepairPairingCodeAction/);
+  assert.match(repairPanel, /if \(pollTimer\) clearTimeout\(pollTimer\)/);
+});
