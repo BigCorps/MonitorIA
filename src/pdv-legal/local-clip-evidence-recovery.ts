@@ -22,7 +22,7 @@ export async function recoverLocalPdvEvidence(){
   for(const account of accounts.data){
    const profile=receiptRecoveryScope(account.metadata);
    if(!profile)continue;
-   const grants=(await loadLocalPdvCaptureGrants(db,{organizationId:account.organization_id,cameraIds:[profile.cameraId]})).filter(g=>g.moduleId===profile.moduleId);
+   const grants=(await loadLocalPdvCaptureGrants(db,{organizationId:account.organization_id,cameraIds:[profile.cameraId],includeOnii:true})).filter(g=>g.moduleId===profile.moduleId);
    if(!grants.length)continue;
    const from=profile.from;
    const candidates=()=>db.from("pdv_sale_clips").select(recoveredEvidenceSelect+",local_module_id,sale_id")
@@ -45,7 +45,8 @@ export async function recoverLocalPdvEvidence(){
     if(!Number.isFinite(duration)||duration<1000||duration>180000)continue;
     if(attempted>=3||Date.now()-started>=90000)return {status:recovered?"recovered":"deferred",attempted,recovered};
     attempted++;
-    if(await completeRecoveredPdvEvidence(db,clip))recovered++;
+    const grant=grants.find(g=>localGrantMatches([g],clip)&&g.agentId===clip.agent_id);
+    if(grant&&(grant.provider==="syndata"||grant.provider==="onii")&&await completeRecoveredPdvEvidence(db,clip,{localProvider:grant.provider}))recovered++;
    }
   }
   return {status:recovered?"recovered":attempted?"deferred":"idle",attempted,recovered};

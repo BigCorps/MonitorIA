@@ -104,7 +104,7 @@ test("local recovery has a dedicated authenticated cron and skips undersized fra
  assert.match(src,/duration<1000\|\|duration>180000\)continue/);
  assert.match(src,/order\("ready_at",\{ascending:true\}\)/);
  assert.match(src,/attempted>=3/);
- assert.match(src,/if\(await completeRecoveredPdvEvidence\(db,clip\)\)recovered\+\+/);
+ assert.match(src,/await completeRecoveredPdvEvidence\(db,clip,\{localProvider:grant.provider\}\)/);
  const config=JSON.parse(readFileSync("vercel.json","utf8"));
  assert.equal(config.crons.filter((x:{path:string})=>x.path==="/api/cron/pdv-local-evidence").length,1);
  const route=readFileSync("app/api/cron/pdv-local-evidence/route.ts","utf8");

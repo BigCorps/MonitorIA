@@ -173,7 +173,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     {!videos.length?<p className={styles.footnote}>{visual?.videoStatus==="incomplete"
       ?"A gravação desta venda não ficou completa. O registro fiscal continua preservado."
       :"O vídeo desta venda está sendo preparado. Acompanhe esta página para consultar a gravação."}</p>:null}
-    {contextVideos.length>0?<p className={styles.caution}>Gravação do horário informado pelo Onii. O vídeo mostra o contexto desse horário, não comprova o atendimento integral nem a quantidade de produtos.</p>:null}
+    {sale.localReceipt?.provider==="onii"&&videos.length>0?<p className={styles.caution}>O horário do Onii é o horário informado pelo relatório. A janela do vídeo é estimada; confira a sequência antes de concluir uma divergência.</p>:null}
     {visual?.shared?<p className={styles.caution}>
      Este registro contém imagens de um período compartilhado por outras vendas do mesmo caixa.
      Confira o horário e a gravação antes de relacionar movimentos ao cupom.

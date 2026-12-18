@@ -2,7 +2,7 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {parseTemporalZone} from "@/src/pdv-legal/temporal-zone";
 import {planLocalPdvReceiptClips,type LocalPdvCaptureGrant} from "./local-receipt-clip-plan";
 
-type ModuleScope=Readonly<{organizationId:string;agentId?:string;cameraIds:readonly string[]}>;
+type ModuleScope=Readonly<{organizationId:string;agentId?:string;cameraIds:readonly string[];includeOnii?:boolean}>;
 type LocalBinding=LocalPdvCaptureGrant&Readonly<{salesVisibleFrom:string|null}>;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function validPolygon(raw:unknown){
@@ -29,7 +29,7 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
   const out:LocalBinding[]=[];
   for(const b of bindings.data){
    const m=modules.data.find(m=>m.id===b.module_id);
-   if(!m||m.provider!=="syndata"||! /^[1-9]\d{0,9}$/.test(m.branch_code)||! /^[1-9]\d{0,9}$/.test(b.terminal_id))continue;
+   if(!m||! /^[1-9]\d{0,9}$/.test(b.terminal_id)||!(m.provider==="syndata"&&/^[1-9]\d{0,9}$/.test(m.branch_code)||scope.includeOnii&&m.provider==="onii"&&/^[a-z0-9][a-z0-9_-]{0,29}$/.test(m.branch_code)))continue;
    const [camera,zone,rights,link,agent]=await Promise.all([
     admin.from("cameras").select("id,pairing_status").eq("id",b.camera_id).eq("organization_id",scope.organizationId).eq("site_id",m.site_id).maybeSingle(),
     admin.from("camera_zones").select("camera_profile_id,zone_type,polygon").eq("id",b.zone_id).eq("organization_id",scope.organizationId).maybeSingle(),
@@ -93,6 +93,7 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
 export async function buildLocalPdvQueueRows(admin:SupabaseClient,grants:readonly LocalBinding[],now=Date.now()){
  const rows=[];
  for(const g of grants){
+  if(g.provider!=="syndata")continue; // Onii fiscal data arrives after the buffer expires.
   const from=new Date(Math.max(now-35*60000,Date.parse(g.captureStartedAt),Date.parse(g.salesVisibleFrom??g.captureStartedAt))).toISOString();
   const receipts=await admin.from("agent_pdv_receipts").select("module_id,sale_id,terminal_id,revision,receipt")
     .eq("module_id",g.moduleId).eq("terminal_id",g.terminalId).gte("sale_received_at",from)
@@ -120,11 +121,11 @@ export function localGrantMatches(grants:readonly LocalBinding[],row:{local_modu
  * The route must have already resolved the authenticated customer's org.
  */
 export async function authorizeLocalPdvClip(admin:SupabaseClient,organizationId:string,clip:{
- local_module_id:string;agent_id:string;camera_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;
+ local_module_id:string;agent_id:string;camera_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;provider?:"syndata"|"onii";
 }):Promise<boolean>{
  try{
-  const grants=await loadLocalPdvCaptureGrants(admin,{organizationId,agentId:clip.agent_id,cameraIds:[clip.camera_id]});
-  const grant=grants.find(g=>localGrantMatches([g],clip));
+  const grants=await loadLocalPdvCaptureGrants(admin,{organizationId,agentId:clip.agent_id,cameraIds:[clip.camera_id],includeOnii:true});
+  const grant=grants.find(g=>localGrantMatches([g],clip)&&(!clip.provider||g.provider===clip.provider));
   if(!grant)return false;
   const receipt=await admin.from("agent_pdv_receipts").select("sale_received_at").eq("module_id",grant.moduleId)
    .eq("sale_id",clip.sale_id).eq("terminal_id",grant.terminalId).maybeSingle();
