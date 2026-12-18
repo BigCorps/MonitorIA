@@ -17,3 +17,8 @@ test("Onii rejects windows with unrelated fiscal anchors, even canceled or pendi
  }
  assert.deepEqual(planOniiArchiveWindows([receipt],[paid,{sale_id:other,fact:{sourceTransactionAt:"bad",status:"Pendente"}}],rights),[]);
 });
+test("Onii rejects same-time anchors and includes exact boundary overlaps",()=>{
+ for(const time of [anchor,"2026-12-17T21:57:50.000Z","2026-12-17T22:00:10.000Z"]){
+  assert.deepEqual(planOniiArchiveWindows([receipt],[paid,{sale_id:other,fact:{sourceTransactionAt:time,status:"Pendente"}}],rights),[]);
+ }
+});

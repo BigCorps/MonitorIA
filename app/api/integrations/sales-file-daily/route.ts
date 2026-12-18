@@ -32,6 +32,6 @@ export async function POST(request:Request){
   }catch{return reply({message:"O relatório não corresponde ao formato Onii homologado ou contém valores que precisam ser conferidos. Nenhuma venda foi importada."},422);}
   const result=await admin.rpc("import_onii_daily_sales",{p_org:org.id,p_module:id,p_user:user.id,p_date:snapshot.localDate,p_rows:rows});
   if(result.error)return reply({message:"Não foi possível importar. Verifique se é o relatório completo de um dia encerrado, sem alterações em registros já importados, e se a câmera está autorizada."},409);
-  return reply({date:snapshot.localDate,...result.data});
+  return reply({date:snapshot.localDate,...result.data,automaticEvidence:m.config?.oniiDailyArchive?.version===1});
  }catch{return reply({message:"Não foi possível importar neste momento."},503);}
 }
