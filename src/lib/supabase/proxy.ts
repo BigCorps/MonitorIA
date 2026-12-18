@@ -2,7 +2,7 @@ import { protectReferralCookieHeader } from "@/src/partners/referral-cookie";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { serverAuthCookieOptions } from "./auth-cookie-options";
-import { dashboardOriginRedirect, parseDashboardContext } from "../dashboard-origin";
+import { dashboardContextRequiresLogin, dashboardOriginRedirect, dashboardSessionRecoveryUrl, parseDashboardContext } from "../dashboard-origin";
 import { protectEntryDestination } from "@/src/protect/entry";
 
 const protectedPrefixes = [
@@ -302,6 +302,15 @@ export async function updateSession(request: NextRequest) {
     if (protect) return redirectWithSession(new URL(protect, request.nextUrl.origin));
     const receipt = pathname.match(/^\/avisos\/e\/([0-9a-f-]{36})$/i)?.[1];
     const { data: raw, error: contextError } = await supabase.rpc("current_dashboard_context", receipt ? { p_receipt: receipt } : {});
+    // getClaims verifies a still-signed JWT, but the server session can already
+    // be revoked or expired. Clear the rejected browser's cookies only, then
+    // return to the existing login origin; never bypass the live-session RPC.
+    if (dashboardContextRequiresLogin(contextError)) {
+      const login = NextResponse.redirect(dashboardSessionRecoveryUrl(request.url), 307);
+      login.headers.set("Cache-Control", "private, no-store");
+      login.headers.set("Vary", "Cookie");
+      return clearInvalidAuthCookies(login, request);
+    }
     const context = !contextError ? parseDashboardContext(raw) : null;
     // A transient lookup failure must not initialize an app on an unknown track.
     if (!context) {
