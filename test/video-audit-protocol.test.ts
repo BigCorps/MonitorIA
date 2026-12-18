@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID, generateKeyPairSync } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { config, discovery, sha, scope } from "../src/video-audit/config";
+import { config, discovery, discoveryOnlyChallenge, sha, scope } from "../src/video-audit/config";
 import { consent, exchange } from "../src/video-audit/oauth";
 import { serve } from "../src/video-audit/server";
 
@@ -761,4 +761,44 @@ test("Callbacks privados, audiência estrita, Basic/Post, rotação e rejeição
     ])
       assert.equal(JSON.stringify([sessions, logs]).includes(secret), false);
   }
+});
+
+test("Homologação discovery-only revela somente metadados privados e bloqueia configuração OAuth", async () => {
+  const preflight = { VIDEO_AUDIT_ORIGIN: origin, VIDEO_AUDIT_DISCOVERY_ONLY: "true" };
+  const req = new Request(resource);
+  assert.equal(config(req, preflight), null);
+  const challenge = discoveryOnlyChallenge(req, preflight)!;
+  assert.equal(challenge.status, 401);
+  assert.equal(challenge.headers.get("WWW-Authenticate"),
+    'Bearer resource_metadata="' + origin + '/.well-known/oauth-protected-resource/mcp/auditoria"');
+  assert.equal(challenge.headers.get("Cache-Control"), "private, no-store");
+  const protectedResource = await discovery(req, false, preflight).json();
+  assert.deepEqual(protectedResource.authorization_servers, [resource]);
+  assert.equal(protectedResource.resource, resource);
+  assert.deepEqual(protectedResource.scopes_supported, [scope]);
+  const issuer = await discovery(req, true, preflight).json();
+  assert.equal(issuer.issuer, resource);
+  assert.equal(issuer.authorization_endpoint, resource + "/authorize");
+  assert.equal(issuer.token_endpoint, resource + "/token");
+  assert.deepEqual(issuer.code_challenge_methods_supported, ["S256"]);
+  assert.ok(!("registration_endpoint" in issuer));
+  for (const bad of [
+    { ...preflight, VIDEO_AUDIT_DISCOVERY_ONLY: "false" },
+    { ...preflight, VIDEO_AUDIT_ORIGIN: origin + "/" },
+    { ...preflight, VIDEO_AUDIT_ENABLED: "true" },
+    { ...preflight, VIDEO_AUDIT_ENABLED: "TRUE" },
+  ]) {
+    assert.equal(discoveryOnlyChallenge(req, bad), null);
+    assert.equal(discovery(req, true, bad).status, 404);
+  }
+  for (const badReq of [
+    new Request("https://unrelated.example/mcp/auditoria"),
+    new Request(resource, { headers: { Origin: "https://unrelated.example" } }),
+  ]) {
+    assert.equal(discoveryOnlyChallenge(badReq, preflight), null);
+    assert.equal(discovery(badReq, false, preflight).status, 404);
+  }
+  assert.equal(config(req, {...preflight, VIDEO_AUDIT_ENABLED:"false", VIDEO_AUDIT_CLIENTS_JSON: JSON.stringify(clients)}), null);
+  assert.equal(discoveryOnlyChallenge(req,{...preflight,...env}),null);
+  assert.ok(config(req,{...preflight,...env}));
 });

@@ -45,22 +45,51 @@ export type Config = { origin: string; resource: string; clients: Client[] };
 export const fingerprint = (cfg: Config, c: Client) =>
   sha(JSON.stringify([cfg.resource, scope, "rotating-7d-v1", c]));
 
-export function config(
-  request: Request,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): Config | null {
+type AuditEnv = Readonly<Record<string, string | undefined>>;
+function exactOrigin(request: Request, env: AuditEnv): string | null {
   try {
     const origin = env.VIDEO_AUDIT_ORIGIN;
-    if (
-      env.VIDEO_AUDIT_ENABLED !== "true" ||
-      !origin ||
-      new URL(origin).origin !== origin ||
-      !origin.startsWith("https://") ||
-      new URL(request.url).origin !== origin ||
-      (request.headers.has("origin") &&
-        request.headers.get("origin") !== origin)
-    )
+    if (!origin || new URL(origin).origin !== origin ||
+        !origin.startsWith("https://") || new URL(request.url).origin !== origin ||
+        (request.headers.has("origin") && request.headers.get("origin") !== origin))
       return null;
+    return origin;
+  } catch {
+    return null;
+  }
+}
+
+// Discovery-only homologation is deliberately separate from authorization.
+// No client registration, credentials, database or consent is needed or accessed.
+function discoveryOnlyOrigin(request: Request, env: AuditEnv): string | null {
+  if (env.VIDEO_AUDIT_DISCOVERY_ONLY !== "true" ||
+      (env.VIDEO_AUDIT_ENABLED !== undefined && env.VIDEO_AUDIT_ENABLED !== "false"))
+    return null;
+  return exactOrigin(request, env);
+}
+
+export function discoveryOnlyChallenge(
+  request: Request, env: AuditEnv = process.env,
+): Response | null {
+  const origin = discoveryOnlyOrigin(request, env);
+  if (!origin) return null;
+  return new Response(null, {
+    status: 401,
+    headers: {
+      ...headers,
+      "WWW-Authenticate": 'Bearer resource_metadata="' +
+        origin + '/.well-known/oauth-protected-resource/mcp/auditoria"',
+    },
+  });
+}
+
+export function config(
+  request: Request,
+  env: AuditEnv = process.env,
+): Config | null {
+  try {
+    const origin = exactOrigin(request, env);
+    if (env.VIDEO_AUDIT_ENABLED !== "true" || !origin) return null;
     const clients = z
       .array(registration)
       .min(1)
@@ -84,10 +113,13 @@ export function config(
   }
 }
 
-export function discovery(request: Request, issuer: boolean) {
-  const cfg = config(request);
-  if (!cfg) return denied(404);
-  const { resource } = cfg;
+export function discovery(
+  request: Request, issuer: boolean, env: AuditEnv = process.env,
+) {
+  const cfg = config(request, env);
+  const origin = cfg?.origin ?? discoveryOnlyOrigin(request, env);
+  if (!origin) return denied(404);
+  const resource = origin + "/mcp/auditoria";
   const metadata = issuer
     ? {
         issuer: resource,
