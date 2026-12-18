@@ -26,10 +26,14 @@ export const vmpayDocuments = [
     id: "cartao-cnpj",
     title: "Cartão CNPJ da BigCorps",
     filename: "cartao-cnpj-bigcorps.pdf",
+    bytes: 102983,
+    sha256: "baf41270e8a51f333b22ff3003dbf5523d2e0ab2b5ce0bd0e3e8ed4c223f42e1",
   },
   {
     id: "contrato-social",
     title: "Contrato Social da BigCorps",
     filename: "contrato-social-bigcorps.pdf",
+    bytes: 592752,
+    sha256: "cbf6f52dfb4bc2fe34e7ef13ee589e89fbf83207a5cd2e4a8110c1c993817eb3",
   },
 ] as const;

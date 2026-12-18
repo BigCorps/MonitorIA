@@ -162,15 +162,15 @@ export default async function SupportPage() {
           <div className={styles.sectionHeading}>
             <h2>Documentos da BigCorps para o VMpay</h2>
             <p>
-              Solicite a liberação pelo suporte para baixar os documentos ou receber,
-              por um canal seguro, os dados do representante legal exigidos pelo VMpay.
+              Entre na sua conta para baixar os documentos. Se precisar de outros dados do
+              representante legal exigidos pelo VMpay, solicite-os por um canal seguro.
             </p>
           </div>
           <div className={styles.linkCards}>
             {vmpayDocuments.map(({ id, title }) => (
               <a key={id} href={`${vmpayDocumentBasePath}/${id}`}>
                 <strong>Baixar {title}</strong>
-                <span>Download temporário para contas autorizadas.</span>
+                <span>PDF original disponível para clientes autenticados.</span>
               </a>
             ))}
           </div>
