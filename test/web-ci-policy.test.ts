@@ -149,8 +149,8 @@ test("only an exact successful main qualification reports the production commit 
   assert.match(qualification, /test "\$\(git rev-parse HEAD\)" = "\$GITHUB_SHA"/);
   const steps = [
     "npm run prepare:web", "bash scripts/ci/web-test-assets.sh", "npm test | tee",
-    "grep -Fx '# skipped 0'", "python3 test/video_audit_client_test.py -v",
-    "grep -E '^Ran 4 tests in '", "grep -Fx 'OK'",
+    "grep -Fx '# skipped 0'", "python3 -m unittest discover -s test -p 'video_audit*_test.py' -v",
+    "grep -E '^Ran 12 tests in '", "grep -Fx 'OK'",
     "bash tests/avisos-postgres/run.sh", "npm run build:from-prepared",
     'echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"',
   ];

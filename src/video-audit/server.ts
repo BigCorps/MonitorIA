@@ -1,3 +1,4 @@
+import { seal } from "./delivery";
 import { randomUUID } from "node:crypto";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -12,8 +13,18 @@ const schema = z.object({
   site_id: uuid,
   camera_id: uuid,
   kind: z.enum(["event", "sale"]),
-  action: z.enum(["list", "sign", "fiscal", "reuse"]),
+  action: z.enum(["list", "sign", "fiscal", "reuse", "visual"]),
   audit_id: uuid.optional(),
+  resume_from: z.number().int().safe().nonnegative().optional(),
+  reconcile: z.boolean().optional(),
+  visual: z
+    .object({
+      sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      observation: z.string().trim().min(24).max(8000),
+      checkpoints_ms: z.array(z.number().int().safe().nonnegative()).min(1),
+    })
+    .strict()
+    .optional(),
   cached_sha256: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -71,8 +82,14 @@ function matches(
   );
 }
 function valid(a: Args) {
-  if ((a.action === "sign" || a.action === "reuse") && !a.audit_id)
+  if (
+    (a.action === "visual") !== !!a.visual ||
+    (a.resume_from !== undefined && a.action !== "sign") ||
+    (a.reconcile !== undefined && a.action !== "reuse") ||
+    a.visual?.checkpoints_ms.some((v, i, ms) => i > 0 && ms[i - 1] >= v)
+  )
     return false;
+  if (a.action !== "list" && !a.audit_id) return false;
   if ((a.action === "reuse") !== !!a.cached_sha256) return false;
   const sale = [a.branch_code, a.terminal_id, a.sale_id].filter(Boolean).length;
   if (a.kind === "event" ? sale || a.action === "fiscal" : !!a.event_id)
@@ -116,10 +133,19 @@ async function scope(db: SupabaseClient, cfg: Config, digest: string) {
   });
 }
 
-async function fetchFiles(db: SupabaseClient, digest: string, a: Args) {
+async function fetchFiles(
+  db: SupabaseClient,
+  digest: string,
+  a: Args,
+  agent: string,
+) {
   const pilot = process.env.PDV_LEGAL_PILOT_ORGANIZATION_ID;
   const enabled = process.env.PDV_SALE_CLIPS_ENABLED === "true";
-  const { data, error } = await db.rpc("video_audit_files_v1", {
+  const { data, error } = await db.rpc("video_audit_files_v2", {
+    p_audit: a.audit_id ?? null,
+    p_agent: agent,
+    p_note: a.visual ? sha(JSON.stringify(a.visual)) : null,
+    p_sha: a.visual?.sha256 ?? null,
     p_local:
       enabled && process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED === "true",
     p_official: enabled && process.env.PDV_LEGAL_MONITORING_ENABLED === "true",
@@ -209,7 +235,8 @@ function describe(f: FileRow) {
 async function read(db: SupabaseClient, cfg: Config, digest: string, a: Args) {
   const grant = (await scope(db, cfg, digest)).find((s) => matches(s, a));
   if (!valid(a) || !grant) throw Error("denied");
-  const files = await fetchFiles(db, digest, a);
+  const agent = cfg.clients.find((c) => c.id === grant.client_id)!.agent;
+  const files = await fetchFiles(db, digest, a, agent);
   if (a.action === "list") {
     const limit = a.limit ?? 30;
     const page = files.slice(0, limit);
@@ -221,12 +248,15 @@ async function read(db: SupabaseClient, cfg: Config, digest: string, a: Args) {
   const f = files[0];
   if (files.length !== 1 || f.file_id !== a.file_id || !allowed(a, f))
     throw Error("denied");
+  if (a.action === "visual") {
+    if (a.visual?.sha256 !== f.sha) throw Error("denied");
+    return { files: [{ file_id: f.file_id, visual_recorded: true }] };
+  }
   if (a.action === "fiscal") {
     if (!f.fiscal) throw Error("denied");
     return { files: [{ ...describe(f), fiscal: f.fiscal }] };
   }
   const rate = process.env.VIDEO_AUDIT_EGRESS_USD_PER_GB;
-  const agent = cfg.clients.find((c) => c.id === grant.client_id)!.agent;
   const key = {
     audit_id: a.audit_id!,
     agent,
@@ -243,6 +273,8 @@ async function read(db: SupabaseClient, cfg: Config, digest: string, a: Args) {
     file_id: f.file_id,
     bucket: f.bucket,
     expected_bytes: f.bytes,
+    object_version: f.object_version,
+    resume_from: a.resume_from ?? 0,
     usd_per_gb: rate && /^\d{1,4}(\.\d{1,12})?$/.test(rate) ? rate : null,
   };
   if (a.action === "reuse") {
@@ -254,17 +286,47 @@ async function read(db: SupabaseClient, cfg: Config, digest: string, a: Args) {
       .eq("outcome", "verified")
       .eq("expected_bytes", f.bytes)
       .limit(1);
-    if (prior.error || !prior.data?.length) throw Error("cache");
-    const reused = await db
-      .from("video_audit_transfers")
-      .insert({
-        ...transfer,
-        outcome: "reused",
-        acknowledged_at: new Date().toISOString(),
-        reported_bytes: 0,
-      });
+    if (prior.error) throw Error("cache");
+    // Recover an orphan left by the pre-journal client. Its original GET
+    // remains unmeasured. Never count the local file as fresh traffic.
+    if (!prior.data?.length) {
+      if (!a.reconcile) throw Error("cache");
+      const issued = await db
+        .from("video_audit_transfers")
+        .select("id")
+        .match({
+          ...key,
+          file_id: f.file_id,
+          bucket: f.bucket,
+          expected_bytes: f.bytes,
+          outcome: "issued",
+        })
+        .is("object_version", null)
+        .limit(1);
+      if (issued.error || !issued.data?.length) throw Error("cache");
+    }
+    const reused = await db.from("video_audit_transfers").insert({
+      ...transfer,
+      outcome: "reused",
+      acknowledged_at: new Date().toISOString(),
+      reported_bytes: 0,
+    });
     if (reused.error) throw Error("unavailable");
     return { files: [{ ...describe(f), reused: true }] };
+  }
+  if (transfer.resume_from >= f.bytes) throw Error("invalid_range");
+  if (transfer.resume_from > 0) {
+    const prefix = await db
+      .from("video_audit_transfers")
+      .select("id")
+      .match({
+        ...key,
+        expected_bytes: f.bytes,
+        outcome: "failed",
+        prefix_end: transfer.resume_from,
+      })
+      .limit(1);
+    if (prefix.error || !prefix.data?.length) throw Error("invalid_prefix");
   }
   const ttl = Math.min(
     60,
@@ -287,7 +349,7 @@ async function read(db: SupabaseClient, cfg: Config, digest: string, a: Args) {
   )
     throw Error("invalid_url");
   // Withhold the URL on revocation, deletion, changed binding or object replacement during signing.
-  const fresh = await fetchFiles(db, digest, a);
+  const fresh = await fetchFiles(db, digest, a, agent);
   if (
     fresh.length !== 1 ||
     !f.object_version ||
@@ -305,7 +367,15 @@ async function read(db: SupabaseClient, cfg: Config, digest: string, a: Args) {
         transfer_id: transfer.id,
         audit_id: transfer.audit_id,
         usd_per_gb: transfer.usd_per_gb,
-        url: url.href,
+        delivery: seal(
+          cfg.clients.find((c) => c.id === grant.client_id)!.delivery_spki,
+          {
+            url: url.href,
+            transfer_id: transfer.id,
+            audit_id: transfer.audit_id,
+            file_id: f.file_id,
+          },
+        ),
         url_expires_in_seconds: ttl,
       },
     ],
@@ -342,10 +412,10 @@ export async function serve(req: Request, cfg: Config, db: SupabaseClient) {
         "get_evidence",
         {
           description:
-            "Somente vídeos. list usa from/to ISO ou event_id ou branch_code + terminal_id + sale_id. Continue com after=next_after até null. Para ângulos complementares repita o intervalo por câmera autorizada. sign exige audit_id e file_id. Baixe direto do Storage e confirme via record_transfer. Para SHA-256 já verificado na mesma execução use reuse com audit_id, file_id e cached_sha256. fiscal consulta o cupom de um file_id de venda após a leitura visual.",
+            "Somente vídeos. list usa from/to ISO ou event_id ou branch_code + terminal_id + sale_id. Continue com after=next_after até null. Para ângulos complementares repita o intervalo por câmera autorizada. sign é exclusivo do cliente local de transferência privada e exige audit_id e file_id. Baixe direto do Storage e confirme via record_transfer. Para SHA-256 já verificado na mesma execução use reuse com audit_id, file_id e cached_sha256. visual exige audit_id, file_id e visual com sha256, observation e checkpoints_ms cronológicos após o recibo. fiscal exige audit_id e file_id e só libera a venda após o registro visual de todas as partes.",
           inputSchema: schema.shape,
           annotations: {
-            readOnlyHint: true,
+            readOnlyHint: false,
             destructiveHint: false,
             openWorldHint: false,
           },
@@ -353,9 +423,16 @@ export async function serve(req: Request, cfg: Config, db: SupabaseClient) {
         async (args) => {
           const grant = grants.find((g) => matches(g, args));
           const start = Date.now();
-          const response = grant
-            ? await read(db, cfg, digest, args).catch(() => null)
-            : null;
+          // Ordinary conversational connectors never receive a signed URL.
+          // The marker selects transport only. It is NOT an authorization factor.
+          const delivery =
+            args.action !== "sign" ||
+            (req.headers.get("X-MonitorIA-Delivery") === "direct-storage-v1" &&
+              process.env.VIDEO_AUDIT_STORAGE_EXPIRY_VERIFIED === "true");
+          const response =
+            grant && delivery
+              ? await read(db, cfg, digest, args).catch(() => null)
+              : null;
           const failure = {
             isError: true,
             content: [
@@ -470,17 +547,15 @@ export async function serve(req: Request, cfg: Config, db: SupabaseClient) {
                 p_camera: a.camera_id,
               });
               if (!error && data) {
-                const logged = await db
-                  .from("mcp_tool_audit_logs")
-                  .insert({
-                    user_id: grant.user_id,
-                    client_id: grant.client_id,
-                    organization_id: grant.organization_id,
-                    tool_name: "video_audit.transfer_summary",
-                    status: "success",
-                    result_count: 1,
-                    argument_hash: sha(JSON.stringify(a)),
-                  });
+                const logged = await db.from("mcp_tool_audit_logs").insert({
+                  user_id: grant.user_id,
+                  client_id: grant.client_id,
+                  organization_id: grant.organization_id,
+                  tool_name: "video_audit.transfer_summary",
+                  status: "success",
+                  result_count: 1,
+                  argument_hash: sha(JSON.stringify(a)),
+                });
                 if (!logged.error)
                   return {
                     content: [

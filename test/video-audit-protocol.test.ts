@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, generateKeyPairSync } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { config, discovery, sha, scope } from "../src/video-audit/config";
 import { consent, exchange } from "../src/video-audit/oauth";
@@ -16,12 +16,25 @@ const user = randomUUID(),
   event = randomUUID(),
   file = randomUUID();
 const verifier = "v".repeat(64);
-const clients = ["codex", "claude"].map((agent) => ({
+const second = {
+  user: randomUUID(),
+  org: randomUUID(),
+  site: randomUUID(),
+  camera: randomUUID(),
+};
+const primary = { user, org, site, camera };
+const keys = ["codex", "claude"].map(() =>
+  generateKeyPairSync("rsa", { modulusLength: 3072 }),
+);
+const clients = ["codex", "claude"].map((agent, i) => ({
   agent,
   id: "audit-" + agent + "-private",
+  delivery_spki: keys[i].publicKey
+    .export({ type: "spki", format: "der" })
+    .toString("base64"),
   secret_sha256: sha(agent.repeat(12)),
   redirect: "https://" + agent + ".example/oauth",
-  allow: [{ user, org, site, camera }],
+  allow: [primary, second],
 }));
 const env = {
   VIDEO_AUDIT_ORIGIN: origin,
@@ -51,7 +64,7 @@ const fileRow = {
   bucket: "event-clips",
   object_name: [org, camera, "2026/12/16", event, "clip.mp4"].join("/"),
 };
-function fixture() {
+function fixture({ user, org, site, camera } = primary) {
   const logs: any[] = [],
     sessions: any[] = [];
   const state = {
@@ -64,6 +77,11 @@ function fixture() {
     signed: 0,
   };
   const db = {
+    auth: {
+      admin: {
+        getUserById: async (id: string) => ({ data: { user: { id } } }),
+      },
+    },
     from(table: string) {
       const filters: ((s: any) => boolean)[] = [];
       let changes: any = null;
@@ -92,6 +110,12 @@ function fixture() {
           filters.push((s) => v.includes(s[k]));
           return chain;
         },
+        contains(k: string, v: { org: string }[]) {
+          filters.push((s) =>
+            s[k].some((x: { org: string }) => x.org === v[0].org),
+          );
+          return chain;
+        },
         is(k: string, v: unknown) {
           filters.push((s) => s[k] === v);
           return chain;
@@ -106,6 +130,7 @@ function fixture() {
               ...row,
               id: randomUUID(),
               code_until: expires,
+
               expires_at: expires,
               revoked_at: null,
             });
@@ -156,6 +181,28 @@ function fixture() {
       return chain;
     },
     async rpc(name: string, p: any) {
+      if (name === "video_audit_rotate_v1") {
+        const g = sessions.find(
+          (x) =>
+            !x.revoked_at &&
+            x.registration_hash === p.p_registration &&
+            x.client_id === p.p_client &&
+            x.refresh_hash === p.p_old,
+        );
+        if (!g) return { data: [] };
+        g.refresh_hash = p.p_new;
+        g.token_hash = p.p_token;
+        return {
+          data: [
+            {
+              user_id: g.user_id,
+              id: g.id,
+              expires_at: g.expires_at,
+              replayed: false,
+            },
+          ],
+        };
+      }
       const s = sessions.find(
         (x) => x.token_hash === p.p_digest && !x.revoked_at,
       );
@@ -189,7 +236,7 @@ function fixture() {
       }
       if (name === "video_audit_usage_v1")
         return { data: { agent: p.p_agent, measured_bytes: 1024 } };
-      assert.equal(name, "video_audit_files_v1");
+      assert.equal(name, "video_audit_files_v2");
       assert.deepEqual([p.p_org, p.p_site, p.p_camera], [org, site, camera]);
       return { data: state.drop ? [] : [{ ...state.file }] };
     },
@@ -243,7 +290,11 @@ const submit = (url: string, fields: Record<string, string>, site = origin) =>
     headers: { origin: site },
     body: new URLSearchParams(fields),
   });
-async function authorize(db: SupabaseClient, i: number) {
+async function authorize(
+  db: SupabaseClient,
+  i: number,
+  { user, camera } = primary,
+) {
   const url = authorizeURL(i);
   const form = await consent(new Request(url), cfg, user, db);
   assert.equal(form.status, 200);
@@ -305,11 +356,13 @@ async function rpc(
   params: any = {},
   method = "tools/call",
   configuration = cfg,
+  direct = true,
 ) {
   const req = new Request(resource, {
     method: "POST",
     headers: {
       Authorization: "Bearer " + token,
+      ...(direct ? { "X-MonitorIA-Delivery": "direct-storage-v1" } : {}),
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
     },
@@ -374,6 +427,15 @@ test("OAuth privado • consentimento, isolamento, ferramentas, renovação, rev
   const codex = await authorize(db, 0),
     claude = await authorize(db, 1);
   assert.notEqual(codex, claude);
+  process.env.VIDEO_AUDIT_STORAGE_EXPIRY_VERIFIED = "false";
+  const sign = { name: "get_evidence", arguments: args };
+  assert.equal((await rpc(db, codex, sign)).result.isError, true);
+  process.env.VIDEO_AUDIT_STORAGE_EXPIRY_VERIFIED = "true";
+  assert.equal(
+    (await rpc(db, codex, sign, "tools/call", cfg, false)).result.isError,
+    true,
+  );
+  assert.equal(state.signed, 0);
   const call = (token: string, a: object = args) =>
     rpc(db, token, { name: "get_evidence", arguments: a });
   for (const token of [codex, claude]) {
@@ -404,6 +466,14 @@ test("OAuth privado • consentimento, isolamento, ferramentas, renovação, rev
     assert.equal(state.ttl, 60);
     const cache = { ...args, action: "reuse", cached_sha256: fileRow.sha };
     assert.equal((await call(token, cache)).result.isError, true);
+    assert.equal(
+      (await call(token, { ...cache, reconcile: true })).result.isError,
+      true,
+    );
+    assert.equal(
+      (await call(token, { ...args, resume_from: 123 })).result.isError,
+      true,
+    );
     const receipt = {
       name: "record_transfer",
       arguments: {
@@ -423,7 +493,7 @@ test("OAuth privado • consentimento, isolamento, ferramentas, renovação, rev
         .accepted,
       true,
     );
-    const count = state.signed;
+    const count: number = state.signed;
     assert.equal(
       JSON.parse((await call(token, cache)).result.content[0].text).files[0]
         .reused,
@@ -445,7 +515,10 @@ test("OAuth privado • consentimento, isolamento, ferramentas, renovação, rev
     );
     const next = JSON.parse((await call(token)).result.content[0].text)
       .files[0];
-    assert.notEqual(first.url, next.url);
+    assert.notEqual(first.delivery, next.delivery);
+    assert.equal(first.url, undefined);
+    assert.doesNotMatch(result.result.content[0].text, /token=|https:/);
+    assert.equal(first.delivery.split(".").length, 5);
     const list = await call(token, {
       ...args,
       action: "list",
@@ -453,13 +526,24 @@ test("OAuth privado • consentimento, isolamento, ferramentas, renovação, rev
       event_id: event,
     });
     assert.doesNotMatch(list.result.content[0].text, /token=|object_name/);
-    const n = state.signed;
+    const n: number = state.signed;
     for (const a of [
       { organization_id: randomUUID() },
       { site_id: randomUUID() },
       { camera_id: randomUUID() },
       { file_id: randomUUID() },
       { action: "fiscal" },
+      { action: "visual" },
+      {
+        action: "visual",
+        visual: {
+          sha256: fileRow.sha,
+          observation: "too short",
+          checkpoints_ms: [1],
+        },
+      },
+      { action: "fiscal", kind: "sale", audit_id: undefined },
+      { resume_from: 1024 },
     ])
       assert.equal((await call(token, { ...args, ...a })).result.isError, true);
     assert.equal(state.signed, n);
@@ -485,14 +569,14 @@ test("OAuth privado • consentimento, isolamento, ferramentas, renovação, rev
   assert.equal((await call(codex)).result.isError, true);
   state.drop = false;
   const revoke = await consent(
-    submit(resource + "/authorize", { revoke: clients[0].id }),
+    submit(resource + "/authorize", { revoke: clients[0].id, org }),
     cfg,
     user,
     db,
   );
   assert.equal(revoke.status, 200);
   assert.equal((await call(codex)).status, 401);
-  assert.match((await call(claude)).result.content[0].text, /token=/);
+  assert.match((await call(claude)).result.content[0].text, /delivery/);
   state.authorized = false;
   assert.equal((await call(claude)).status, 401);
   assert.doesNotMatch(
@@ -500,4 +584,181 @@ test("OAuth privado • consentimento, isolamento, ferramentas, renovação, rev
     new RegExp("token=|https:|" + codex + "|" + claude),
   );
   assert.ok(logs.some((x) => x.status === "error"));
+});
+
+test("Quatro consentimentos privados independentes e renovação pelo mesmo responsável", async () => {
+  const tokens = new Set<string>();
+  for (const who of [primary, second]) {
+    const { db, sessions } = fixture(who);
+    const other = who === primary ? second : primary;
+    for (const i of [0, 1]) {
+      assert.equal(
+        (await consent(new Request(authorizeURL(i)), cfg, other.user, db))
+          .status,
+        403,
+      );
+      const token = await authorize(db, i, who);
+      tokens.add(token);
+      assert.equal(sessions.at(-1).user_id, who.user);
+      assert.deepEqual(sessions.at(-1).cameras, [
+        { org: who.org, site: who.site, camera: who.camera },
+      ]);
+      const denial = await rpc(db, token, {
+        name: "get_evidence",
+        arguments: {
+          ...args,
+          organization_id: other.org,
+          site_id: other.site,
+          camera_id: other.camera,
+        },
+      });
+      assert.equal(denial.result.isError, true);
+      assert.ok((await rpc(db, token, {}, "tools/list")).result);
+    }
+  }
+  assert.equal(tokens.size, 4);
+  const { db, sessions } = fixture();
+  const token = await authorize(db, 0);
+  const result = await rpc(db, token, {
+    name: "get_evidence",
+    arguments: args,
+  });
+  const transfer_id = JSON.parse(result.result.content[0].text).files[0]
+    .transfer_id;
+  sessions[0].expires_at = "2000-01-01T00:00:00Z";
+  const ack = {
+    name: "record_transfer",
+    arguments: {
+      audit_id: args.audit_id,
+      transfer_id,
+      outcome: "verified",
+      bytes: fileRow.bytes,
+      sha256: fileRow.sha,
+    },
+  };
+  assert.equal((await rpc(db, token, ack)).status, 401);
+  const renewed = await authorize(db, 0);
+  assert.equal(
+    JSON.parse((await rpc(db, renewed, ack)).result.content[0].text).accepted,
+    true,
+  );
+});
+
+test("Callbacks privados, audiência estrita, Basic/Post, rotação e rejeição de outro recurso", async () => {
+  const redirects = [
+    "http://127.0.0.1:47531/callback",
+    "https://claude.ai/api/mcp/auth_callback",
+  ];
+  const registered = clients.map((c, i) => ({ ...c, redirect: redirects[i] }));
+  const local = config(new Request(resource), {
+    ...env,
+    VIDEO_AUDIT_CLIENTS_JSON: JSON.stringify(registered),
+  })!;
+  assert.ok(local);
+  for (const bad of [
+    "http://0.0.0.0:47531/callback",
+    "http://localhost:47531/callback",
+    "http://127.0.0.1:47531/other",
+  ]) {
+    assert.equal(
+      config(new Request(resource), {
+        ...env,
+        VIDEO_AUDIT_CLIENTS_JSON: JSON.stringify([
+          { ...registered[0], redirect: bad },
+        ]),
+      }),
+      null,
+    );
+  }
+  for (const i of [0, 1]) {
+    const { db, sessions, logs } = fixture();
+    const c = registered[i];
+    const url = new URL(authorizeURL(i));
+    url.searchParams.set("redirect_uri", c.redirect);
+    for (const [k, v] of [
+      ["redirect_uri", c.redirect + "/"],
+      ["resource", origin + "/mcp"],
+      ["resource", ""],
+    ]) {
+      const bad = new URL(url);
+      if (v) bad.searchParams.set(k, v);
+      else bad.searchParams.delete(k);
+      assert.equal(
+        (await consent(new Request(bad), local, user, db)).status,
+        400,
+      );
+    }
+    const body = await (
+      await consent(new Request(url), local, user, db)
+    ).text();
+    const binding = body.match(/name="binding" value="([a-f0-9]+)"/)![1];
+    const approved = await consent(
+      submit(url.href, { decision: "approve", binding, camera }),
+      local,
+      user,
+      db,
+    );
+    const dest = new URL(approved.headers.get("location")!);
+    assert.equal(dest.origin + dest.pathname, c.redirect);
+    assert.equal(dest.searchParams.get("iss"), resource);
+    const form = {
+      code: dest.searchParams.get("code")!,
+      code_verifier: verifier,
+      grant_type: "authorization_code",
+      redirect_uri: c.redirect,
+      resource,
+    };
+    function redeem(fields: Record<string, string>) {
+      const req = submit(resource + "/token", {
+        ...fields,
+        client_id: c.id,
+        ...(i ? {} : { client_secret: c.agent.repeat(12) }),
+      });
+      if (i)
+        req.headers.set(
+          "authorization",
+          "Basic " +
+            Buffer.from(c.id + ":" + c.agent.repeat(12)).toString("base64"),
+        );
+      return exchange(req, local, db);
+    }
+    assert.equal(
+      (await redeem({ ...form, resource: origin + "/mcp" })).status,
+      400,
+    );
+    assert.equal((await redeem({ ...form, resource: "" })).status, 400);
+    const tokens = await (await redeem(form)).json();
+    assert.match(tokens.refresh_token, /^vr_/);
+    const refresh = {
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+    };
+    assert.equal(
+      (await redeem({ ...refresh, resource: origin + "/mcp" })).status,
+      400,
+    );
+    assert.equal((await redeem({ ...refresh, scope: "other" })).status, 400);
+    const rotated = await (await redeem({ ...refresh, resource })).json();
+    assert.match(rotated.refresh_token, /^vr_/);
+    assert.notEqual(rotated.refresh_token, tokens.refresh_token);
+    assert.notEqual(rotated.access_token, tokens.access_token);
+    assert.equal(
+      (await rpc(db, tokens.access_token, {}, "tools/list", local)).status,
+      401,
+    );
+    assert.ok(
+      (await rpc(db, rotated.access_token, {}, "tools/list", local)).result,
+    );
+    assert.equal(
+      (await rpc(db, rotated.refresh_token, {}, "tools/list", local)).status,
+      401,
+    );
+    for (const secret of [
+      tokens.access_token,
+      tokens.refresh_token,
+      rotated.refresh_token,
+      rotated.access_token,
+    ])
+      assert.equal(JSON.stringify([sessions, logs]).includes(secret), false);
+  }
 });
