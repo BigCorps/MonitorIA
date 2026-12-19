@@ -54,3 +54,33 @@ A primeira execução real precisa confirmar a autorização e o crescimento
 do arquivo. Após a primeira importação, conferir clipes e análise no painel.
 Em caso de rollback, parar/desabilitar apenas o serviço novo e revogar o
 objeto no módulo; não apagar o arquivo ou os recibos já publicados.
+
+## Recuperador v2 — 19/12/2026
+
+A v1 permanece imutável para rollback. Instalar o par `monitoria-onii-daily-v2.py`
++ `monitoria-onii-archive-recovery-v2.py`, com hashes verificados e o mesmo
+serviço systemd, caminhos, credencial, origem e arquivo privado. Não reiniciar
+Agent/MediaMTX; a troca do serviço de cópia é recuperável pelo buffer original.
+Não alterar retenção, orçamento, permissões ou autorização para esta atualização.
+
+A causa observada na primeira importação real foi um MP4 de 135,9 s para uma
+janela de 140 s (fora da tolerância de 3 s), apesar de a sequência de segmentos
+passar nas verificações. A recodificação inicial com passthrough apresentou
+DTS repetido. A recuperação direcionada com VFR, timebase 1:90000 e sem
+quadros B produziu 137,78 s, na resolução original, com decodificação integral
+validada e confirmação no backend. O fallback v2 reproduz essa estratégia:
+primeiro tenta cópia original; só recodifica se a montagem/validação falhar
+**depois** das verificações originais de cobertura. Não estica timestamps,
+preenche lacunas ou repete quadros. Mantém a tolerância original, valida tamanho,
+resolução e decodificação da alternativa antes do claim/upload. Erros de
+cobertura continuam pendentes, não entram no fallback. O trabalho alternativo
+é sequencial, com dois threads de codificação, sem nova chamada de IA.
+
+`RESULTADO` distingue `JANELAS_INCOMPLETAS`, `FALHAS_MIDIA`, `FALHAS`
+(transferência), `RECODIFICADOS`, `MOTIVOS` e `MOTIVOS_COPIA` (agregados por
+ciclo, sem chaves, URLs, IDs de vendas, stderr ou caminhos). Autorização é
+revalidada antes de solicitar o claim após uma montagem demorada. Não é
+recuperação histórica no DVR, alerta externo ou análise individual de compras
+sobrepostas. Conferir a versão 2 no journal, crescimento do arquivo e a
+próxima importação real. Se necessário, restaurar o par v1 verificado e
+reiniciar somente `monitoria-onii-daily.service`, mantendo o arquivo intacto.
