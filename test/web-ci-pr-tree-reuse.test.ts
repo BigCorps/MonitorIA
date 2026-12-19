@@ -116,6 +116,9 @@ test("protected main proof and exact current reporter remain mandatory for reuse
 test("attestation runs in a separate read-only job, rechecks the exact checkout; manual main never reuses",()=>{
   const w=readFileSync(new URL("../.github/workflows/validate-web.yml",import.meta.url),"utf8");
   const attest=w.split("\n  attest-pr-tree:\n")[1].split("\n  publish-sha:\n")[0];
+  const checkoutPins=[...w.matchAll(/uses: actions\/checkout@([a-f0-9]{40})/g)].map(match=>match[1]);
+  assert.equal(checkoutPins.length,2);
+  assert.equal(checkoutPins[0],checkoutPins[1],"Attestation must use the identical pinned checkout");
   assert.match(attest,/github\.event_name == 'pull_request'/);
   assert.match(attest,/needs\.validate-web\.outputs\.qualified_sha == github\.sha/);
   assert.match(attest,/test "\$\(git rev-parse HEAD\^\{tree\}\)" = "\$QUALIFIED_TREE"/);
