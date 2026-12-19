@@ -25,3 +25,18 @@ export function isAgentAllowedV104Enrollment(
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(agentId)) return false;
   return publicRollout === "true" || isAgentInV104EnrollmentPilot(agentId, pilots);
 }
+
+/** UI only. Server-side grant and cryptographic proof remain mandatory. */
+export function installationControlAvailability(
+  agent: { id: string; version?: string | null },
+  enrollment = process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED,
+  recovery = process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED,
+  publicRollout = process.env.AGENT_V104_PUBLIC_ENROLLMENT_ENABLED,
+  pilots = process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS,
+) {
+  const canEnroll = enrollment === "true" &&
+    ((agent.version === "1.0.4" && isAgentAllowedV104Enrollment(agent.id, publicRollout, pilots)) ||
+     (agent.version === "1.0.9" && isAgentInV104EnrollmentPilot(agent.id, pilots)));
+  const canRecover = agent.version === "1.0.4" && recovery === "true";
+  return { canEnroll, canRecover };
+}
