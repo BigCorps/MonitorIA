@@ -5,13 +5,14 @@ import json
 import os
 import re
 import tempfile
+from datetime import datetime, timezone
 from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from video_audit_client import _sync, durable_json
-from video_audit_manifest import SCOPE, fingerprint
+from video_audit_manifest import SCOPE, fingerprint, instant
 from video_audit_review import private_dir, verify_video
 
 DOCUMENTS = ("independent.json", "original.json", "fiscal.json", "comparison.json", "unavailable.json")
@@ -21,19 +22,21 @@ MAX_NOTES = 8 * 1024 * 1024
 
 
 class AuditCheckpoint:
-    """A checkpoint head refers only to validated notes and full MP4s from the pinned run.
+    """A checkpoint head carries notes and any explicitly approved, unexpired MP4s.
 
     The caller supplies a private object store and publishes the returned checkpoint ID
     with a compare-and-swap operation. The store never receives a key or OAuth state.
     """
 
-    def __init__(self, review, key, *, organization, principal, require_access):
+    def __init__(self, review, key, *, organization, principal, require_access, authorize_media=None, clock=None):
         if not isinstance(key, bytes) or len(key) != 32:
             raise ValueError("checkpoint_key_required")
         org = str(UUID(organization))
         if not callable(require_access):
             raise ValueError("checkpoint_access_callback_required")
         self.require_access = require_access
+        self.authorize_media = authorize_media
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.scope = dict(organization_id=org, principal_id=str(UUID(principal)),
                           audit_id=review.audit_id, agent=review.agent)
         self.review = review
@@ -41,6 +44,7 @@ class AuditCheckpoint:
         self.index = review._read(review.ledger / "run.json")
         self.notes = {}
         self.videos = {}
+        self.files = {}
         for group, items in review.groups.items():
             for name in DOCUMENTS:
                 self.notes[f"{group}/{name}"] = review.ledger / group / name
@@ -54,6 +58,7 @@ class AuditCheckpoint:
                 path = folder / (item["sha256"] + ".mp4")
                 alias = "/".join([*(item[k] for k in SCOPE), item["sha256"]])
                 self.videos[alias] = (path, item)
+                self.files[item["file_id"]] = (alias, group)
         self.binding = json.dumps([
             "monitoria-checkpoint-v1", org, str(UUID(principal)), review.agent, review.audit_id,
             fingerprint(self.index),
@@ -71,11 +76,18 @@ class AuditCheckpoint:
     def _aad(self, label):
         return self.binding + b"\x00" + label.encode()
 
-    def _put(self, store, label, body):
+    def _put(self, store, label, body, *, media_grant=None):
         nonce = os.urandom(12)
         sealed = nonce + self.cipher.encrypt(nonce, body, self._aad(label))
         digest = hashlib.sha256(sealed).hexdigest()
-        store.put_immutable(self.prefix + "/" + digest, sealed)
+        name = self.prefix + "/" + digest
+        if media_grant is None:
+            store.put_immutable(name, sealed)
+        else:
+            # The storage adapter enforces the authorized deletion deadline.
+            self._check_retention(media_grant, "save")
+            store.put_expiring(name, sealed, approval_id=media_grant["approval_id"],
+                               expires_at=media_grant["expires_at"])
         return digest
 
     def _get(self, store, label, digest, limit):
@@ -99,7 +111,49 @@ class AuditCheckpoint:
             raise ValueError("invalid_checkpoint_contents")
         return data
 
-    def save(self, store, *, previous=None, include_media=True):
+    def _media_pending(self, grant, notes):
+        file_id = grant["file_id"]
+        _, group = self.files[file_id]
+        return (f"{group}/{file_id}.visual.json" not in notes
+                and f"{group}/unavailable.json" not in notes
+                and f"{group}/comparison.json" not in notes)
+
+    def _media_current(self, label, entry, notes):
+        if isinstance(entry, str):
+            # Drop pre-retention indexes. They contain no opt-in or deadline.
+            return False
+        if (not isinstance(entry, dict) or set(entry) != {"object", "grant"}
+                or not isinstance(entry["grant"], dict)):
+            raise ValueError("invalid_media_checkpoint")
+        grant = entry["grant"]
+        if (set(grant) != {"file_id", "approval_id", "reason", "expires_at"}
+                or self.files.get(grant["file_id"], (None,))[0] != label):
+            raise ValueError("invalid_media_checkpoint")
+        return instant(grant["expires_at"]) > self.clock() and self._media_pending(grant, notes)
+
+    def _check_retention(self, grant, action):
+        self._authorize()
+        if instant(grant["expires_at"]) <= self.clock():
+            raise PermissionError("media_retention_not_eligible")
+        if not self.authorize_media or self.authorize_media(dict(self.scope), grant.copy(), action) is not True:
+            raise PermissionError("media_retention_not_authorized")
+
+    def _requested_media(self, requested, notes):
+        for request in requested:
+            if not isinstance(request, dict) or set(request) != {"file_id", "approval_id", "reason", "expires_at"}:
+                raise ValueError("invalid_media_request")
+            if request["file_id"] not in self.files or any(
+                not isinstance(request[k], str) or not request[k].strip()
+                for k in ("approval_id", "reason", "expires_at")
+            ):
+                raise ValueError("invalid_media_request")
+            grant = dict(request, expires_at=instant(request["expires_at"]).isoformat())
+            if not self._media_pending(grant, notes):
+                raise PermissionError("media_retention_not_eligible")
+            self._check_retention(grant, "save")
+            yield self.files[grant["file_id"]][0], grant
+
+    def save(self, store, *, previous=None, interrupted_media=()):
         """Upload immutable objects and return a new head. The caller commits the head."""
         self._authorize()
         old = self._index(store, previous)
@@ -116,16 +170,27 @@ class AuditCheckpoint:
                     if label in old["notes"] and old["notes"][label] != value:
                         raise ValueError("conflicting_checkpoint_note")
                     next_index["notes"][label] = value
-            if include_media:
-                for label, (path, item) in self.videos.items():
-                    if label in next_index["videos"] or not path.exists():
-                        continue
-                    if item["bytes"] > MAX_MEDIA:
-                        raise ValueError("checkpoint_media_too_large")
-                    verified = verify_video(path, item).read_bytes()
-                    if len(verified) != item["bytes"] or hashlib.sha256(verified).hexdigest() != item["sha256"]:
-                        raise ValueError("evidence_changed")
-                    next_index["videos"][label] = self._put(store, "video:"+label, verified)
+            next_index["videos"] = {
+                label: entry for label, entry in next_index["videos"].items()
+                if self._media_current(label, entry, next_index["notes"])
+            }
+            requests = list(self._requested_media(interrupted_media, next_index["notes"]))
+            if len(requests) != len({label for label, _ in requests}):
+                raise ValueError("duplicate_media_request")
+            for label, grant in requests:
+                if label in next_index["videos"] and next_index["videos"][label]["grant"] != grant:
+                    raise ValueError("media_already_preserved")
+            for label, grant in requests:
+                if label in next_index["videos"]:
+                    continue
+                path, item = self.videos[label]
+                if item["bytes"] > MAX_MEDIA:
+                    raise ValueError("checkpoint_media_too_large")
+                verified = verify_video(path, item).read_bytes()
+                if len(verified) != item["bytes"] or hashlib.sha256(verified).hexdigest() != item["sha256"]:
+                    raise ValueError("evidence_changed")
+                digest = self._put(store, "video:"+label, verified, media_grant=grant)
+                next_index["videos"][label] = dict(object=digest, grant=grant)
             if next_index == old and previous is not None:
                 return previous
             payload = json.dumps(next_index, separators=(",", ":"), ensure_ascii=False).encode()
@@ -133,7 +198,7 @@ class AuditCheckpoint:
                 raise ValueError("checkpoint_notes_too_large")
             return self._put(store, "index", payload)
 
-    def restore(self, store, head, *, include_media=True):
+    def restore(self, store, head, *, include_media=False):
         """Restore only manifest-bound paths. Never overwrite conflicting local findings."""
         self._authorize()
         data = self._index(store, head)
@@ -146,12 +211,20 @@ class AuditCheckpoint:
                 if value is None or (existing is not None and existing != value):
                     raise ValueError("conflicting_checkpoint_note")
             if include_media:
-                for label, digest in data["videos"].items():
+                current_notes = data["notes"].copy()
+                for label, path in self.notes.items():
+                    local = self.review._read(path)
+                    if local is not None:
+                        current_notes[label] = local
+                for label, entry in data["videos"].items():
+                    if not self._media_current(label, entry, current_notes):
+                        continue
+                    self._check_retention(entry["grant"], "restore")
                     path, item = self.videos[label]
                     if path.exists():
                         verify_video(path, item)
                         continue
-                    body = self._get(store, "video:"+label, digest, min(item["bytes"], MAX_MEDIA))
+                    body = self._get(store, "video:"+label, entry["object"], min(item["bytes"], MAX_MEDIA))
                     if len(body) != item["bytes"] or hashlib.sha256(body).hexdigest() != item["sha256"]:
                         raise ValueError("invalid_restored_video")
                     folder = self.review.run
@@ -163,12 +236,20 @@ class AuditCheckpoint:
                         if path.exists():
                             verify_video(path, item)
                         else:
-                            with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
-                                f.write(body)
-                                f.flush()
-                                os.fsync(f.fileno())
-                            os.replace(f.name, path)
-                            _sync(folder)
+                            self._check_retention(entry["grant"], "restore")
+                            temporary = None
+                            try:
+                                with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
+                                    temporary = folder / os.path.basename(f.name)
+                                    f.write(body)
+                                    f.flush()
+                                    os.fsync(f.fileno())
+                                self._check_retention(entry["grant"], "restore")
+                                os.replace(temporary, path)
+                                _sync(folder)
+                            finally:
+                                if temporary is not None:
+                                    temporary.unlink(missing_ok=True)
                     restored_bytes += len(body)
             for label, value in data["notes"].items():
                 path = self.notes[label]

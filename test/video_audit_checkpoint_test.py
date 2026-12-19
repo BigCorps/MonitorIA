@@ -4,7 +4,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 import video_audit_review_test as fixture
@@ -25,16 +27,29 @@ class IsolatedObjectStore:
         with file.open("xb") as target:
             target.write(body)
 
+    def put_expiring(self, name, body, *, approval_id, expires_at):
+        if approval_id != "synthetic-retention":
+            raise PermissionError("wrong_approval")
+        self.put_immutable(name, body)
+        (self.base / (name.replace("/", "-")+".ttl")).write_text(expires_at)
+
     def get(self, name, *, max_bytes):
         self.reads += 1
-        with (self.base / name.replace("/", "-")).open("rb") as stream:
+        path = self.base / name.replace("/", "-")
+        ttl = path.with_suffix(".ttl")
+        if ttl.exists() and datetime.fromisoformat(ttl.read_text()) <= datetime.now(timezone.utc):
+            raise FileNotFoundError("synthetic_media_expired")
+        with path.open("rb") as stream:
             return stream.read(max_bytes+1)
 
 
-def make_checkpoint(input_, review, *, allow=True):
+def make_checkpoint(input_, review, *, allow=True, allow_media=True, clock=None):
     return AuditCheckpoint(review, bytes.fromhex(input_["key"]),
                            organization=input_["org"], principal=input_["principal"],
-                           require_access=lambda scope: allow)
+                           require_access=lambda scope: allow,
+                           authorize_media=lambda scope, grant, action: allow_media
+                           and grant["approval_id"] == "synthetic-retention",
+                           clock=clock)
 
 
 def second_worker():
@@ -42,8 +57,11 @@ def second_worker():
     store = IsolatedObjectStore(inputs["store"])
     review = Review(inputs["root"], inputs["audit"], "codex", inputs["manifest"])
     checkpoint = make_checkpoint(inputs, review)
-    first = checkpoint.restore(store, inputs["head"])
-    second = checkpoint.restore(store, inputs["head"])
+    default = checkpoint.restore(store, inputs["head"])
+    first = checkpoint.restore(store, inputs["head"], include_media=True)
+    second = checkpoint.restore(store, inputs["head"], include_media=True)
+    if default["fetched_media_bytes"] != 0:
+        raise AssertionError("media_restored_without_opt_in")
     original_calls = []
 
     def api(tool, args):
@@ -87,9 +105,46 @@ class CheckpointTests(unittest.TestCase):
                           items=[[case, committed], [case, interrupted]], store=temp)
             checkpoint = make_checkpoint(params, first.review)
             store = IsolatedObjectStore(temp)
-            head = checkpoint.save(store)
+            base = checkpoint.save(store)
+            self.assertEqual(len(list(Path(temp).iterdir())), 1)  # Notes only.
+            expiry = datetime.now(timezone.utc)+timedelta(minutes=5)
+            media = dict(file_id=interrupted, approval_id="synthetic-retention",
+                         reason="Anotação interrompida antes da confirmação", expires_at=expiry.isoformat())
+            denied_media = make_checkpoint(params, first.review, allow_media=False)
+            with self.assertRaisesRegex(PermissionError, "media_retention_not_authorized"):
+                denied_media.save(store, previous=base, interrupted_media=[media])
+            with self.assertRaisesRegex(PermissionError, "media_retention_not_eligible"):
+                checkpoint.save(store, previous=base, interrupted_media=[dict(media, file_id=committed)])
+            other = first.review.groups[first.keys[1]][0]["file_id"]
+            with self.assertRaisesRegex(ValueError, "duplicate_media_request"):
+                checkpoint.save(store, previous=base, interrupted_media=[media, dict(media, file_id=other)])
+            self.assertEqual(len(list(Path(temp).iterdir())), 1)
+            head = checkpoint.save(store, previous=base, interrupted_media=[media])
             params["head"] = head
-            self.assertEqual(len(list(Path(temp).iterdir())), 2)  # Equal-content clips share one object.
+            self.assertEqual(len(list(Path(temp).iterdir())), 4)  # Two indexes, one media and one TTL.
+            rejected_root = Path(new_workspace) / "expired-probe"
+            expired_review = Review(rejected_root, first.audit, "codex", first.manifest)
+            expired = make_checkpoint(params, expired_review, clock=lambda: expiry)
+            count = store.reads
+            self.assertEqual(expired.restore(store, head, include_media=True)["fetched_media_bytes"], 0)
+            self.assertEqual(store.reads - count, 1)
+            self.assertFalse(list(rejected_root.rglob("*.mp4")))
+            clock = [expiry-timedelta(seconds=1)]
+            expires_during_transfer = make_checkpoint(params, expired_review, clock=lambda: clock[0])
+            get = store.get
+
+            def late_receive(*args, **kwargs):
+                content = get(*args, **kwargs)
+                if kwargs["max_bytes"] == video.stat().st_size+28:
+                    clock[0] = expiry
+                return content
+
+            with patch.object(store, "get", late_receive):
+                with self.assertRaisesRegex(PermissionError, "media_retention_not_eligible"):
+                    expires_during_transfer.restore(store, head, include_media=True)
+            self.assertFalse(list(rejected_root.rglob("*.mp4")))
+            with self.assertRaisesRegex(PermissionError, "media_retention_not_authorized"):
+                denied_media.restore(store, head, include_media=True)
             wrong_scope = make_checkpoint(dict(params, principal=str(uuid4())), first.review)
             with self.assertRaises(FileNotFoundError):
                 wrong_scope.restore(store, head)
@@ -103,7 +158,7 @@ class CheckpointTests(unittest.TestCase):
             wrong_key = make_checkpoint(dict(params, key=os.urandom(32).hex()), first.review)
             with self.assertRaisesRegex(PermissionError, "checkpoint_authentication_failed"):
                 wrong_key.restore(store, head)
-            self.assertEqual(list(Path(new_workspace).iterdir()), [])
+            self.assertEqual([p.name for p in Path(new_workspace).iterdir()], ["expired-probe"])
             result = subprocess.run([sys.executable, __file__, "restore"], input=json.dumps(params),
                                     text=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -113,7 +168,18 @@ class CheckpointTests(unittest.TestCase):
             self.assertEqual(result["calls"], ["reuse", "visual"])
             self.assertEqual(result["reviewed"], 2)
             self.assertNotEqual(result["new_head"], head)
-            self.assertEqual(len(list(Path(temp).iterdir())), 3)  # No duplicate upload for the restored video.
+            self.assertEqual(len(list(Path(temp).iterdir())), 5)  # Confirmation creates only a new index.
+            latest = checkpoint._index(store, result["new_head"])
+            self.assertEqual(latest["videos"], {})
+            self.assertEqual(len(list(Path(temp).glob("*.ttl"))), 1)
+            restored_review = Review(new_workspace, first.audit, "codex", first.manifest)
+            local_video, _ = make_checkpoint(params, restored_review).videos[next(iter(checkpoint.videos))]
+            local_video.unlink()  # Synthetic cache removal after successful review.
+            count = store.reads
+            resumed = make_checkpoint(params, restored_review).restore(store, head, include_media=True)
+            self.assertEqual(resumed["fetched_media_bytes"], 0)
+            self.assertEqual(store.reads - count, 1)
+            self.assertFalse(local_video.exists())
             for obj in Path(temp).iterdir():
                 self.assertNotIn(b"Pacote", obj.read_bytes())
                 self.assertNotIn(video.read_bytes(), obj.read_bytes())
