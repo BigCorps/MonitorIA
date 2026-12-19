@@ -16,8 +16,8 @@ export async function proxy(request: NextRequest) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 
-  // Dedicated signed synthetic probe: no customer session or Supabase call.
-  if (pathname === "/api/internal/phase2d-synthetic") {
+  // Dedicated signed synthetic probes; no customer session.
+  if (pathname === "/api/internal/phase2d-synthetic" || pathname === "/api/internal/phase2d-s3-synthetic") {
     return hostname === appConfig.domain && request.method === "POST" && !request.nextUrl.search
       ? NextResponse.next()
       : new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
