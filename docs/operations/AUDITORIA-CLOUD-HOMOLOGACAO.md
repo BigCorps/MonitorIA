@@ -22,29 +22,77 @@ Esta etapa usa uma organização, um responsável, um cliente OAuth e vídeos si
 
 ### Vínculos para o ensaio entre tarefas
 
-Os nomes são os propostos para o provisionamento. A suíte local de loopback cria as próprias credenciais em memória. Os vínculos abaixo só são necessários para o ensaio que usa um emissor e um armazenamento externos ao executor. O broker e o adaptador de transporte ainda precisam ser disponibilizados no ambiente autorizado.
+O worker remoto `scripts/video_audit_synthetic_remote.py` lê os vínculos abaixo. O servidor `scripts/video_audit_synthetic_service.py` concentra emissor OAuth sintético e armazenamento SQLite cifrado para um ensaio. O host deve manter o diretório privado entre as tarefas. A suíte local usa loopback e reinicia o serviço sobre o mesmo arquivo antes da renovação.
 
-| Nome | Tipo | Valor e escopo |
+| Nome | Tipo | Valor |
 | --- | --- | --- |
-| `MONITORIA_SYNTHETIC_CLIENT_ID` | Variável | Identificador estático do cliente descartável, por exemplo `audit-monitoria-synthetic-bp`. |
-| `MONITORIA_SYNTHETIC_CLIENT_SECRET` | Variável secreta pessoal | Segredo aleatório exclusivo do cliente sintético. O cliente existente precisa do valor para a troca OAuth. Use-o apenas no ensaio e descarte ao concluir. |
-| `MONITORIA_SYNTHETIC_ORG_ID` | Variável | UUID da única organização sintética. |
-| `MONITORIA_SYNTHETIC_PRINCIPAL_ID` | Variável | UUID do responsável sintético vinculado à autorização. |
-| `MONITORIA_SYNTHETIC_RUN_ID` | Variável | Mesmo UUID do ensaio nas tarefas A e B, separado de qualquer auditoria real. |
-| `MONITORIA_SYNTHETIC_ISSUER` | Variável | URL canônica do mesmo emissor sintético nas duas tarefas. O transporte do PR aceita loopback IPv4. Para um emissor mantido em um serviço existente, use encaminhamento privado autorizado, com o mesmo endereço e porta de loopback em ambas as tarefas, ou qualifique primeiro um transporte sintético HTTPS explicitamente separado. |
-| `MONITORIA_SYNTHETIC_BROKER_URL` | Variável | URL HTTPS do broker de teste já autorizado, com acesso restrito ao run e à organização sintética. |
-| `MONITORIA_SYNTHETIC_BROKER_TOKEN` | Network Secret | Credencial não administrativa e descartável, restrita ao broker de teste. Em **Allowed domains**, use só o host exato do broker. A aplicação envia o placeholder no header que o broker espera. |
-| `MONITORIA_SYNTHETIC_VAULT_KEY` | Variável secreta pessoal | Chave local de 32 bytes, por exemplo codificada em Base64 com validação de comprimento após decodificar. Fornecer o mesmo valor à mesma identidade nas duas tarefas por canal separado do armazenamento cifrado. |
+| `MONITORIA_SYNTHETIC_APPROVED_HOST` | Variável | Nome DNS exato do host isolado aprovado. Excluir esquema, porta, barra, curingas e ponto final. |
+| `MONITORIA_SYNTHETIC_ORIGIN` | Variável | `https://<HOST_APROVADO>`, HTTPS na porta 443 sem barra final. |
+| `MONITORIA_SYNTHETIC_BROKER_URL` | Variável | `https://<HOST_APROVADO>/audit-synthetic/<RUN_ID>`, sem barra final. |
+| `MONITORIA_SYNTHETIC_CLIENT_ID` | Variável | `audit-monitoria-synthetic-bp`. |
+| `MONITORIA_SYNTHETIC_RUN_ID` | Variável | UUID do ensaio descartável, igual nas tarefas A e B. |
+| `MONITORIA_SYNTHETIC_ORG_ID` | Variável | UUID de uma organização fictícia do ensaio. |
+| `MONITORIA_SYNTHETIC_PRINCIPAL_ID` | Variável | UUID de um responsável fictício do ensaio. |
+| `MONITORIA_SYNTHETIC_CLIENT_SECRET` | Segredo pessoal como variável direta | Valor descartável gerado com pelo menos 32 bytes aleatórios e codificado em Base64URL. Mesmo valor do campo privado `client_secret` do servidor. |
+| `MONITORIA_SYNTHETIC_BROKER_TOKEN` | **Network Secret** | Outro valor descartável, gerado independentemente. Mesmo valor de `broker_token` do servidor. Em **Allowed domains**, selecione apenas `<HOST_APROVADO>`. |
+| `MONITORIA_SYNTHETIC_VAULT_KEY` | Segredo pessoal como variável direta | Chave de 32 bytes aleatórios em Base64 padrão, com padding. Igual nas tarefas A e B. Permanece fora do host do broker e do SQLite. |
 
-O callback fixo é `http://127.0.0.1:47531/callback`, com listener na porta 47531 na máquina do Chrome. A audiência deve ser a URL completa do emissor sintético. O parâmetro `resource` aparece uma vez em cada etapa. A URL operacional da MonitorIA permanece `https://monitoria.cam/mcp/auditoria`.
+O worker deriva o emissor e a audiência `https://<HOST_APROVADO>/audit-synthetic/<RUN_ID>/mcp/auditoria`. O callback cadastrado é `http://127.0.0.1:47531/callback`. A suíte remota valida state, PKCE S256, emissor e a URL de retorno ao receber o redirecionamento, sem abrir outra sessão de navegador. O retorno pelo Chrome foi verificado no ensaio de loopback anterior. O endereço operacional da MonitorIA continua `https://monitoria.cam/mcp/auditoria`.
 
-Um Network Secret fornece um placeholder ao processo. Não serve como chave para AES-GCM local. A credencial de administração do Supabase não é necessária em nenhuma etapa do executor. Se o armazenamento autorizado for um volume compartilhado com identidade de sistema estável, use `FileVault` e a mesma entrada cifrada. Se for remoto, o broker precisa persistir estado de renovação e revisão com atualização condicional, conservar a intenção de rotação antes da troca e controlar exclusão mútua e expiração. A proposta para esse caminho está no [guia de persistência](AUDITORIA-CLOUD-PERSISTENCIA.md).
+### Preparar o serviço no host isolado existente
+
+O operador precisa de uma conta de serviço sem privilégios de administrador, Python 3.12, checkout do SHA deste PR, um diretório privado durável com modo `0700` e um proxy HTTPS já autorizado. O serviço depende da biblioteca padrão. Configure o proxy para encaminhar **somente** o prefixo `/audit-synthetic/<RUN_ID>/` para `127.0.0.1:47532`, preservando método, caminho, query e `Authorization`. Retire headers, query e corpos dos logs. Restrinja o acesso ao executor autorizado e desative cache nesse prefixo. Não publique o listener como um serviço HTTP direto.
+
+Injete o JSON a seguir pela entrada padrão de `python3 scripts/video_audit_synthetic_service.py`, usando o mecanismo privado do supervisor já existente. Os marcadores entre ângulos representam valores do operador. Use `expires` como epoch Unix em segundos. Uma janela de duas horas a partir do início é suficiente para o ensaio recomendado, e o fixture exige um prazo futuro de até 24 horas. A mesma configuração precisa permanecer idêntica num reinício durante o ensaio.
+
+```json
+{
+  "origin": "https://<HOST_APROVADO>",
+  "approved_host": "<HOST_APROVADO>",
+  "run_id": "<RUN_ID>",
+  "organization_id": "<ORG_ID_SINTETICO>",
+  "principal_id": "<RESPONSAVEL_ID_SINTETICO>",
+  "client_id": "audit-monitoria-synthetic-bp",
+  "client_secret": "<SEGREDO_OAUTH_SINTETICO>",
+  "broker_token": "<CREDENCIAL_DISTINTA_DO_BROKER>",
+  "path": "<DIRETORIO_PRIVADO_DURAVEL_NO_HOST>",
+  "port": 47532,
+  "expires": 0,
+  "first_access_ttl": 10,
+  "access_ttl": 1800
+}
+```
+
+O valor `0` de `expires` é ilustrativo e precisa ser substituído. O arquivo `synthetic.sqlite` conserva hashes do emissor, o par cifrado pelo executor e o checkpoint cifrado. A troca do par usa controle de revisão. Apenas a ferramenta `synthetic_status` está disponível. O broker não usa o Supabase e o ensaio não transfere MP4. Ao concluir, desabilite o prefixo, encerre o serviço e descarte o diretório e as credenciais daquele run segundo a política de retenção de testes.
+
+### Executar em duas tarefas
+
+Na tarefa A, use o ambiente **MonitorIA Auditoria**, a branch `codex/preparo-revisao-visual` e um diretório novo com modo `0700`.
+
+```sh
+umask 077
+mkdir -p ./work
+python3 scripts/video_audit_synthetic_remote.py check ./work/monitoria-audit-synthetic-a
+python3 scripts/video_audit_synthetic_remote.py A ./work/monitoria-audit-synthetic-a
+```
+
+Anote `source_expiry`, que não é credencial. Após esse horário, abra uma **nova** tarefa Cloud no mesmo ambiente e no mesmo SHA. Use outro diretório privado e os mesmos vínculos de run.
+
+```sh
+umask 077
+mkdir -p ./work
+python3 scripts/video_audit_synthetic_remote.py check ./work/monitoria-audit-synthetic-b
+python3 scripts/video_audit_synthetic_remote.py B ./work/monitoria-audit-synthetic-b
+python3 scripts/video_audit_synthetic_remote.py C ./work/monitoria-audit-synthetic-reopen
+```
+
+Use C enquanto restarem mais de 75 segundos de validade no acesso renovado. B deve retornar `restored_note=true`, `rotated=true`, `synthetic=true` e `media_bytes=0`. C comprova releitura do par atualizado com `rotated=false`. Guarde os IDs distintos de A e B. O teste local também verifica reinício do servidor, rejeição de duas renovações concorrentes, retomada após a emissão anterior ao checkpoint e recusa de um escopo incorreto.
 
 ## O que pode ser feito no workspace
 
 O Codex prepara código, testes, branch, comandos de setup e diagnósticos do ambiente atual. Com um ambiente publicado e os vínculos prontos, pode verificar a configuração observada, executar o ensaio e registrar somente IDs, contadores e vereditos técnicos.
 
-O proprietário do workspace precisa conectar o repositório na interface, publicar o ambiente no escopo aprovado e inserir os valores no Personal vault ou provedor corporativo autorizado. A sessão atual é o ambiente padrão e o comando de consulta de tarefas retornou HTTP 401. A identidade que puder iniciar as duas novas tarefas precisa ser confirmada. O operador autorizado também precisa fornecer o emissor sintético estável e o meio de armazenamento autorizado antes da prova remota. Esses passos não exigem contratar um serviço adicional se os recursos já existirem.
+O ambiente MonitorIA Auditoria já foi publicado pelo proprietário. A sessão atual ainda está no ambiente padrão, sem os vínculos. O operador autorizado precisa indicar o host isolado existente, configurar seu proxy e diretório privado e cadastrar os valores no Personal vault. Inicie duas tarefas novas selecionando o ambiente publicado. A consulta encontrou apenas a branch principal do Supabase da MonitorIA e nenhum ambiente customizado da Vercel para este uso. O serviço sintético foi validado localmente, sem publicação nesses destinos.
 
 ## Critério de sucesso entre tarefas
 

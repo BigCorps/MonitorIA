@@ -175,7 +175,7 @@ test("only an exact successful main qualification reports the production commit 
   const steps = [
     "npm run prepare:web", "bash scripts/ci/web-test-assets.sh", "npm test | tee",
     "grep -Fx '# skipped 0'", "python3 -m unittest discover -s test -p 'video_audit*_test.py' -v",
-    "grep -E '^Ran 20 tests in '", "grep -Fx 'OK'",
+    "grep -E '^Ran 21 tests in '", "grep -Fx 'OK'",
     "bash tests/avisos-postgres/run.sh", "npm run build:from-prepared",
     'echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"',
   ];
