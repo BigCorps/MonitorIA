@@ -89,7 +89,7 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
     status:"unavailable",claim_token:null,lease_expires_at:null,
     error_code:"source_expired_before_capture",updated_at:nowIso,
    }).eq("organization_id",org).eq("agent_id",binding.agentId).eq("camera_id",binding.cameraId)
-     .eq("zone_id",binding.zoneId).eq("branch_code",binding.branchCode).eq("terminal_id",binding.terminalId)
+     .eq("zone_id",binding.zoneId).eq("branch_code",binding.branchCode).eq("terminal_id",binding.terminalId).is("local_module_id",null)
      .lt("requested_start_at",cutoff);
    const results=await Promise.all([
     expired().in("status",["pending","retry"]).abortSignal(AbortSignal.timeout(4000)),
@@ -126,7 +126,7 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
    // Keep work bounded: one decode per minute, independent of device capture.
    const ready=await admin.from("pdv_sale_clips")
     .select("id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size,preview_sha256,visual_submitted,next_attempt_at")
-    .eq("organization_id",org).eq("status","ready")
+     .eq("organization_id",org).eq("status","ready").is("local_module_id",null)
     .in("agent_id",[...new Set(androidBindings.map(b=>b.agentId))]).in("camera_id",[...new Set(androidBindings.map(b=>b.cameraId))])
     .gte("requested_start_at",new Date(now-24*3600_000).toISOString()).gt("expires_at",nowIso).lte("next_attempt_at",new Date().toISOString())
     .or("preview_sha256.is.null,visual_submitted.eq.false")
