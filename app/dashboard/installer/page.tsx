@@ -484,7 +484,7 @@ export default async function InstallerPage() {
                         <InstallationKeyRecovery
                           agentId={agent.id}
                           canEnroll={(process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" && isAgentAllowedV104Enrollment(agent.id))}
-                          canRecover={process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"}
+                          canRecover={agent.version === "1.0.4" && process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"}
                         />
                       ) : null}
                   </article>
