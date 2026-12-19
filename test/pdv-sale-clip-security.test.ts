@@ -25,3 +25,17 @@ test("private PDV receipt media cannot be served without organization/receipt/zo
  assert.match(completion,/incomplete_video/);
  assert.match(completion,/video_not_uploaded|media_not_uploaded/);
 });
+
+test("official clip recovery and multipart manifest explicitly reject local-module rows",async()=>{
+ const reconciliation=await read("src/pdv-legal/sale-clip-reconciliation.ts");
+ assert.match(reconciliation,/eq\("terminal_id",binding\.terminalId\)\.is\("local_module_id",null\)/);
+ assert.match(reconciliation,/eq\("status","ready"\)\.is\("local_module_id",null\)/);
+ const multipart=await read("src/pdv-legal/multipart-v4.ts");
+ assert.match(multipart,/eq\("camera_id",s\.camera\)\.is\("local_module_id",null\)\.eq\("part_index",0\)/);
+ assert.match(multipart,/eq\("sale_id",a\.sale_id\)\.is\("local_module_id",null\)\.eq\("agent_id",s\.agent\)\.eq\("camera_id",s\.camera\)\.eq\("zone_id",a\.zone_id\)/);
+});
+test("Agent 1.0.9 enrollment UI preserves the explicit allowlist and old recovery gate",async()=>{
+ const installer=await read("app/dashboard/installer/page.tsx");
+ assert.match(installer,/AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" &&\s*isAgentAllowedV104Enrollment\(agent\.id\) &&\s*\(agent\.version === "1\.0\.4" \|\| agent\.version === "1\.0\.9"\)/);
+ assert.match(installer,/canRecover=\{agent\.version === "1\.0\.4" && process\.env\.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"\}/);
+});
