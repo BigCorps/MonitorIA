@@ -119,7 +119,7 @@ jobs:
         run: |
           set -o pipefail
           python3 -m unittest discover -s test -p 'video_audit*_test.py' -v 2>&1 | tee "$RUNNER_TEMP/monitoria-video-audit-python.log"
-          grep -E '^Ran 12 tests in ' "$RUNNER_TEMP/monitoria-video-audit-python.log"
+          grep -E '^Ran 21 tests in ' "$RUNNER_TEMP/monitoria-video-audit-python.log"
           grep -Fx 'OK' "$RUNNER_TEMP/monitoria-video-audit-python.log"
       - name: Native PostgreSQL 17.6 Avisos financial and security regressions
         if: steps.scope.outputs.qualify == 'true'

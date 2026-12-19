@@ -1,0 +1,36 @@
+[Unit]
+Description=MonitorIA temporary ngrok connector for the synthetic audit lab
+BindsTo=monitoria-audit-synthetic.service
+After=network-online.target monitoria-audit-synthetic.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+UMask=0077
+LoadCredential=ngrok.yml:/etc/monitoria-audit-synthetic/ngrok.yml
+LoadCredential=policy.json:/etc/monitoria-audit-synthetic/ngrok-policy.json
+ExecStartPre=/opt/monitoria-audit-synthetic/ngrok config check --config=%d/ngrok.yml
+ExecStart=/opt/monitoria-audit-synthetic/ngrok http http://127.0.0.1:47532 --url=https://voting-immovable-sprout.ngrok-free.dev --config=%d/ngrok.yml --traffic-policy-file=%d/policy.json --inspect=false
+Environment=GOMAXPROCS=2
+StandardOutput=null
+StandardError=null
+Restart=no
+RuntimeMaxSec=2h
+TimeoutStopSec=10s
+
+CPUQuota=15%
+MemoryMax=128M
+TasksMax=16
+LimitNOFILE=128
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
