@@ -4,7 +4,7 @@ import {z} from "zod";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {loadLocalPdvCaptureGrants} from "@/src/pdv/local-receipt-clip-queue";
 import {consumeRateLimit} from "@/src/lib/rate-limit";
-import {planOniiArchiveWindows} from "@/src/pdv/onii-archive-plan";
+import {planOniiArchiveWindows,ONII_SHARED_CONTEXT_CODE,ONII_SHARED_CONTEXT_SUMMARY} from "@/src/pdv/onii-archive-plan";
 import {oniiClosedArchiveDays,oniiDayWindow,validOniiDay} from "@/src/pdv/onii-daily-archive";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -67,7 +67,7 @@ async function loadWindows(auth:Auth){
  // that report arrives. Never claim a dedicated window spanning midnight.
  const lower=daily?new Date(Math.max(Date.parse(grant.captureStartedAt),Date.parse(dayRange.start))).toISOString():grant.captureStartedAt;
  const upper=daily?new Date(Math.min(Date.parse(grant.captureEndsAt),Date.parse(dayRange.end))).toISOString():grant.captureEndsAt;
- const windows=planOniiArchiveWindows(receipts,facts,{start:lower,end:upper,visibleFrom:grant.salesVisibleFrom});
+ const windows=planOniiArchiveWindows(receipts,facts,{start:lower,end:upper,visibleFrom:grant.salesVisibleFrom},{allowSharedContext:daily});
  return {windows,receipts:receipts.length};
 }
 export async function GET(request:Request){
@@ -111,7 +111,7 @@ export async function POST(request:Request){
     const inserted=await db.from("pdv_sale_clips").insert({organization_id:grant.organizationId,local_module_id:grant.moduleId,
      agent_id:grant.agentId,camera_id:grant.cameraId,zone_id:grant.zoneId,branch_code:grant.branchCode,terminal_id:grant.terminalId,
      sale_id:v.saleId,part_index:0,part_count:1,requested_start_at:w.start,requested_end_at:w.end,estimated_start:true,
-     status:"claimed",claim_token:randomUUID(),lease_expires_at:new Date(Date.now()+900000).toISOString(),attempts:1,expires_at:new Date(Date.parse(w.end)+7*86400000).toISOString()});
+     status:"claimed",error_code:w.contextOnly?ONII_SHARED_CONTEXT_CODE:null,claim_token:randomUUID(),lease_expires_at:new Date(Date.now()+900000).toISOString(),attempts:1,expires_at:new Date(Date.parse(w.end)+7*86400000).toISOString()});
     if(inserted.error&&inserted.error.code!=="23505")return reply({ok:false,error:"unavailable"},503);
     pre=await find().maybeSingle();
    }
@@ -142,7 +142,10 @@ export async function POST(request:Request){
   if(object.error||!object.data||Number(object.data.size)!==v.byteSize||String(object.data.contentType??"").split(";")[0]!=="video/mp4")return reply({ok:false,error:"media_not_uploaded"},409);
   const now=new Date().toISOString();
   const completed=await db.from("pdv_sale_clips").update({status:"ready",claim_token:null,lease_expires_at:null,byte_size:v.byteSize,content_sha256:v.sha256,
-   actual_duration_seconds:v.durationSeconds,visual_submitted:false,analysis_state:"pending",error_code:null,ready_at:now,updated_at:now,next_attempt_at:now})
+   actual_duration_seconds:v.durationSeconds,visual_submitted:false,
+   analysis_state:w.contextOnly?"inconclusive":"pending",error_code:w.contextOnly?ONII_SHARED_CONTEXT_CODE:null,
+   ...(w.contextOnly?{analysis_summary:ONII_SHARED_CONTEXT_SUMMARY,analysis_saved_at:now,analysis_count_limited:true}:{}),
+   ready_at:now,updated_at:now,next_attempt_at:now})
    .eq("id",c.id).eq("organization_id",grant.organizationId).eq("local_module_id",grant.moduleId).eq("status","claimed").eq("claim_token",v.claimToken).select("id").maybeSingle();
   return completed.error||!completed.data?reply({ok:false,error:"completion_conflict"},409):reply({ok:true});
  }catch{return reply({ok:false,error:"unavailable"},503);}

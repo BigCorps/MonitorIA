@@ -1,3 +1,4 @@
+import {ONII_SHARED_CONTEXT_CODE} from "../pdv/onii-archive-plan";
 /** One lifecycle contract for fiscal sale presentation, independent of ERP
  * and model. Eligibility is based on actual durable queue work, not whether
  * an intermediate model returned a count. */
@@ -12,10 +13,10 @@ export function receiptRecoveryScope(metadata:Metadata,env:Readonly<Record<strin
  const from=a?.version===1&&a.enabled===true&&a.cameraId===p.cameraId&&a.moduleId===p.moduleId&&typeof a.effectiveFrom==="string"&&Number.isFinite(Date.parse(a.effectiveFrom))?new Date(Math.max(Date.parse(p.effectiveFrom),Date.parse(a.effectiveFrom))).toISOString():p.effectiveFrom;
  return {cameraId:p.cameraId,moduleId:p.moduleId,from};
 }
-type Part={status:string;analysis_state:string;visual_submitted:boolean;content_sha256:string|null;camera_id:string;local_module_id:string|null;requested_start_at:string;requested_end_at:string;actual_duration_seconds:number|string|null;expires_at:string};
+type Part={error_code?:string|null;status:string;analysis_state:string;visual_submitted:boolean;content_sha256:string|null;camera_id:string;local_module_id:string|null;requested_start_at:string;requested_end_at:string;actual_duration_seconds:number|string|null;expires_at:string};
 export function receiptRecoveryPending(p:Part,scope:ReturnType<typeof receiptRecoveryScope>,now:number){
  const start=Date.parse(p.requested_start_at),duration=Date.parse(p.requested_end_at)-start;
- return !!scope&&p.camera_id===scope.cameraId&&p.local_module_id===scope.moduleId&&p.status==="ready"&&!p.visual_submitted&&/^[a-f0-9]{64}$/.test(p.content_sha256??"")&&start>=Date.parse(scope.from)&&duration>=1000&&duration<=180000&&(p.actual_duration_seconds===null||Number(p.actual_duration_seconds)>=1)&&Date.parse(p.expires_at)>now;
+ return p.error_code!==ONII_SHARED_CONTEXT_CODE&&!!scope&&p.camera_id===scope.cameraId&&p.local_module_id===scope.moduleId&&p.status==="ready"&&!p.visual_submitted&&/^[a-f0-9]{64}$/.test(p.content_sha256??"")&&start>=Date.parse(scope.from)&&duration>=1000&&duration<=180000&&(p.actual_duration_seconds===null||Number(p.actual_duration_seconds)>=1)&&Date.parse(p.expires_at)>now;
 }
 export function receiptPartProcessing(p:Part,scope:ReturnType<typeof receiptRecoveryScope>,now:number,recent:boolean){
  if(Date.parse(p.expires_at)<=now)return false;

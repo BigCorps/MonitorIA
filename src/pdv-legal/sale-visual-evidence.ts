@@ -1,3 +1,4 @@
+import {ONII_SHARED_CONTEXT_CODE,ONII_SHARED_CONTEXT_SUMMARY} from "../pdv/onii-archive-plan";
 import {legacyCustomerFinal} from "./legacy-multipart-policy";
 import {fiscalUnitsComparable} from "./fiscal-quantity";
 import {loadSequentialVisualResolution,type SequentialVisualResolution} from "./sequential-visual-review";
@@ -22,7 +23,7 @@ import {estimateSimultaneouslyVisibleItems,maximumVisibleEstimate} from "./count
 import {pdvReceiptVisualEstimate,countProbablePdvItems,comparePdvSaleItems,type PdvCandidateCount,type PdvVisualComparison} from "./sale-visual-comparison";
 
 export type PdvSaleImage=Readonly<{sessionId:string;evidenceId:string;saleClipId?:never;galleryRole?:never}|{saleClipId:string;sessionId?:never;evidenceId?:never;galleryRole?:SaleGalleryRole}>;
-export type PdvSaleVideo=Readonly<{assetId:string;startedAt:string;endedAt:string;saleClipId?:never}|{saleClipId:string;startedAt:string;endedAt:string;assetId?:never}>;
+export type PdvSaleVideo=Readonly<{contextOnly?:true}&({assetId:string;startedAt:string;endedAt:string;saleClipId?:never}|{saleClipId:string;startedAt:string;endedAt:string;assetId?:never})>;
 export type PdvSaleVisualInfo=Readonly<{
   image:PdvSaleImage|null;images:readonly PdvSaleImage[];
   mediaGeometry?:PdvMediaGeometry;
@@ -99,7 +100,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       id:string;local_module_id:string|null;branch_code:string;terminal_id:string;sale_id:string;camera_id:string;
       zone_id:string;agent_id:string;content_sha256:string|null;visual_submitted:boolean;part_index:number;part_count:number;status:string;
       requested_start_at:string;requested_end_at:string;ready_at:string|null;byte_size:number|null;preview_sha256:string|null;display_gallery:unknown;expires_at:string;actual_duration_seconds:number|string|null;
-      analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
+      error_code:string|null;analysis_state:string;analysis_summary:string|null;analysis_movements:unknown;
       analysis_probable_items:number|null;analysis_uncertain_tracks:number|null;
       analysis_count_limited:boolean|null;analysis_counter_visible_items:number|null;analysis_excluded_object_kinds:unknown;
     }>;
@@ -109,7 +110,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // filter over 31 days) must not lose older clips to a time-window cap.
       const saleIds=[...new Set(sales.map(sale=>sale.localReceipt?.saleId??decodeURIComponent(sale.key.split(":")[3]??"")).filter(Boolean))];
       const clips=await admin.from("pdv_sale_clips")
-        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,content_sha256,visual_submitted,part_index,part_count,status,requested_start_at,requested_end_at,ready_at,byte_size,preview_sha256,display_gallery,expires_at,actual_duration_seconds,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
+        .select("id,local_module_id,branch_code,terminal_id,sale_id,camera_id,zone_id,agent_id,content_sha256,visual_submitted,part_index,part_count,status,requested_start_at,requested_end_at,ready_at,byte_size,preview_sha256,display_gallery,expires_at,actual_duration_seconds,error_code,analysis_state,analysis_summary,analysis_movements,analysis_probable_items,analysis_uncertain_tracks,analysis_count_limited,analysis_counter_visible_items,analysis_excluded_object_kinds")
         .eq("organization_id",input.organizationId).in("camera_id",cameraIds).in("sale_id",saleIds)
         .gt("expires_at",new Date().toISOString())
         .gte("requested_end_at",earliest).lte("requested_start_at",latest)
@@ -275,6 +276,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const dedicated=complete==="ready"?parts.filter(p=>p.status==="ready"):[];
       const receiptVideos:PdvSaleVideo[]=dedicated.map(p=>({
         saleClipId:p.id,startedAt:p.requested_start_at,endedAt:p.requested_end_at,
+        ...(sale.localReceipt?.provider==="onii"&&p.error_code===ONII_SHARED_CONTEXT_CODE?{contextOnly:true as const}:{})
       }));
       const legacyVideos:PdvSaleVideo[]=receiptMode?[]:
         readyClips.filter(clip=>clip.camera_id===sale.cameraId&&
@@ -327,8 +329,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // The same status contract is used for every receipt source. An existing
       // local inference preview owns its own final/review state; unsubmitted
       // legacy footage remains processing only while recovery can still run.
-      const decision=sequential.get(sale.key);
-      const reviewPending=(!decision?.joint&&!decision?.matched&&(parts.some(p=>localPreviews.get(p.id)?.status==="pending"||receiptPartProcessing(p,recoveryScope,now,recent)||
+      const sharedContext=receiptVideos.some(v=>v.contextOnly);
+      const decision=sharedContext?undefined:sequential.get(sale.key);
+      const reviewPending=!sharedContext&&(!decision?.joint&&!decision?.matched&&(parts.some(p=>localPreviews.get(p.id)?.status==="pending"||receiptPartProcessing(p,recoveryScope,now,recent)||
         receiptReviewPending(p,localReviewStates.get(p.id),reviewSessions.get(p.id),{
           expected:!!control?.data?.auto_enabled_at&&Date.parse(p.requested_start_at)>=Date.parse(control.data.auto_enabled_at)&&
             (!p.local_module_id||sale.hasPaymentRecord===true&&!sale.isReversed),
@@ -360,6 +363,9 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       if(!decision?.joint&&sale.localReceipt&&sale.hasPaymentRecord===true&&!sale.isReversed&&complete==="ready"&&parts.some(p=>p.analysis_state!=="analyzed")){
         comparison={...comparison,status:"inconclusive",title:"Análise visual parcial",summary:"Há gravação da venda, mas nem todos os trechos foram interpretados. As observações disponíveis não representam a quantidade total da venda. Confira o vídeo; não há conclusão sobre perda.",possibleItems:null,recommendVideo:false,partialEvidence:true};
       }
+      if(sharedContext){
+        comparison={...comparison,status:"inconclusive",title:"Gravação do horário informado",summary:ONII_SHARED_CONTEXT_SUMMARY,possibleItems:null,recommendVideo:true,partialEvidence:true};
+      }
       if(joint&&complete==="ready"){
         const final=joint.final;
         comparison={...comparison,status:final.state==="compatible"?"no_clear_difference":final.state==="difference"?"possible_difference":"inconclusive",title:final.state==="compatible"?"Compatível":final.state==="difference"?"Divergência":"Revisar estimativa",summary:final.summary,possibleItems:final.found,recommendVideo:final.state!=="compatible",partialEvidence:final.state==="unverified"||final.method==="insufficient_evidence"};
@@ -378,7 +384,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
         // Interpret the existing OpenAI tracks as a concrete narrative, not
         // just a generic summary with movement category labels. A saved
         // summary remains available after the 24h temporary frames expire.
-        description:joint?.final.summary??(localDescriptions.length?localDescriptions.join(" "):null)??(preferred?.status==="analyzed"?preferred.description:null)??
+        description:sharedContext?ONII_SHARED_CONTEXT_SUMMARY:joint?.final.summary??(localDescriptions.length?localDescriptions.join(" "):null)??(preferred?.status==="analyzed"?preferred.description:null)??
           persisted?.analysis_summary??preferred?.description??(
           parts.length?"A análise está sendo preparada. Confira o vídeo do atendimento quando disponível.":
           "Há vídeo próximo ao horário, mas a análise visual não foi associada."),
