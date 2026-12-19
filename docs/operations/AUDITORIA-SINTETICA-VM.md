@@ -1,5 +1,7 @@
 # Proposta de laboratório OAuth na vm-monitoria-cloud-01
 
+Para o ensaio atual, use o [laboratório via ngrok](AUDITORIA-SINTETICA-NGROK.md). A proposta abaixo fica como referência para uma eventual instalação com proxy próprio.
+
 **Hostname proposto** `audit-synthetic.monitoria.cam`. O hostname não resolveu no teste DNS. Confirme no painel da VM o IPv4 público atual antes de criar o registro A. Configure AAAA só se o host e o HTTPS estiverem servindo IPv6. Use esse hostname para o laboratório e mantenha os nomes e as rotas atuais da MonitorIA separados.
 
 O domínio principal `monitoria.cam` respondeu através da Vercel. Esse teste não identifica o proxy ou o certificado da VM. Se a VM já tiver Nginx, Caddy ou Traefik em 443, aproveite o mesmo proxy e crie um virtual host dedicado por SNI. Reutilize o certificado **somente** se a verificação do SAN aceitar `audit-synthetic.monitoria.cam`. Caso contrário, use o mecanismo ACME já operado para emitir um certificado específico. DNS-01 é uma opção quando já existe automação autorizada no DNS, sem mudança no listener 80. Caso a VM não tenha proxy em 443, a opção é uma instância leve de proxy dedicada no mesmo host, sujeita ao exame das portas e às regras atuais. Não substituir a configuração da Vercel nem tentar exportar seu certificado para a VM.

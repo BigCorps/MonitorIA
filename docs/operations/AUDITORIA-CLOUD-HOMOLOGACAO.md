@@ -41,6 +41,8 @@ O worker deriva o emissor e a audiência `https://<HOST_APROVADO>/audit-syntheti
 
 ### Preparar o serviço no host isolado existente
 
+Para o ensaio na VM via ngrok, use o [roteiro com hostname e vínculos atribuídos](AUDITORIA-SINTETICA-NGROK.md). A configuração genérica abaixo descreve os requisitos do serviço quando se usa um proxy HTTPS próprio.
+
 O operador precisa de uma conta de serviço sem privilégios de administrador, Python 3.12, checkout do SHA deste PR, um diretório privado durável com modo `0700` e um proxy HTTPS já autorizado. O serviço depende da biblioteca padrão. Configure o proxy para encaminhar **somente** o prefixo `/audit-synthetic/<RUN_ID>/` para `127.0.0.1:47532`, preservando método, caminho, query e `Authorization`. Retire headers, query e corpos dos logs. Restrinja o acesso ao executor autorizado e desative cache nesse prefixo. Não publique o listener como um serviço HTTP direto.
 
 Injete o JSON a seguir pela entrada padrão de `python3 scripts/video_audit_synthetic_service.py`, usando o mecanismo privado do supervisor já existente. Os marcadores entre ângulos representam valores do operador. Use `expires` como epoch Unix em segundos. Uma janela de duas horas a partir do início é suficiente para o ensaio recomendado, e o fixture exige um prazo futuro de até 24 horas. A mesma configuração precisa permanecer idêntica num reinício durante o ensaio.
