@@ -36,6 +36,7 @@ test("official clip recovery and multipart manifest explicitly reject local-modu
 });
 test("Agent 1.0.9 enrollment UI preserves the explicit allowlist and old recovery gate",async()=>{
  const installer=await read("app/dashboard/installer/page.tsx");
- assert.match(installer,/AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" &&\s*isAgentAllowedV104Enrollment\(agent\.id\) &&\s*\(agent\.version === "1\.0\.4" \|\| agent\.version === "1\.0\.9"\)/);
+ assert.match(installer,/agent\.version === "1\.0\.9" && isAgentInV104EnrollmentPilot\(agent\.id\)/);
+ assert.match(installer,/canEnroll=\{process\.env\.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true"/);
  assert.match(installer,/canRecover=\{agent\.version === "1\.0\.4" && process\.env\.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"\}/);
 });
