@@ -28,6 +28,8 @@
     "test:market-pilot": "node --import tsx --test test/dreams-market-visual-pilot.test.ts test/dreams-market-journey-policy.test.ts test/dreams-market-access.test.ts test/dreams-market-access-coverage.test.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1194.0",
+    "@aws-sdk/s3-request-presigner": "3.1194.0",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@microsoft/clarity": "^1.0.2",
     "@modelcontextprotocol/server": "^2.0.0",
