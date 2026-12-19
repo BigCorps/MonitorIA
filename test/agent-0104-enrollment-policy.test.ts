@@ -40,3 +40,18 @@ test("only legitimate one-time pairing and owner/admin repair can authorize an i
   assert.match(recovery, /AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED/);
   assert.match(agent, /version: getReportedRuntimeVersion\(\) \?\? input\.version/);
 });
+
+
+test("assisted Syndata enrollment permits only the two exact registered Bom Preço installations",async()=>{
+  const {isAssistedSyndataInstallation}=await import("../src/lib/agent-installation-rollout");
+  const agent={id:"366c6849-2646-450a-9f22-4c43afc157ba",siteId:"7a736b2b-793a-4299-ae41-699123322f60",organizationId:"f7f8a517-9101-48c6-a352-f1c9144c2d15",platform:"win32",version:"1.0.9"};
+  assert.equal(isAssistedSyndataInstallation(agent),true);
+  for(const patch of [{id:"other"},{siteId:"wrong"},{organizationId:"wrong"},{platform:"linux"},{version:"1.0.8"}]){
+    assert.equal(isAssistedSyndataInstallation({...agent,...patch}),false);
+  }
+  assert.equal(isAssistedSyndataInstallation({...agent,id:"f17b478f-5284-409c-b751-3a7899e256da",siteId:"11ea971f-c193-4a87-b3a7-bdcdef2e25d7"}),true);
+  const route=await readFile(new URL("../app/api/agent/installation/enroll/route.ts",import.meta.url),"utf8");
+  assert.ok(route.indexOf("isAssistedSyndataInstallation(agent)")<route.indexOf('const { data: grant'));
+  assert.match(route,/await hasSyndataAssistedSetup\(agent\.organizationId\)/);
+  assert.match(route,/verifyInstallationHttpRequest\(/);
+});

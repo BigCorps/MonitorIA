@@ -4,6 +4,7 @@ import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 
 const migration=readFileSync(new URL("../supabase/migrations/20261219200043_pdv_sale_clip_module_identity_additive.sql",import.meta.url),"utf8");
+const retireMigration=readFileSync(new URL("../supabase/migrations/20261219203302_pdv_retire_legacy_clip_identity.sql",import.meta.url),"utf8");
 const oldKey="pdv_sale_clips_organization_id_branch_code_terminal_id_sale_key";
 const keys="organization_id,branch_code,terminal_id,sale_id,part_index";
 const scopedKeys=keys+",local_module_id";
@@ -22,6 +23,8 @@ test("stage 1 preserves old writers; stage 2 collision acceptance needs explicit
   const insert=(module:string|null,sale:string,part:number,conflict:string)=>db.query(
    `insert into public.pdv_sale_clips(${scopedKeys}) values($1,'1','2',$2,$3,$4)
     on conflict (${conflict}) do nothing returning sale_id`,[org,sale,part,module]);
+  await assert.rejects(db.exec(retireMigration),/pdv_clip_identity_migration_precondition_failed/);
+  await db.exec("rollback");
   assert.equal((await insert(null,"official-existing",0,keys)).rows.length,1);
   assert.equal((await insert(a,"existing-local",0,keys)).rows.length,1);
   await db.exec(migration);
@@ -32,9 +35,8 @@ test("stage 1 preserves old writers; stage 2 collision acceptance needs explicit
   await assert.rejects(insert(b,"existing-local",0,scopedKeys),{code:"23505"});
   await assert.rejects(insert(a,"official-existing",0,scopedKeys),{code:"23505"});
   assert.equal((await insert(a,"existing-local",1,scopedKeys)).rows.length,1);
-  // TEST ONLY: simulate the future retirement of the old uniqueness after
-  // all scoped writers/readers are live. The actual migration retains it.
-  await db.exec(`alter table public.pdv_sale_clips drop constraint ${oldKey}`);
+  // Only after the scoped writers/readers have been deployed.
+  await db.exec(retireMigration);
   for(const module of [null,a,b]){
    for(const part of [0,1]){
     assert.equal((await insert(module,"same-fiscal-id",part,scopedKeys)).rows.length,1);

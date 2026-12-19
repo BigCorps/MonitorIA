@@ -31,7 +31,7 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.exec(readFileSync("supabase/migrations/20261215153102_pdv_visual_materialize_repeated_resolution.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261215153220_pdv_materialize_page_and_review_candidates.sql","utf8"));
  await db.exec("create schema private; grant usage on schema private to service_role");
- await db.exec(readFileSync("supabase/migrations/20261219201520_pdv_module_scoped_analysis_policies.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261219203140_pdv_module_scoped_analysis_policies.sql","utf8"));
  const config={version:1,enabled:true,moduleId:module,cameraId:camera,effectiveFrom:from};
  const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartLiveFrom:from,pdvLegacyMultipartCanarySales:["101","102"]};
  await db.query("insert into agent_pdv_modules values($1,$2,$3,'1','syndata',true,false,now(),null)",[module,org,agent]);
