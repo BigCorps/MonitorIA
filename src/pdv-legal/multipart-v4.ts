@@ -28,10 +28,10 @@ const ok=(body:Record<string,unknown>)=>({status:200,body:{ok:true,...body}});
 const fail=(error:string,status=409)=>({status,body:{ok:false,error}});
 const scoped=(db:SupabaseClient,s:MultipartScope)=>db.from("pdv_v4_multipart_results").select("*").eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera);
 export async function loadMultipartV4Manifest(db:SupabaseClient,s:MultipartScope,anchorId:string){
- const anchor=await db.from("pdv_sale_clips").select(columns).eq("id",anchorId).eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera).eq("part_index",0).maybeSingle();
+ const anchor=await db.from("pdv_sale_clips").select(columns).eq("id",anchorId).eq("organization_id",s.org).eq("agent_id",s.agent).eq("camera_id",s.camera).is("local_module_id",null).eq("part_index",0).maybeSingle();
  if(anchor.error||!anchor.data||!clipMatchesLocalCheckout(s.scopes,anchor.data))return null;
  const a=anchor.data,zone=s.zones.get(a.zone_id);if(!zone)return null;
- const rows=await db.from("pdv_sale_clips").select(columns).eq("organization_id",s.org).eq("branch_code",a.branch_code).eq("terminal_id",a.terminal_id).eq("sale_id",a.sale_id).order("part_index").limit(9);
+ const rows=await db.from("pdv_sale_clips").select(columns).eq("organization_id",s.org).eq("branch_code",a.branch_code).eq("terminal_id",a.terminal_id).eq("sale_id",a.sale_id).is("local_module_id",null).eq("agent_id",s.agent).eq("camera_id",s.camera).eq("zone_id",a.zone_id).order("part_index").limit(9);
  if(rows.error||!rows.data)return null;
  const manifest=multipartManifest(rows.data as MultipartClip[]);if(!manifest||manifest.anchorId!==anchorId)return null;
  return {a,zone,...manifest,rows:rows.data as (MultipartClip&{ready_at:string|null})[]};

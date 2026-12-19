@@ -13,9 +13,13 @@ test("owner-only v104 recovery stays inside existing Agent card and behind defau
     new URL("../app/dashboard/installer/pair/actions.ts", import.meta.url), "utf8",
   );
   assert.match(page, /\["owner", "admin"\]\.includes\(organization\.role\)/);
-  assert.match(page, /AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED/);
-  assert.match(page, /AGENT_V104_INSTALLATION_RECOVERY_ENABLED/);
-  assert.match(page, /agent\.version === "1\.0\.4"/);
+  const policy = await readFile(
+    new URL("../src/lib/agent-installation-rollout.ts", import.meta.url), "utf8",
+  );
+  assert.match(page, /installationControlAvailability\(agent\)/);
+  assert.match(policy, /AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED/);
+  assert.match(policy, /AGENT_V104_INSTALLATION_RECOVERY_ENABLED/);
+  assert.match(policy, /agent\.version === "1\.0\.4"/);
   assert.match(page, /<InstallationKeyRecovery\s+agentId=\{agent\.id\}/);
   assert.match(control, /authorizeV104InstallationEnrollmentAction\(agentId\)/);
   assert.match(control, /Concluir proteção do computador/);
