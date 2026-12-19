@@ -31,6 +31,6 @@ test("event detail uses the authorized camera scope for both JPEG and MP4 playba
  assert.match(media,/rememberDimensions\(clip\.id, video\.videoWidth, video\.videoHeight\)/);
  assert.match(media,/rememberDimensions\(asset\.id, event\.currentTarget\.naturalWidth, event\.currentTarget\.naturalHeight\)/);
  assert.match(media,/style=\{clipRatio \? \{[\s\S]*objectFit: "fill",[\s\S]*\} : undefined\}/);
- assert.match(media,/style=\{ratio \? \{aspectRatio: ratio, objectFit: "fill", height: "auto"\} : undefined\}/);
+ assert.match(media,/style=\{ratio \? \{aspectRatio: ratio, objectFit: "fill", height: "auto"\} : mediaGeometry \? \{aspectRatio: "auto", objectFit: "contain", height: "auto"\} : undefined\}/);
  assert.match(media,/storage-assets\/\$\{clip\.id\}\?download=1/);
 });
