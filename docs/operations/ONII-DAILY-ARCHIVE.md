@@ -22,8 +22,12 @@ encerrados desde a data inicial (horário de São Paulo), prepara os clipes
 elegíveis, faz upload assinado diretamente ao Storage e confirma o SHA-256.
 O worker existente de evidências e as revisões sequenciais realizam a análise
 normal. Falhas são tentadas novamente; não se criam datas, vídeos ou contagens
-fictícias. Janelas incompletas, fora do período, na fronteira do dia ou contendo
-outra transação são recusadas; os registros fiscais válidos continuam no painel.
+fictícias. Janelas incompletas, fora do período ou na fronteira do dia são recusadas.
+No fluxo diário, janelas íntegras contendo outras transações são recuperadas
+como gravação contextual do horário informado (sem atribuir uma contagem ou
+divergência automática a um recibo incerto). A galeria e o vídeo continuam
+disponíveis; o fluxo de análise automática das vendas isoladas permanece
+inalterado. Os registros fiscais válidos continuam no painel.
 A retenção local não garante recuperação de vídeo anterior à ativação.
 Durante uma transição de vigência, preservar a captura e verificar que o
 entitlement e o histórico de cobertura autorizam as janelas do último dia;

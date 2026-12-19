@@ -112,7 +112,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
    id:video.saleClipId??video.assetId,
    url,
    downloadUrl:url+"?download=1",
-   label:contextVideos.length?"Gravação do horário informado":list.length>1?"Vídeo da venda · trecho "+(index+1)+" de "+list.length:"Vídeo do atendimento",
+   label:contextVideos.length||video.contextOnly?"Gravação do horário informado":list.length>1?"Vídeo da venda · trecho "+(index+1)+" de "+list.length:"Vídeo do atendimento",
   };
  });
  const duration=sale.openedAt?
