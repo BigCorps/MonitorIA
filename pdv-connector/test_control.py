@@ -53,5 +53,17 @@ class ControlTests(unittest.TestCase):
         restored.accept(e,now)
         self.assertTrue(restored.can_sync(now,credentials_present=True,adapter_ready=True))
 
+    def test_explicit_session_mapping_only_for_bound_terminals(self):
+        c,e,now=fixture()
+        e["config"]["bindings"]=e["config"]["bindings"][1:]
+        e["config"]["sessionTerminalMap"]={"3":"2","4":"2"}
+        c.accept(e,now)
+        self.assertEqual(c.config["sessionTerminalMap"],{"3":"2","4":"2"})
+        for invalid in ({}, {"3":"1"},{"03":"2"},{"2147483648":"2"},{"3":2},[]) :
+            bad=deepcopy(e)
+            bad["config"]["sessionTerminalMap"]=invalid
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                Control(c.scope).accept(bad,now)
+
 if __name__ == "__main__":
     unittest.main()

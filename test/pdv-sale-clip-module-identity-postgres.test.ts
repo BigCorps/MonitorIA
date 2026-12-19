@@ -3,7 +3,7 @@ import test from "node:test";
 import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 
-const migration=readFileSync(new URL("../supabase/migrations/20261219194921_pdv_sale_clip_module_identity_additive.sql",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../supabase/migrations/20261219200043_pdv_sale_clip_module_identity_additive.sql",import.meta.url),"utf8");
 const oldKey="pdv_sale_clips_organization_id_branch_code_terminal_id_sale_key";
 const keys="organization_id,branch_code,terminal_id,sale_id,part_index";
 const scopedKeys=keys+",local_module_id";

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from ipaddress import ip_address
 from uuid import UUID
+import re
 
 def uid(value):
     if not isinstance(value, str):
@@ -26,6 +27,18 @@ def exact(value, keys):
     if not isinstance(value, dict) or set(value) != set(keys):
         raise ValueError("unexpected fields")
 
+def parse_session_terminal_map(value, allowed):
+    """Optional, authenticated per-installation mapping for multiple shifts.
+    Every bound terminal must be represented; unlisted sessions are not aliases.
+    """
+    if not isinstance(value, dict) or not 1 <= len(value) <= 16:
+        raise ValueError("invalid_session_terminal_map")
+    if any(not isinstance(s, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", s)
+           or int(s)>2147483647 or not isinstance(t,str) or t not in allowed
+           for s,t in value.items()) or set(value.values()) != set(allowed):
+        raise ValueError("invalid_session_terminal_map")
+    return dict(value)
+
 @dataclass(frozen=True)
 class Scope:
     connector_id: str
@@ -38,7 +51,8 @@ class Scope:
         return cls(*(uid(value[k]) for k in ("connectorId", "organizationId", "siteId")))
 
 def parse_config(value):
-    exact(value, ("provider", "host", "port", "database", "driver", "charset", "pollSeconds", "bindings", "adapterRevision"))
+    keys=("provider", "host", "port", "database", "driver", "charset", "pollSeconds", "bindings", "adapterRevision")
+    exact(value, keys+("sessionTerminalMap",) if isinstance(value,dict) and "sessionTerminalMap" in value else keys)
     if value["provider"] != "syndata" or value["driver"] not in ("legacy", "modern"):
         raise ValueError("unsupported provider")
     host = string(value["host"], 253)
@@ -72,10 +86,13 @@ def parse_config(value):
     if "@" in database or "?" in database or ";" in database or (":" in database and not (len(database)>3 and database[1]==":" and database[2] in "/\\"
             and database[0].isalpha() and ":" not in database[2:])):
         raise ValueError("invalid local database alias or path")
-    return {"provider": "syndata", "host": host, "port": integer(value["port"], 1, 65535),
+    config={"provider": "syndata", "host": host, "port": integer(value["port"], 1, 65535),
             "database": database, "driver": value["driver"], "charset": charset,
             "pollSeconds": integer(value["pollSeconds"], 10, 300),
             "bindings": clean, "adapterRevision": string(value["adapterRevision"], 80)}
+    if "sessionTerminalMap" in value:
+        config["sessionTerminalMap"]=parse_session_terminal_map(value["sessionTerminalMap"],seen_terminals)
+    return config
 
 class Control:
     """Local state, not an authorization boundary for backend resources.

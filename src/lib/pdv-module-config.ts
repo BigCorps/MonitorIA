@@ -14,12 +14,17 @@ const database = bounded(512).refine(s=>{
 });
 export const Provision=z.object({agentId:z.string().uuid(),branch:z.string().regex(/^[1-9][0-9]{0,9}$/).refine(s=>Number(s)<=2147483647)}).strict();
 const Binding=z.object({terminalId:bounded(60),cameraId:z.string().uuid(),zoneId:z.string().uuid()}).strict();
+const SessionTerminalMap=z.record(z.string().regex(/^[1-9][0-9]{0,9}$/).refine(s=>Number(s)<=2147483647),bounded(60))
+  .refine(m=>Object.keys(m).length>=1&&Object.keys(m).length<=16);
 export const Configuration=z.object({
   moduleId:z.string().uuid(), revision:z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   host:localHost,port:z.coerce.number().int().min(1).max(65535),database,
   driver:z.enum(["legacy","modern"]),charset:z.enum(["UTF8","WIN1252","ISO8859_1","NONE"]),
   pollSeconds:z.coerce.number().int().min(10).max(300),
   bindings:z.array(Binding).min(1).max(2),
+  sessionTerminalMap:SessionTerminalMap.optional(),
 }).strict().refine(c=>new Set(c.bindings.map(b=>b.terminalId)).size===c.bindings.length&&
   new Set(c.bindings.map(b=>b.zoneId)).size===c.bindings.length&&
-  new Set(c.bindings.map(b=>b.cameraId)).size===1);
+  new Set(c.bindings.map(b=>b.cameraId)).size===1&&
+  (!c.sessionTerminalMap||(new Set(Object.values(c.sessionTerminalMap)).size===c.bindings.length&&
+    Object.values(c.sessionTerminalMap).every(t=>c.bindings.some(b=>b.terminalId===t)))));

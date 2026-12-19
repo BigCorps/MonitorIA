@@ -120,6 +120,27 @@ def terminal_inventory(cursor):
             inventory.setdefault(str(row["SESSAO_CAIXA"]), set()).add(str(row["CODIGO"]))
     return inventory
 
+
+def scoped_terminal_inventory(inventory, allowed_terminals, session_terminal_map=None):
+    """Reconcile an operator-approved shift map against a live snapshot.
+    No alias may override a registered terminal or an ambiguous session.
+    A mapped physical terminal must currently own exactly one approved session.
+    Never infer mappings for other sessions from the current registration.
+    """
+    if session_terminal_map is None:
+        return inventory
+    from control import parse_session_terminal_map
+    allowed=set(allowed_terminals)
+    mapping=parse_session_terminal_map(session_terminal_map,allowed)
+    for session,terminal in mapping.items():
+        if session in inventory and set(inventory[session])!={terminal}:
+            raise ValueError("session_terminal_conflict")
+    for terminal in allowed:
+        current=[session for session,ids in inventory.items() if terminal in ids]
+        if len(current)!=1 or mapping.get(current[0])!=terminal or set(inventory[current[0]])!={terminal}:
+            raise ValueError("session_terminal_conflict")
+    return {session:{terminal} for session,terminal in mapping.items()}
+
 # Caller must use a stable per-window checkpoint, periodic overlap and a separate
 # cancellation scan. Re-evaluate already known orders for partial changes.
 # DATA_CANCEL plan/index and late changes without date remain unverified.

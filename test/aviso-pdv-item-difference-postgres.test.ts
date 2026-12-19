@@ -427,3 +427,79 @@ test("migration patches fail closed on drift and never edit history", () => {
   assert.doesNotMatch(migration, /reserve_assistant_interaction|openai|storage\.objects/i);
   assert.doesNotMatch(migration, /fraude|furto/i);
 });
+
+test("multi-installation readers isolate identical fiscal keys and preserve existing grants",async()=>{
+ const db=await fixture();
+ try{
+  await asService(db);
+  await db.exec(`
+    ALTER TABLE public.pdv_sale_clips
+     ADD COLUMN local_module_id uuid, ADD COLUMN agent_id uuid,
+     ADD COLUMN analysis_counter_visible_items integer, ADD COLUMN visual_submitted boolean DEFAULT false,
+     ADD COLUMN content_sha256 text, ADD COLUMN byte_size integer, ADD COLUMN actual_duration_seconds numeric,
+     ADD COLUMN requested_start_at timestamptz DEFAULT now()-interval '1 minute',
+     ADD COLUMN requested_end_at timestamptz DEFAULT now(),
+     ADD COLUMN attempts integer DEFAULT 0, ADD COLUMN error_code text,
+     ADD COLUMN claim_token uuid, ADD COLUMN lease_expires_at timestamptz,
+     ADD COLUMN next_attempt_at timestamptz, ADD COLUMN updated_at timestamptz DEFAULT now();
+    CREATE TABLE public.agents(id uuid,organization_id uuid,site_id uuid,platform text,android_private boolean);
+    CREATE TABLE public.agent_cameras(agent_id uuid,camera_id uuid,enabled boolean);
+    CREATE TABLE public.capture_sessions(agent_id uuid,camera_id uuid,organization_id uuid,started_at timestamptz,ended_at timestamptz);
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.objects(bucket_id text,name text);
+  `);
+  await db.exec(read("supabase/migrations/20261128233831_pdv_unified_review_estimate.sql"));
+  await db.exec(read("supabase/migrations/20261214194439_pdv_v4_multipart_sale_results.sql"));
+  await db.exec(read("supabase/migrations/20261205150705_android_pdv_protect_current_sales_during_retry.sql"));
+  const aclQuery=`select p.oid::regprocedure::text signature,p.proacl::text acl,p.prosecdef security_definer
+    from pg_proc p where p.proname in ('android_pdv_sale_recovery_policy','aviso_materialize_pdv_item_differences','aviso_pdv_enqueue_block','aviso_pdv_sale_evidence','pdv_receipt_review_estimate','pdv_v4_multipart_candidates') order by 1`;
+  const acl=(await db.query(aclQuery)).rows;
+  assert.equal(acl.length,6);
+  await db.exec(read("supabase/migrations/20261219200206_pdv_module_scoped_sql_readers.sql"));
+  assert.deepEqual((await db.query(aclQuery)).rows,acl);
+  await activeRule(db);
+  const moduleA="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", moduleB="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",agent="cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  await sale(db,{id:"same-fiscal",units:1,seen:4,ageMinutes:-0.5,analysisAgeMinutes:-0.5});
+  await sale(db,{id:"local-only-source",units:1,seen:8,ageMinutes:-0.5,analysisAgeMinutes:-0.5});
+  await db.query("update public.pdv_sale_clips set local_module_id=$1 where sale_id='local-only-source'",[moduleA]);
+  // Exact same organization, physical camera, zone, branch, terminal and sale ID.
+  // The real installation boundary still has to isolate these rows.
+  await db.query(`insert into public.pdv_sale_clips(organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,expires_at,analysis_saved_at,analysis_probable_items,analysis_count_limited,local_module_id)
+    select organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,expires_at,analysis_saved_at,9,true,$1
+    from public.pdv_sale_clips where sale_id='same-fiscal' and local_module_id is null`,[moduleA]);
+  await db.query(`insert into public.pdv_sale_clips(organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,expires_at,analysis_saved_at,analysis_probable_items,analysis_count_limited,local_module_id)
+    select organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,2,status,expires_at,analysis_saved_at,20,true,$1
+    from public.pdv_sale_clips where sale_id='same-fiscal' and local_module_id is null`,[moduleB]);
+  const estimates=await db.query<{local_module_id:string|null;items:number|null}>(`select local_module_id,private.pdv_receipt_review_estimate(id) items from public.pdv_sale_clips where sale_id='same-fiscal' order by local_module_id nulls first`);
+  assert.deepEqual(estimates.rows,[{local_module_id:null,items:4},{local_module_id:moduleA,items:9},{local_module_id:moduleB,items:null}]);
+  assert.equal((await db.query<{n:number}>("select private.aviso_materialize_pdv_item_differences(50) n")).rows[0]!.n,1);
+  const alert=(await db.query<{id:string;source_entity_id:string;condition:{possibleItems:number}}>("select id,source_entity_id,condition from public.intelligent_alerts where alert_code='pdv_item_difference'")).rows[0]!;
+  assert.equal(alert.condition.possibleItems,4);
+  const evidence=async()=>(await db.query<{d:any}>("select private.aviso_pdv_sale_evidence($1,$2,true) d",[alert.id,org])).rows[0]!.d;
+  const block=async()=>(await db.query<{d:string|null}>("select private.aviso_pdv_enqueue_block($1,$2,$3) d",[rule,alert.id,org])).rows[0]!.d;
+  assert.equal((await evidence()).saleId,"same-fiscal");assert.equal(await block(),null);
+  // Even a pre-existing alert pointing at a local row cannot borrow an official receipt.
+  await db.query("update public.intelligent_alerts set source_entity_id=(select id from public.pdv_sale_clips where sale_id='same-fiscal' and local_module_id=$1) where id=$2",[moduleA,alert.id]);
+  assert.equal(await evidence(),null);assert.equal(await block(),"source_stale");
+  // One complete official multipart remains eligible even when an incomplete local
+  // source has the identical sale ID. Official manifests exclude local rows.
+  await sale(db,{id:"multipart",units:4,seen:2,parts:2});
+  await db.query("update pdv_sale_clips set agent_id=$1,content_sha256=repeat('a',64),byte_size=100000,actual_duration_seconds=60 where sale_id='multipart'",[agent]);
+  await db.query(`insert into public.pdv_sale_clips(organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,part_index,part_count,status,expires_at,local_module_id,agent_id)
+     select organization_id,branch_code,terminal_id,sale_id,camera_id,zone_id,0,2,'pending',expires_at,$1,$2
+     from pdv_sale_clips where sale_id='multipart' and part_index=0`,[moduleA,agent]);
+  const candidates=(await db.query<{anchor_id:string}>("select * from public.pdv_v4_multipart_candidates($1,$2,$3,24)",[org,agent,camera])).rows;
+  const anchor=(await db.query<{id:string}>("select id from pdv_sale_clips where sale_id='multipart' and part_index=0 and local_module_id is null")).rows[0]!.id;
+  assert.deepEqual(candidates,[{anchor_id:anchor}]);
+  // Android recovery never retires local evidence even in a deliberately
+  // overlapping synthetic scope.
+  await db.query("insert into agents values($1,$2,$3,'android',true)",[agent,org,site]);
+  await db.query("insert into agent_cameras values($1,$2,true)",[agent,camera]);
+  await db.query("insert into capture_sessions values($1,$2,$3,now()-interval '20 minutes',null)",[agent,camera,org]);
+  await db.query("update pdv_sale_clips set agent_id=$1, status='pending',requested_end_at=now()-interval '30 minutes',requested_start_at=now()-interval '31 minutes',attempts=2,error_code='video_assembly_failed',content_sha256=null,byte_size=null where sale_id='same-fiscal' and (local_module_id is null or local_module_id=$2)",[agent,moduleA]);
+  const result=(await db.query<{d:{retired:number}}>("select public.android_pdv_sale_recovery_policy($1,$2,$3,array[$4]::uuid[]) d",[agent,org,site,camera])).rows[0]!.d;
+  assert.equal(result.retired,1);
+  const state=(await db.query<{status:string}>("select status from pdv_sale_clips where sale_id='same-fiscal' and local_module_id=$1",[moduleA])).rows[0]!.status;
+  assert.equal(state,"pending");
+ }finally{await db.close();}
+});
