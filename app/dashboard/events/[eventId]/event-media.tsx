@@ -70,8 +70,9 @@ export function EventMedia({
   );
 
   const [dimensions, setDimensions] = useState<Record<string, {width: number; height: number}>>({});
-  const rememberDimensions = (id: string, width: number, height: number) =>
-    setDimensions(previous => ({...previous, [id]: {width, height}}));
+  const rememberDimensions = (id: string, width: number, height: number) => {
+    if (mediaGeometry) setDimensions(previous => ({...previous, [id]: {width, height}}));
+  };
   const ratioFor = (id: string) => {
     const size = dimensions[id];
     return size ? pdvDisplayAspect(mediaGeometry, size.width, size.height) : undefined;
@@ -195,7 +196,7 @@ export function EventMedia({
                   src={`/api/storage-assets/${asset.id}`}
                   alt={`${invoiceSafeTitle}: ${frameLabel(asset.label)}`}
                   onLoad={event => rememberDimensions(asset.id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
-                  style={ratio ? {aspectRatio: ratio, objectFit: "fill", height: "auto"} : undefined}
+                  style={ratio ? {aspectRatio: ratio, objectFit: "fill", height: "auto"} : mediaGeometry ? {aspectRatio: "auto", objectFit: "contain", height: "auto"} : undefined}
                 />
                 <figcaption>
                   <strong>{frameLabel(asset.label)}</strong>
