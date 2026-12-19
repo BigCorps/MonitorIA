@@ -1,4 +1,4 @@
-import { isAgentAllowedV104Enrollment } from "@/src/lib/agent-installation-rollout";
+import { isAgentAllowedV104Enrollment, isAgentInV104EnrollmentPilot } from "@/src/lib/agent-installation-rollout";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -483,7 +483,9 @@ export default async function InstallerPage() {
                       agent.version === "1.0.4" ? (
                         <InstallationKeyRecovery
                           agentId={agent.id}
-                          canEnroll={(process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" && isAgentAllowedV104Enrollment(agent.id))}
+                          canEnroll={process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" &&
+                             ((agent.version === "1.0.4" && isAgentAllowedV104Enrollment(agent.id)) ||
+                              (agent.version === "1.0.9" && isAgentInV104EnrollmentPilot(agent.id)))}
                           canRecover={agent.version === "1.0.4" && process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"}
                         />
                       ) : null}
