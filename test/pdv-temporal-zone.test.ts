@@ -217,7 +217,7 @@ test("ready local evidence admission requires exact reservation, stored video, o
  insert into storage.objects values('pdv-sale-clips','${org}/${camera}/${clip}.mp4','{"size":500}');
  `);
  await db.exec(readFileSync("docs/operations/pdv-ready-local-evidence-recovery.sql","utf8"));
- const scoped=readFileSync("supabase/migrations/20261219201520_pdv_module_scoped_analysis_policies.sql","utf8");
+ const scoped=readFileSync("supabase/migrations/20261219203140_pdv_module_scoped_analysis_policies.sql","utf8");
  const helper=scoped.slice(0,scoped.indexOf("-- Enumerate actual active"));
  const replacement=scoped.match(/CREATE OR REPLACE FUNCTION public\.pdv_temporal_register[\s\S]+?end \$function\$;/)?.[0];
  assert.ok(replacement);

@@ -161,7 +161,7 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
     // Another physical installation can share the source branch number, but
     // its explicitly approved turn mapping must never modify the first one.
     const legacyConfig=await q("select agent_pdv_control($1)->'config' as value",[hash]);
-    await db.exec(await readFile(new URL("../supabase/migrations/20261219200400_pdv_syndata_explicit_session_terminal_map.sql",import.meta.url),"utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261219203137_pdv_syndata_explicit_session_terminal_map.sql",import.meta.url),"utf8"));
     assert.deepEqual(await q("select agent_pdv_control($1)->'config' as value",[hash]),legacyConfig);
     await db.exec(`insert into sites values ('${id(70)}','${id(1)}');
       insert into agents values ('${id(71)}','${id(1)}','${id(70)}','online','win32');

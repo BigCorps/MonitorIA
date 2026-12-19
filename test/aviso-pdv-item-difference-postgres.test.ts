@@ -455,7 +455,7 @@ test("multi-installation readers isolate identical fiscal keys and preserve exis
     from pg_proc p where p.proname in ('android_pdv_sale_recovery_policy','aviso_materialize_pdv_item_differences','aviso_pdv_enqueue_block','aviso_pdv_sale_evidence','pdv_receipt_review_estimate','pdv_v4_multipart_candidates') order by 1`;
   const acl=(await db.query(aclQuery)).rows;
   assert.equal(acl.length,6);
-  await db.exec(read("supabase/migrations/20261219200206_pdv_module_scoped_sql_readers.sql"));
+  await db.exec(read("supabase/migrations/20261219203136_pdv_module_scoped_sql_readers.sql"));
   assert.deepEqual((await db.query(aclQuery)).rows,acl);
   await activeRule(db);
   const moduleA="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", moduleB="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",agent="cccccccc-cccc-4ccc-8ccc-cccccccccccc";
