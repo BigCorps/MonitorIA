@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { pdvDisplayAspect, type PdvMediaGeometry } from "@/src/pdv-legal/media-geometry";
 import { SpeedControlledVideo } from "@/src/components/video/speed-controlled-video";
 import styles from "./event-detail.module.css";
 
@@ -21,6 +22,7 @@ type Props = {
   clip: ClipAsset | null;
   expectedEvidenceCount: number;
   timezone: string;
+  mediaGeometry?: PdvMediaGeometry;
 };
 
 function bytesLabel(value: number | null) {
@@ -60,11 +62,21 @@ export function EventMedia({
   clip,
   expectedEvidenceCount,
   timezone,
+  mediaGeometry,
 }: Props) {
   const [tab, setTab] = useState<"images" | "clip">("images");
   const [clipDurationSeconds, setClipDurationSeconds] = useState<number | null>(
     null,
   );
+
+  const [dimensions, setDimensions] = useState<Record<string, {width: number; height: number}>>({});
+  const rememberDimensions = (id: string, width: number, height: number) =>
+    setDimensions(previous => ({...previous, [id]: {width, height}}));
+  const ratioFor = (id: string) => {
+    const size = dimensions[id];
+    return size ? pdvDisplayAspect(mediaGeometry, size.width, size.height) : undefined;
+  };
+  const clipRatio = clip ? ratioFor(clip.id) : undefined;
 
   const frameLabel = (value: string) => {
     const labels: Record<string, string> = {
@@ -127,14 +139,21 @@ export function EventMedia({
             controls
             preload="metadata"
             playsInline
+            style={clipRatio ? {
+              aspectRatio: clipRatio, objectFit: "fill",
+              width: `min(100%, ${clipRatio * 68}vh, ${clipRatio * 720}px)`,
+              height: "auto", maxHeight: "none", marginInline: "auto",
+            } : undefined}
             onLoadedMetadata={(event) => {
-              const duration = event.currentTarget.duration;
+              const video = event.currentTarget;
+              rememberDimensions(clip.id, video.videoWidth, video.videoHeight);
+              const duration = video.duration;
               setClipDurationSeconds(
                 Number.isFinite(duration) && duration > 0 ? duration : null,
               );
             }}
             poster={
-              images[0]
+              !mediaGeometry && images[0]
                 ? `/api/storage-assets/${images[0].id}`
                 : undefined
             }
@@ -169,11 +188,14 @@ export function EventMedia({
           ) : null}
 
           <div className={styles.frames}>
-            {images.map((asset) => (
-              <figure key={asset.id}>
+            {images.map((asset) => {
+              const ratio = ratioFor(asset.id);
+              return <figure key={asset.id}>
                 <img
                   src={`/api/storage-assets/${asset.id}`}
                   alt={`${invoiceSafeTitle}: ${frameLabel(asset.label)}`}
+                  onLoad={event => rememberDimensions(asset.id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+                  style={ratio ? {aspectRatio: ratio, objectFit: "fill", height: "auto"} : undefined}
                 />
                 <figcaption>
                   <strong>{frameLabel(asset.label)}</strong>
@@ -183,8 +205,8 @@ export function EventMedia({
                       : "Horário indisponível"}
                   </span>
                 </figcaption>
-              </figure>
-            ))}
+              </figure>;
+            })}
           </div>
         </>
       ) : (
