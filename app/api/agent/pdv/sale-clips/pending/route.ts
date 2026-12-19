@@ -73,7 +73,7 @@ export async function GET(request:NextRequest){
     authorized.map(binding=>({...binding,agentId:agent.id,cloudMinuteWindow:binding.cameraId===cloudCamera})),now);
   if(created.length){
     const insert=await admin.from("pdv_sale_clips").upsert(created,{
-      onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index",ignoreDuplicates:true,
+      onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index,local_module_id",ignoreDuplicates:true,
     });
     if(insert.error)return unavailable();
   }
@@ -83,7 +83,7 @@ export async function GET(request:NextRequest){
     const rows=await buildLocalPdvQueueRows(admin,local,now);
     if(rows.length){
       const insert=await admin.from("pdv_sale_clips").upsert(rows,{
-        onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index",ignoreDuplicates:true,
+        onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index,local_module_id",ignoreDuplicates:true,
       });
       if(insert.error)return unavailable();
     }
