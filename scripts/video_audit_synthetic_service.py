@@ -18,6 +18,8 @@ from video_audit_client import OAUTH_SCOPE, _registration
 
 CALLBACK = "http://127.0.0.1:47531/callback"
 MAX_BODY = 12 * 1024 * 1024
+MAX_DB_BYTES = 32 * 1024 * 1024
+LAB_HOST = "audit-synthetic.monitoria.cam"
 
 
 def digest(value):
@@ -31,8 +33,9 @@ def match(value, expected):
 def endpoint(origin, run_id, *, approved_host, local=False):
     u = urlsplit(origin)
     host = u.hostname or ""
+    production_dns = host == "monitoria.cam" or host.endswith(".monitoria.cam")
     invalid = (host != approved_host or origin != f"{u.scheme}://{u.netloc}" or u.username or u.password
-               or host == "monitoria.cam" or host.endswith(".monitoria.cam"))
+               or (production_dns and host != LAB_HOST))
     https_host = (u.scheme == "https" and u.netloc == host
                   and re.fullmatch(r"[a-z0-9][a-z0-9.-]*[a-z0-9]", host) and "." in host
                   and ".." not in host)
@@ -91,6 +94,11 @@ class SyntheticState:
     def db(self):
         con = sqlite3.connect(self.path, timeout=5, isolation_level="IMMEDIATE")
         try:
+            page_size, = con.execute("PRAGMA page_size").fetchone()
+            limit = MAX_DB_BYTES // page_size
+            current, = con.execute(f"PRAGMA max_page_count={limit}").fetchone()
+            if current > limit:
+                raise sqlite3.OperationalError("synthetic storage limit exceeded")
             con.execute("BEGIN IMMEDIATE")
             yield con
             con.commit()

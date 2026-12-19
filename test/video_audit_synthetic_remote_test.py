@@ -19,7 +19,7 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from video_audit_client import NoRedirect
 from video_audit_synthetic_remote import Broker, workflow
-from video_audit_synthetic_service import Handler, SyntheticState, endpoint
+from video_audit_synthetic_service import Handler, SyntheticState, endpoint, LAB_HOST, MAX_DB_BYTES
 
 
 class DurableSyntheticTest(unittest.TestCase):
@@ -108,12 +108,20 @@ class DurableSyntheticTest(unittest.TestCase):
                 with sqlite3.connect(Path(remote) / "synthetic.sqlite") as con:
                     self.assertEqual(con.execute("select count(*) from used_refresh").fetchone()[0], 1)
                     self.assertEqual(con.execute("select version from state where name='vault'").fetchone()[0], 3)
+                with server.state.db() as con:
+                    page_size, = con.execute("PRAGMA page_size").fetchone()
+                    limit, = con.execute("PRAGMA max_page_count").fetchone()
+                    self.assertEqual(page_size*limit, MAX_DB_BYTES)
             finally:
                 stop(server, thread)
             with self.assertRaisesRegex(ValueError, "isolated_origin_required"):
                 endpoint("https://monitoria.cam", run, approved_host="monitoria.cam")
             with self.assertRaisesRegex(ValueError, "isolated_origin_required"):
                 endpoint("https://monitoria.cam.", run, approved_host="monitoria.cam.")
+            with self.assertRaisesRegex(ValueError, "isolated_origin_required"):
+                endpoint("https://www.monitoria.cam", run, approved_host="www.monitoria.cam")
+            self.assertEqual(endpoint(f"https://{LAB_HOST}", run, approved_host=LAB_HOST),
+                             f"https://{LAB_HOST}/audit-synthetic/{run}")
             with self.assertRaisesRegex(ValueError, "isolated_origin_required"):
                 endpoint("https://another.example", run, approved_host="approved.example")
             with self.assertRaisesRegex(ValueError, "isolated_origin_required"):

@@ -22,7 +22,7 @@ Esta etapa usa uma organização, um responsável, um cliente OAuth e vídeos si
 
 ### Vínculos para o ensaio entre tarefas
 
-O worker remoto `scripts/video_audit_synthetic_remote.py` lê os vínculos abaixo. O servidor `scripts/video_audit_synthetic_service.py` concentra emissor OAuth sintético e armazenamento SQLite cifrado para um ensaio. O host deve manter o diretório privado entre as tarefas. A suíte local usa loopback e reinicia o serviço sobre o mesmo arquivo antes da renovação.
+O worker remoto `scripts/video_audit_synthetic_remote.py` lê os vínculos abaixo. O servidor `scripts/video_audit_synthetic_service.py` concentra emissor OAuth sintético e armazenamento SQLite com conteúdo cifrado para um ensaio. O host deve manter o diretório privado entre as tarefas. A suíte local usa loopback e reinicia o serviço sobre o mesmo arquivo antes da renovação.
 
 | Nome | Tipo | Valor |
 | --- | --- | --- |
