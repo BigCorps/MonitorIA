@@ -1,41 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { fullWebSteps, githubReader, verifyReusablePRTree } from "./reuse-pr-qualification.mjs";
 
 const repository = "BigCorps/MonitorIA";
 const repositoryId = 1315024254;
 const workflow = "validate-web.yml";
 const workflowId = 353486082;
 const productionEvents = new Set(["push", "workflow_dispatch"]);
-const qualifiedSteps = [
-  "Checkout the candidate SHA",
-  "Setup Node.js 22",
-  "Record toolchain",
-  "Install and audit cached package integrity",
-  "Setup Python for the ONNX test",
-  "Install real-media test dependencies",
-  "Verify and prepare web components and all test profiles",
-  "TypeScript check",
-  "Full suite with all real-media and Docker profiles",
-  "Python private audit client",
-  "Native PostgreSQL 17.6 Avisos financial and security regressions",
-  "Production build with the verified components",
-  "Record the qualified source",
-];
 const validSha = /^[a-f0-9]{40}$/;
 
 export async function verifyProductionQualification(sha, request = fetch, expectedRunId) {
   if (!validSha.test(sha)) throw Error("Missing or invalid production SHA");
 
   // MonitorIA is public. Read Actions metadata without a deploy credential.
-  async function github(path) {
-    const response = await request(new URL(`/repos/${repository}/${path}`, "https://api.github.com"), {
-      headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw Error(`GitHub qualification lookup failed (HTTP ${response.status})`);
-    return response.json();
-  }
+  const github = githubReader(request);
 
   const query = new URLSearchParams({ branch: "main", head_sha: sha });
   const [main, { workflow_runs: runs }] = await Promise.all([
@@ -58,8 +36,16 @@ export async function verifyProductionQualification(sha, request = fetch, expect
   const { jobs } = await github(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`);
   const qualification = jobs.find(job => job.name === "MonitorIA Web Review"
     && job.run_id === run.id && job.head_sha === sha && job.conclusion === "success");
-  if (!qualifiedSteps.every(name => qualification?.steps?.some(step => step.name === name && step.conclusion === "success"))) {
-    throw Error("A successful run without all qualification steps cannot release production");
+  const passed = name => qualification?.steps?.some(step => step.name === name && step.conclusion === "success");
+  if (!fullWebSteps.every(passed)) {
+    // Reuse cannot replace the protected main run or its reporter. Independently
+    // repeat the source/PR/tree and all CI-step proof from GitHub, not its logs.
+    if (run.event !== "push" || !["Checkout the candidate SHA", "Read the published production SHA",
+        "Determine if web qualification is required", "Look for an identical qualified PR tree",
+        "Confirm reused web qualification", "Record the qualified source"].every(passed)) {
+      throw Error("A successful run without all qualification steps cannot release production");
+    }
+    await verifyReusablePRTree(sha, github);
   }
   if (run.event === "workflow_dispatch" && !qualification.steps.some(step =>
     step.name === "Check the requalification target" && step.conclusion === "success")) {
