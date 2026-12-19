@@ -4,6 +4,7 @@ import {z} from "zod";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {legacyContextConfigSchema,legacyContextReceipt,type LegacyContextConfig} from "./legacy-contextual-policy";
+import {pdvModulePolicy} from "./module-policy";
 import {legacyMultipartManifest,selectJointFrames,runJointReview,type LegacyPart} from "./legacy-multipart-policy";
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
 import {temporalVisualDigest} from "./temporal-session-executor";
@@ -114,7 +115,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   evidence=stageEvidence;
   const authorize=async()=>{
    const a=await db.from("billing_accounts").select("metadata").eq("organization_id",org).abortSignal(AbortSignal.timeout(12000)).maybeSingle();
-   const gate=legacyContextConfigSchema.safeParse(a.data?.metadata?.pdvLegacyMultipartReview);
+   const gate=legacyContextConfigSchema.safeParse(pdvModulePolicy(a.data?.metadata,config.moduleId,config.cameraId)?.pdvLegacyMultipartReview);
    if(a.error||!gate.success||JSON.stringify(gate.data)!==JSON.stringify(config))return false;
    // Re-read the same database admission used by the claim (live cutover,
    // selected historical results, exact receipt revision and source manifest).
@@ -163,8 +164,8 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
 export async function runLegacyMultipartCycle(){
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true"||process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!process.env.OPENAI_API_KEY?.trim())return {status:"off"};
  const db=createAdminClient();
- const accounts=await db.from("billing_accounts").select("organization_id,metadata").eq("metadata->pdvLegacyMultipartReview->>enabled","true").limit(10);
+ const accounts=await db.rpc("pdv_scoped_review_candidates",{p_kind:"pdvLegacyMultipartReview",p_limit:10}).abortSignal(AbortSignal.timeout(5000));
  if(accounts.error)return {status:"unavailable"};
- for(const a of accounts.data??[]){const config=legacyContextConfigSchema.safeParse(a.metadata?.pdvLegacyMultipartReview);if(!config.success)continue;const status=await runOne(db,a.organization_id,config.data);if(status!=="idle")return {status};}
+ for(const a of accounts.data??[]){const config=legacyContextConfigSchema.safeParse(a.profile);if(!config.success||config.data.moduleId!==a.module_id||config.data.cameraId!==a.camera_id)continue;const status=await runOne(db,a.organization_id,config.data);if(status!=="idle")return {status};}
  return {status:"idle"};
 }

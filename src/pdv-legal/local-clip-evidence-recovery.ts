@@ -17,12 +17,11 @@ export async function recoverLocalPdvEvidence(){
  const db=createAdminClient(),now=new Date().toISOString();
  const started=Date.now();let attempted=0,recovered=0;
  try{
-  const accounts=await db.from("billing_accounts").select("organization_id,metadata")
-    .eq("metadata->pdvCountingProfile->>enabled","true").eq("metadata->pdvCountingProfile->>mode","continuous_passage_v1").limit(11);
+  const accounts=await db.rpc("pdv_scoped_review_candidates",{p_kind:"pdvCountingProfile",p_limit:11}).abortSignal(AbortSignal.timeout(5000));
   if(accounts.error||!accounts.data||accounts.data.length>10)return {status:"unavailable"};
   for(const account of accounts.data){
-   const profile=receiptRecoveryScope(account.metadata);
-   if(!profile)continue;
+   const profile=receiptRecoveryScope({pdvCountingProfile:account.profile,pdvAdaptiveVideoSampling:account.sampling});
+   if(!profile||profile.moduleId!==account.module_id||profile.cameraId!==account.camera_id)continue;
    const grants=(await loadLocalPdvCaptureGrants(db,{organizationId:account.organization_id,cameraIds:[profile.cameraId],includeOnii:true})).filter(g=>g.moduleId===profile.moduleId);
    if(!grants.length)continue;
    const from=profile.from;

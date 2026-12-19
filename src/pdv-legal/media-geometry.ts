@@ -1,10 +1,11 @@
+import {pdvModulePolicy} from "./module-policy";
 /** Explicit, tenant-scoped display geometry. Source dimensions must match:
  * a genuine portrait camera or a legacy clip must never be guessed anamorphic.
  * Ratios use the observed reference framing, not invented source pixels. */
 export type PdvMediaGeometry=Readonly<{sourceAspect:number;displayAspect:number}>;
 export function pdvGeometryForScope(metadata:unknown,scope:{cameraId:string;localReceipt?:{moduleId:string}|null}):PdvMediaGeometry|undefined{
  if(!metadata||typeof metadata!=="object"||!scope.localReceipt)return;
- const value=(metadata as Record<string,unknown>).pdvMediaGeometry;
+ const value=pdvModulePolicy(metadata,scope.localReceipt.moduleId,scope.cameraId)?.pdvMediaGeometry;
  if(!value||typeof value!=="object"||Array.isArray(value))return;
  const p=value as Record<string,unknown>;
  if(p.version!==1||p.enabled!==true||p.cameraId!==scope.cameraId||p.moduleId!==scope.localReceipt.moduleId)return;

@@ -1,4 +1,5 @@
 import {z} from "zod";
+import {pdvModulePolicy} from "./module-policy";
 export type PdvPoint=Readonly<{x:number;y:number}>;
 const boundsSchema=z.object({left:z.number().finite().min(0).max(1),top:z.number().finite().min(0).max(1),right:z.number().finite().min(0).max(1),bottom:z.number().finite().min(0).max(1)}).strict().refine(b=>b.right-b.left>=.05&&b.bottom-b.top>=.05&&(b.right-b.left)*(b.bottom-b.top)<=.4);
 export type AttendedBounds=z.infer<typeof boundsSchema>;
@@ -6,7 +7,7 @@ const configSchema=z.object({version:z.literal(1),profileId:z.string().uuid(),ca
 type Scope={profileId:string;cameraId:string;zoneId:string;terminalId:string;startedAt:string;localReceipt?:{moduleId:string}};
 export function selectAttendedBounds(metadata:unknown,scope:Scope):AttendedBounds|null{
  if(!scope.localReceipt||!metadata||typeof metadata!=="object")return null;
- const configs=(metadata as Record<string,unknown>).pdvAttendedContexts;
+ const configs=pdvModulePolicy(metadata,scope.localReceipt.moduleId,scope.cameraId)?.pdvAttendedContexts;
  const checked=z.array(configSchema).max(16).safeParse(configs);
  if(!checked.success)return null;
  const when=Date.parse(scope.startedAt);

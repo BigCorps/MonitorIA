@@ -48,6 +48,8 @@ export default async function Page({searchParams}:{searchParams:Promise<{result?
   });
   const current=(detail?.data?.config??{}) as Record<string,unknown>;
   const value=(k:string,fallback:string)=>typeof current[k]==="string"||typeof current[k]==="number"?String(current[k]):fallback;
+  const mappedSessions=(terminal:string|undefined)=>terminal&&current.sessionTerminalMap&&typeof current.sessionTerminalMap==="object"?
+    Object.entries(current.sessionTerminalMap).filter(([,t])=>t===terminal).map(([s])=>s).join(", "):"";
   return <AdminShell admin={{email:user.email}} active="operations"
     eyebrow="OPERAÇÃO · PILOTO" title="Integrações de vendas"
     description="Gerencie os módulos de vendas vinculados às instalações autorizadas.">
@@ -115,6 +117,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{result?
           const b=bindingResult?.data?.[i-1];
           return <fieldset key={i}><legend>Caixa {i}{i===2?" (opcional)":""}</legend>
             <label>Código do terminal<input name={"terminal"+i} required={i===1} defaultValue={b?.terminal_id??""}/></label>
+            <label>Sessões explicitamente confirmadas (opcional)<input name={"sessions"+i} maxLength={180} defaultValue={mappedSessions(b?.terminal_id)} placeholder="Ex.: 3, 4"/></label>
             <label>Zona da câmera<select name={"zone"+i} required={i===1} defaultValue={b?b.camera_id+":"+b.zone_id:""}>
               <option value="">Selecione a zona</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
             </select></label>

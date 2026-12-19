@@ -3,6 +3,7 @@ import {legacyCustomerFinal} from "./legacy-multipart-policy";
 import {fiscalUnitsComparable} from "./fiscal-quantity";
 import {loadSequentialVisualResolution,type SequentialVisualResolution} from "./sequential-visual-review";
 import {receiptRecoveryScope,receiptPartProcessing,receiptReviewPending} from "./receipt-processing-state";
+import {pdvModulePolicy} from "./module-policy";
 import {receiptGallery,type SaleGalleryRole} from "./sale-display-gallery-policy";
 import {officialCheckoutZoneIds} from "./official-zone-history";
 import {loadLocalPdvPreviews,type LocalPdvPreview} from "./local-inference-preview";
@@ -91,7 +92,6 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     const receiptMode=process.env.PDV_SALE_CLIPS_ENABLED==="true";
     const geometryAccount=receiptMode&&sales.some(s=>!!s.localReceipt)?await admin.from("billing_accounts").select("metadata").eq("organization_id",input.organizationId).abortSignal(AbortSignal.timeout(3000)).maybeSingle():null;
     const geometryMetadata=geometryAccount&&!geometryAccount.error?geometryAccount.data?.metadata:undefined;
-    const recoveryScope=receiptRecoveryScope(geometryMetadata);
 
     // Fiscal receipts and their ready media are the source of truth in the
     // dedicated PDV mode. Do not hide a paid sale's verified MP4/JPEG just
@@ -330,6 +330,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       // local inference preview owns its own final/review state; unsubmitted
       // legacy footage remains processing only while recovery can still run.
       const sharedContext=receiptVideos.some(v=>v.contextOnly);
+      const recoveryScope=receiptRecoveryScope(pdvModulePolicy(geometryMetadata,sale.localReceipt?.moduleId,sale.cameraId));
       const decision=sharedContext?undefined:sequential.get(sale.key);
       const reviewPending=!sharedContext&&(!decision?.joint&&!decision?.matched&&(parts.some(p=>localPreviews.get(p.id)?.status==="pending"||receiptPartProcessing(p,recoveryScope,now,recent)||
         receiptReviewPending(p,localReviewStates.get(p.id),reviewSessions.get(p.id),{
