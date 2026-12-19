@@ -76,7 +76,7 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
   let inserted=0;
   if(rows.length){
    const result=await admin.from("pdv_sale_clips").upsert(rows,{
-    onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index",ignoreDuplicates:true,
+    onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index,local_module_id",ignoreDuplicates:true,
    }).select("id");
    if(result.error)return unavailable;
    inserted=result.data?.length??0;

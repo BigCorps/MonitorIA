@@ -77,7 +77,7 @@ export async function POST(request:NextRequest){
   const v4Enabled=w.v4_enabled===true&&w.luna_enabled===true&&w.luna_review_percent===100&&typeof w.v4_started_at==="string"&&Number.isFinite(Date.parse(w.v4_started_at));
   const v4Allowed=(clip:{part_count:number;ready_at:string|null})=>v4Enabled&&clip.part_count===1&&typeof clip.ready_at==="string"&&Date.parse(clip.ready_at)>=Date.parse(w.v4_started_at);
   const source=()=>admin.from("pdv_sale_clips").select("id,zone_id,content_sha256,byte_size,expires_at,actual_duration_seconds,requested_start_at,requested_end_at,ready_at,part_count,sale_id,branch_code,terminal_id,prior_result:pdv_local_inference_results!pdv_local_inference_results_clip_id_fkey(clip_id)")
-   .eq("organization_id",org).eq("camera_id",camera).eq("agent_id",agent).in("zone_id",[...frozenZones.keys()])
+   .eq("organization_id",org).eq("camera_id",camera).eq("agent_id",agent).is("local_module_id",null).in("zone_id",[...frozenZones.keys()])
    .or(scopes.flatMap(s=>s.zoneIds.map(z=>`and(branch_code.eq.${s.branchId},terminal_id.eq.${s.terminalId},zone_id.eq.${z})`)).join(",")).eq("status","ready").eq("visual_submitted",false).gt("expires_at",now);
   // Bounded authenticated JSON. Only the review action accepts masked JPEGs.
   const chunks:Uint8Array[]=[];let bytes=0;

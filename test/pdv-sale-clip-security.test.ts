@@ -17,7 +17,7 @@ test("private PDV receipt media cannot be served without organization/receipt/zo
  const ingress=await read("app/api/agent/pdv/sale-clips/pending/route.ts");
  assert.match(ingress,/authenticateAgent/);
  assert.match(ingress,/loadIntegrationAssignmentGroups/);
- assert.match(ingress,/onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index"/);
+ assert.match(ingress,/onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index,local_module_id"/);
  assert.match(ingress,/eq\("agent_id",agent\.id\)/);
  assert.match(ingress,/claimToken=randomUUID/);
  const completion=await read("app/api/agent/pdv/sale-clips/[requestId]/complete/route.ts");
