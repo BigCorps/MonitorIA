@@ -2,14 +2,14 @@ import {ONII_SHARED_CONTEXT_CODE} from "../pdv/onii-archive-plan";
 /** One lifecycle contract for fiscal sale presentation, independent of ERP
  * and model. Eligibility is based on actual durable queue work, not whether
  * an intermediate model returned a count. */
-type Profile={enabled?:unknown;mode?:unknown;cameraId?:unknown;moduleId?:unknown;effectiveFrom?:unknown;version?:unknown};
-type Metadata={pdvCountingProfile?:Profile;pdvAdaptiveVideoSampling?:Profile}|null|undefined;
+import {policyObject} from "./module-policy";
 const uuid=/^[a-f0-9-]{36}$/i;
-export function receiptRecoveryScope(metadata:Metadata,env:Readonly<Record<string,string|undefined>>=process.env){
+export function receiptRecoveryScope(metadata:unknown,env:Readonly<Record<string,string|undefined>>=process.env){
  if(env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||env.PDV_SALE_CLIPS_ENABLED!=="true"||env.PDV_TEMPORAL_API_ENABLED!=="true")return null;
- const p=metadata?.pdvCountingProfile;
+ const root=policyObject(metadata);
+ const p=policyObject(root?.pdvCountingProfile);
  if(!p||p.enabled!==true||p.mode!=="continuous_passage_v1"||typeof p.cameraId!=="string"||!uuid.test(p.cameraId)||typeof p.moduleId!=="string"||!uuid.test(p.moduleId)||typeof p.effectiveFrom!=="string"||!Number.isFinite(Date.parse(p.effectiveFrom)))return null;
- const a=metadata?.pdvAdaptiveVideoSampling;
+ const a=policyObject(root?.pdvAdaptiveVideoSampling);
  const from=a?.version===1&&a.enabled===true&&a.cameraId===p.cameraId&&a.moduleId===p.moduleId&&typeof a.effectiveFrom==="string"&&Number.isFinite(Date.parse(a.effectiveFrom))?new Date(Math.max(Date.parse(p.effectiveFrom),Date.parse(a.effectiveFrom))).toISOString():p.effectiveFrom;
  return {cameraId:p.cameraId,moduleId:p.moduleId,from};
 }

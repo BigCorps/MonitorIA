@@ -4,6 +4,7 @@ import {z} from "zod";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {legacyContextConfigSchema,legacyContextJobSchema,legacyContextReceipt,legacyContextFrameBudgets,type LegacyContextConfig,type LegacyContextJob} from "./legacy-contextual-policy";
+import {pdvModulePolicy} from "./module-policy";
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
 import {temporalVisualDigest} from "./temporal-session-executor";
 import {parseStoredTemporalVisual} from "./temporal-storage";
@@ -27,7 +28,7 @@ async function readReceipt(db:SupabaseClient,config:LegacyContextConfig,job:Lega
 }
 async function stillEnabled(db:SupabaseClient,org:string,config:LegacyContextConfig){
  const row=await db.from("billing_accounts").select("metadata").eq("organization_id",org).abortSignal(AbortSignal.timeout(4000)).maybeSingle();
- const found=legacyContextConfigSchema.safeParse(row.data?.metadata?.pdvLegacyContextualReview);
+ const found=legacyContextConfigSchema.safeParse(pdvModulePolicy(row.data?.metadata,config.moduleId,config.cameraId)?.pdvLegacyContextualReview);
  return !row.error&&found.success&&found.data.moduleId===config.moduleId&&found.data.cameraId===config.cameraId&&found.data.effectiveFrom===config.effectiveFrom;
 }
 /** One independent, irreversible paid permit per receipt. This pilot records
@@ -104,11 +105,11 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
 export async function runLegacyContextualCycle(){
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true"||process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!process.env.OPENAI_API_KEY?.trim())return {status:"off"};
  const db=createAdminClient();
- const accounts=await db.from("billing_accounts").select("organization_id,metadata").eq("metadata->pdvLegacyContextualReview->>enabled","true").limit(10).abortSignal(AbortSignal.timeout(5000));
+ const accounts=await db.rpc("pdv_scoped_review_candidates",{p_kind:"pdvLegacyContextualReview",p_limit:10}).abortSignal(AbortSignal.timeout(5000));
  if(accounts.error)return {status:"unavailable"};
  for(const a of accounts.data??[]){
-  const config=legacyContextConfigSchema.safeParse(a.metadata?.pdvLegacyContextualReview);
-  if(!config.success)continue;
+  const config=legacyContextConfigSchema.safeParse(a.profile);
+  if(!config.success||config.data.moduleId!==a.module_id||config.data.cameraId!==a.camera_id)continue;
   const status=await runOne(db,a.organization_id,config.data);
   if(status!=="idle")return {status};
  }
