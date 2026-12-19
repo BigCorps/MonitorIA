@@ -34,9 +34,9 @@ test("official clip recovery and multipart manifest explicitly reject local-modu
  assert.match(multipart,/eq\("camera_id",s\.camera\)\.is\("local_module_id",null\)\.eq\("part_index",0\)/);
  assert.match(multipart,/eq\("sale_id",a\.sale_id\)\.is\("local_module_id",null\)\.eq\("agent_id",s\.agent\)\.eq\("camera_id",s\.camera\)\.eq\("zone_id",a\.zone_id\)/);
 });
-test("Agent 1.0.9 enrollment UI preserves the explicit allowlist and old recovery gate",async()=>{
+test("installer renders the control only for privileged roles with eligible actions",async()=>{
  const installer=await read("app/dashboard/installer/page.tsx");
- assert.match(installer,/agent\.version === "1\.0\.9" && isAgentInV104EnrollmentPilot\(agent\.id\)/);
- assert.match(installer,/canEnroll=\{process\.env\.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true"/);
- assert.match(installer,/canRecover=\{agent\.version === "1\.0\.4" && process\.env\.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"\}/);
+ assert.match(installer,/const \{ canEnroll, canRecover \} = installationControlAvailability\(agent\)/);
+ assert.match(installer,/\["owner", "admin"\]\.includes\(organization\.role\) && \(canEnroll \|\| canRecover\)/);
+ assert.match(installer,/canEnroll=\{canEnroll\} canRecover=\{canRecover\}/);
 });
