@@ -12,7 +12,7 @@ const requiredColumns=[
  "Qtd","Preço Un.","Total Item","Total Carrinho","Total Pago","Crédito Pré-pago",
  "Demais formas de pagto.","Modalidade","Desconto (cashback)","Desconto (cupom)","Desconto Promoção",
 ] as const;
-const states=["Sucesso","Cancelada","Recusada","Pendente"] as const;
+const states=["Sucesso","Cancelada","Recusada","Pendente","expired"] as const;
 type State=typeof states[number];
 const methods=["pix","debit","credit","voucher"] as const;
 type Method=typeof methods[number];
