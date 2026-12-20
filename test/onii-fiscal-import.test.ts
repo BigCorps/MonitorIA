@@ -26,3 +26,19 @@ test("only paid Onii receipts project into the shared fiscal presentation, witho
 test("invalid store, unknown status and inconsistent total fail closed",()=>{
  for(const [index,value] of [[3,"other"],[2,"unknown"],[8,"11"]] as const){const r=row("Sucesso","abcdefabcdefabcdefabcdef");r[index]=value;assert.throws(()=>normalizeOniiDailyRows([headers,r],scope));}
 });
+
+test("Onii expired retains the reported amounts as a non-sale even when Total Pago is populated",()=>{
+ const expired=row("expired","222222222222222222222222");
+ // Onii can report Total Pago and payment method even when the transaction expired.
+ const snapshot=normalizeOniiDailyRows([headers,row("Sucesso","abcdefabcdefabcdefabcdef"),expired],scope);
+ const payload=oniiImportPayload(snapshot);
+ const fact=payload.find(x=>x.fact.status==="expired")!;
+ assert.equal(fact.fact.reportedTotalCents,"1000");
+ assert.equal(fact.fact.reportedOtherPaymentCents,"1000");
+ assert.equal(fact.fact.paidCents,null);
+ assert.equal(fact.fact.paidQuantityMilli,null);
+ assert.equal(fact.fact.paymentMethod,null);
+ assert.equal(fact.receipt,null);
+ assert.equal(payload.filter(x=>x.receipt!==null).length,1);
+ assert.equal(compareOniiDailySnapshots(snapshot,snapshot).duplicates,2);
+});
