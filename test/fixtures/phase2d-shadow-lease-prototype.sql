@@ -29,10 +29,12 @@ CREATE TABLE public.phase2d_lab_job(
   expected_gallery jsonb NOT NULL CHECK (jsonb_typeof(expected_gallery)='object' AND octet_length(expected_gallery::text)<=2048),
   expected_source_expiry timestamptz NOT NULL,
   expires_at timestamptz NOT NULL,
-  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','granted','verified','revoked')),
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','granted','delivered','verified','revoked')),
   claim_request_id uuid UNIQUE,
   lease_id uuid UNIQUE,
   lease_until timestamptz,
+  delivered_at timestamptz,
+  url_until timestamptz,
   result_request_id uuid UNIQUE,
   verified_at timestamptz,
   revoked_at timestamptz
@@ -57,6 +59,7 @@ DECLARE
  a public.phase2d_lab_authority%ROWTYPE;
  v_now timestamptz;
  v_deadline timestamptz;
+ v_url_until timestamptz;
 BEGIN
  -- All callers lock in this order; a busy row fails closed without waiting.
  SELECT * INTO j FROM public.phase2d_lab_job
@@ -64,12 +67,12 @@ BEGIN
  AND worker_fingerprint=p_worker FOR UPDATE NOWAIT;
  IF NOT FOUND THEN RETURN; END IF;
  IF p_action='revoke' THEN
-   IF j.state NOT IN ('pending','granted') THEN RETURN; END IF;
+   IF j.state NOT IN ('pending','granted','delivered') THEN RETURN; END IF;
    UPDATE public.phase2d_lab_job SET state='revoked',revoked_at=clock_timestamp() WHERE id=j.id;
    RETURN QUERY SELECT 'revoked'::text,NULL::uuid,NULL::timestamptz;
    RETURN;
  END IF;
- IF p_action NOT IN ('claim','complete') OR p_action IS NULL OR p_request IS NULL OR p_lease IS NULL THEN RETURN; END IF;
+ IF p_action NOT IN ('claim','seal','complete') OR p_action IS NULL OR p_request IS NULL OR p_lease IS NULL THEN RETURN; END IF;
  SELECT * INTO c FROM public.phase2d_lab_sources WHERE id=j.source_id FOR SHARE NOWAIT;
  IF NOT FOUND THEN RETURN; END IF;
  SELECT * INTO a FROM public.phase2d_lab_authority WHERE source_id=j.source_id FOR SHARE NOWAIT;
@@ -89,14 +92,27 @@ BEGIN
    v_deadline:=least(v_deadline,v_now+interval '3 minutes');
    UPDATE public.phase2d_lab_job SET state='granted',claim_request_id=p_request,lease_id=p_lease,lease_until=v_deadline WHERE id=j.id;
    RETURN QUERY SELECT 'granted'::text,p_lease,v_deadline;
+ ELSIF p_action='seal' THEN
+   IF j.state<>'granted' OR j.lease_id IS DISTINCT FROM p_lease
+      OR j.claim_request_id IS DISTINCT FROM p_request
+      OR j.lease_until IS NULL OR j.lease_until<=v_now
+      OR jsonb_typeof(p_manifest) IS DISTINCT FROM 'object'
+      OR NOT (p_manifest ? 'urlUntil') OR (p_manifest - 'urlUntil')<>'{}'::jsonb
+   THEN RETURN; END IF;
+   v_url_until:=(p_manifest->>'urlUntil')::timestamptz;
+   IF v_url_until IS NULL OR v_url_until<=v_now
+      OR v_url_until>least(v_deadline,j.lease_until,v_now+interval '60 seconds')
+   THEN RETURN; END IF;
+   UPDATE public.phase2d_lab_job SET state='delivered',delivered_at=v_now,url_until=v_url_until WHERE id=j.id;
+   RETURN QUERY SELECT 'delivered'::text,j.lease_id,j.lease_until;
  ELSE
-   IF j.state<>'granted' OR j.lease_id IS DISTINCT FROM p_lease OR j.lease_until IS NULL
+   IF j.state<>'delivered' OR j.lease_id IS DISTINCT FROM p_lease OR j.lease_until IS NULL
       OR j.lease_until<=v_now OR p_request=j.claim_request_id
       OR p_manifest IS DISTINCT FROM j.expected_gallery THEN RETURN; END IF;
    UPDATE public.phase2d_lab_job SET state='verified',result_request_id=p_request,verified_at=v_now WHERE id=j.id;
    RETURN QUERY SELECT 'verified'::text,j.lease_id,j.lease_until;
  END IF;
-EXCEPTION WHEN lock_not_available THEN
+EXCEPTION WHEN lock_not_available OR invalid_datetime_format OR datetime_field_overflow THEN
  -- The subtransaction rolls back and releases all locks acquired in this call.
  RETURN;
 END;

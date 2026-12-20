@@ -33,7 +33,7 @@ test("2D shadow lease: independent PostgreSQL sessions fail closed, no canonical
  const gallery={version:1,videoSha256:sha,frames:["start","middle","end"].map((role,i)=>({role,offsetMs:i*29000,sha256:"c".repeat(64),byteSize:2048}))};
  const call=(action:string,request:string,lease:string,manifest:unknown=null,sc:unknown=scope,fp=worker)=>
   sql("SET ROLE service_role; SELECT result_state FROM public.phase2d_lab_transition("+[quote(action),quote(id),quote(source),json(sc),quote(fp),quote(request),quote(lease),manifest===null?"NULL":json(manifest)].join(",")+");");
- const reset=()=>sql("UPDATE public.phase2d_lab_job SET state='pending',claim_request_id=NULL,lease_id=NULL,lease_until=NULL,result_request_id=NULL,verified_at=NULL,revoked_at=NULL,expires_at=clock_timestamp()+interval '10 minutes'; UPDATE public.phase2d_lab_authority SET allowed=true,scope="+json(scope)+",expires_at=clock_timestamp()+interval '1 hour';");
+ const reset=()=>sql("UPDATE public.phase2d_lab_job SET state='pending',claim_request_id=NULL,lease_id=NULL,lease_until=NULL,delivered_at=NULL,url_until=NULL,result_request_id=NULL,verified_at=NULL,revoked_at=NULL,expires_at=clock_timestamp()+interval '10 minutes'; UPDATE public.phase2d_lab_authority SET allowed=true,scope="+json(scope)+",expires_at=clock_timestamp()+interval '1 hour';");
  // An interactive independent session holds a lock until release, using a
  // sentinel to prove the competing call starts only after the row is locked.
  async function whileLocked(statement:string,body:()=>Promise<void>){
@@ -90,6 +90,17 @@ test("2D shadow lease: independent PostgreSQL sessions fail closed, no canonical
   const outcomes=await Promise.all(attempts.map(a=>call("claim",a.request,a.lease)));
   assert.equal(outcomes.filter(x=>x==="granted").length,1);
   const winner=attempts[outcomes.indexOf("granted")]!;
+  const deliver={urlUntil:new Date(Date.now()+45_000).toISOString()};
+  assert.equal(await call("complete",uuid(),winner.lease,gallery),""); // grant not sealed
+  assert.equal(await call("seal",uuid(),winner.lease,deliver),""); // wrong claim proof
+  assert.equal(await call("seal",winner.request,winner.lease,{urlUntil:new Date(Date.now()+120_000).toISOString()}),"");
+  await whileLocked("UPDATE public.phase2d_lab_authority SET allowed=false",async()=>assert.equal(await call("seal",winner.request,winner.lease,deliver),""));
+  await sql("UPDATE public.phase2d_lab_authority SET allowed=false");
+  assert.equal(await call("seal",winner.request,winner.lease,deliver),"");
+  await sql("UPDATE public.phase2d_lab_authority SET allowed=true");
+  const seals=await Promise.all(Array.from({length:8},()=>call("seal",winner.request,winner.lease,deliver)));
+  assert.equal(seals.filter(x=>x==="delivered").length,1);
+  assert.equal(await call("seal",winner.request,winner.lease,deliver),"");
   assert.equal(await call("claim",winner.request,winner.lease),"");
   assert.equal(await call("complete",winner.request,winner.lease,gallery),"");
   assert.equal(await call("complete",uuid(),uuid(),gallery),"");
@@ -114,7 +125,9 @@ test("2D shadow lease: independent PostgreSQL sessions fail closed, no canonical
   assert.equal(await call("claim",uuid(),uuid()),""); // less than one-minute safety margin
   await reset();
   const newLease=uuid();
-  assert.equal(await call("claim",uuid(),newLease),"granted");
+  const newRequest=uuid();
+  assert.equal(await call("claim",newRequest,newLease),"granted");
+  assert.equal(await call("seal",newRequest,newLease,{urlUntil:new Date(Date.now()+45_000).toISOString()}),"delivered");
   await sql("UPDATE public.phase2d_lab_job SET lease_until=clock_timestamp()-interval '1 second'");
   assert.equal(await call("complete",uuid(),newLease,gallery),"");
   assert.equal(await sql("SELECT to_jsonb(c) FROM public.phase2d_lab_sources c;"),original);
