@@ -27,7 +27,7 @@ async function preflight(root:string,zip:Buffer){
  try{
   const binary=gunzipSync(zip,{maxOutputLength:85*1024*1024});if(sha(binary)!==decoderSha)throw Error("decoder");
   const exe=join(d,"ffmpeg"),file=join(d,"synthetic.mp4");writeFileSync(exe,binary,{mode:0o700});binary.fill(0);
-  execFileSync(exe,["-nostdin","-loglevel","error","-f","lavfi","-i","testsrc2=s=320x240:r=12:d=4","-an","-c:v","libx264","-threads","1",file],{timeout:12000,stdio:"pipe",env:{PATH:"/usr/bin:/bin",LANG:"C"}});
+  execFileSync(exe,["-nostdin","-loglevel","error","-f","lavfi","-i","testsrc2=s=320x240:r=12:d=4","-an","-c:v","libx264","-threads","1",file],{timeout:12000,stdio:"pipe",env:{PATH:"/usr/bin:/bin",LANG:"C"} as NodeJS.ProcessEnv});
   const video=readFileSync(file),info=inspectPdvUploadedVideo(video,4);if(!info)throw Error("inspect");
   const frames=await extractSaleDisplayFrames(video,info.actualDurationSeconds);video.fill(0);
   if(frames.length!==3)throw Error("gallery");for(const frame of frames)frame.bytes.fill(0);

@@ -24,7 +24,7 @@ test("2D one-shot kit: reproducible worker, exact sharp dependency closure and s
   if(existsSync("runtime-assets/pdv/ffmpeg.gz")){
    assert.ok(process.version.startsWith("v22."));
    symlinkSync(resolve("runtime-assets"),join(kit,"runtime-assets"),"dir");symlinkSync(join(root,"node_modules"),join(kit,"node_modules"),"dir");
-   const result=JSON.parse(execFileSync(process.execPath,["--max-old-space-size=128",join(kit,"worker.cjs"),"--preflight"],{cwd:kit,env:{PATH:"/usr/bin:/bin",TMPDIR:scratch,LANG:"C",HOME:d},timeout:65000,encoding:"utf8"}));
+   const result=JSON.parse(execFileSync(process.execPath,["--max-old-space-size=128",join(kit,"worker.cjs"),"--preflight"],{cwd:kit,env:{PATH:"/usr/bin:/bin",TMPDIR:scratch,LANG:"C",HOME:d,NODE_ENV:"production"},timeout:65000,encoding:"utf8"}));
    assert.deepEqual(result,{status:"SHADOW_RUNTIME_READY",decoder:"verified",galleryFrames:3,customerReads:0,customerWrites:0});
   }else if(process.env.CI==="true")assert.fail("canonical decoder required in CI");
  }finally{rmSync(d,{recursive:true,force:true});}
