@@ -4,6 +4,20 @@ on:
     workflows: [Validate Web App]
     branches: [main]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: 'Exact currently published protected main SHA'
+        required: true
+        type: string
+      expected_deployment:
+        description: 'Exact deployment ID currently serving all production domains'
+        required: true
+        type: string
+      confirmation:
+        description: 'Confirm reviewed configuration-only change; type CONFIG_ONLY'
+        required: true
+        type: string
 permissions: {}
 jobs:
   release:
@@ -11,10 +25,17 @@ jobs:
     if: >-
       vars.MONITORIA_WEB_RELEASE_ENABLED == 'true' &&
       github.repository == 'BigCorps/MonitorIA' &&
-      github.event.workflow_run.workflow_id == 353486082 &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+      (
+        (github.event_name == 'workflow_run' &&
+          github.event.workflow_run.workflow_id == 353486082 &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          github.event.workflow_run.conclusion == 'success' &&
+          (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')) ||
+        (github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/main' && github.ref_protected &&
+          github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+          vars.MONITORIA_WEB_CONFIG_REFRESH_ENABLED == 'true' && inputs.confirmation == 'CONFIG_ONLY')
+      )
     concurrency:
       group: monitoria-vercel-production
       cancel-in-progress: false
@@ -30,19 +51,28 @@ jobs:
         id: current
         env:
           GH_TOKEN: ${{ github.token }}
+          CONFIG_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          CONFIG_EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
         run: |
           current="$(gh api repos/BigCorps/MonitorIA/branches/main --jq 'select(.protected == true) | .commit.sha')"
-          [[ "$current" =~ ^[0-9a-f]{40}$ ]] || exit 0
+          no_candidate() {
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then exit 1; else exit 0; fi
+          }
+          [[ "$current" =~ ^[0-9a-f]{40}$ ]] || no_candidate
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$CONFIG_EXPECTED_SHA" == "$current" && "$GITHUB_SHA" == "$current" ]]
+            [[ "$CONFIG_EXPECTED_DEPLOYMENT" =~ ^dpl_[A-Za-z0-9]+$ ]]
+          fi
           # A completion wakes the coordinator. A stale event cannot crowd out
           # the latest qualification when GitHub coalesces pending jobs.
           run="$(gh api -X GET repos/BigCorps/MonitorIA/actions/workflows/validate-web.yml/runs \
             -f branch=main -f head_sha="$current" \
             --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")][0] | select(.conclusion == "success") | [.id, .run_attempt] | @tsv')"
           read -r run_id attempt <<< "$run"
-          [[ "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]] || exit 0
+          [[ "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]] || no_candidate
           reported="$(gh api "repos/BigCorps/MonitorIA/actions/runs/$run_id/attempts/$attempt/jobs" \
             --jq 'any(.jobs[]; .name == "Publish production qualification status" and .conclusion == "success")')"
-          [[ "$reported" == true ]] || exit 0
+          [[ "$reported" == true ]] || no_candidate
           printf 'sha=%s\nrun_id=%s\n' "$current" "$run_id" >> "$GITHUB_OUTPUT"
       - name: Checkout protected main workflow source
         if: steps.current.outputs.sha != ''
@@ -64,6 +94,10 @@ jobs:
           QUALIFICATION_RUN_ID: ${{ steps.current.outputs.run_id }}
           VERCEL_API_TOKEN: ${{ secrets.MONITORIA_VERCEL_RELEASE_TOKEN }}
           VERCEL_TEAM_ID: ${{ vars.MONITORIA_VERCEL_TEAM_ID }}
+          CONFIG_REFRESH_ENABLED: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          CONFIG_REFRESH_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          CONFIG_REFRESH_EXPECTED_LIVE: ${{ inputs.expected_deployment }}
+          CONFIG_REFRESH_REQUEST_ID: ${{ github.run_id }}
         run: |
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           node scripts/ci/release-web-production.mjs
