@@ -37,7 +37,7 @@ function seed(){
  INSERT INTO camera_plan_catalog VALUES('intensive',7,8,1,4,50,true,60,7);
  INSERT INTO pdv_sale_clips VALUES(${q(clip)},${q(o)},${q(ca)},${q(ag)},${q(anchor)},${q(analysis)},${q(mod)},NULL,'1','1','synthetic',0,1,now()-interval '4 hours 1 minute',now()-interval '4 hours',now()+interval '1 day',12000,${q(sha)},60,${json(gallery)},'ready','analyzed',true,now()-interval '3 hours 50 minutes',now()-interval '3 hours 55 minutes',NULL,NULL);
  INSERT INTO storage.buckets VALUES('pdv-sale-clips',false);
- INSERT INTO storage.objects VALUES('pdv-sale-clips',${q(o+"/"+ca+"/"+clip+".mp4")},'synthetic-v1',now()-interval '3 hours 55 minutes',${json({size:12000,mimetype:"video/mp4",eTag:'"'+ "d".repeat(32)+'"'})});
+ INSERT INTO storage.objects VALUES('pdv-sale-clips',${q(o+"/"+ca+"/"+clip+".mp4")},'synthetic-v1',now()-interval '4 hours',${json({size:12000,mimetype:"video/mp4",eTag:'"'+ "d".repeat(32)+'"'})});
  `;
  return {sql,o,ca,ag,site,mod,anchorP,activeP,analysisP,anchor,active,analysis,clip,job,receipt};
 }

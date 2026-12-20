@@ -38,6 +38,7 @@ test("2D canonical candidate: native independent transactions, contention, revoc
   assert.ok(ready);
   await sql(fixture("phase2d-shadow-canonical-schema.sql")+"\n"+canonicalDefinitions()+"\n"+fixture("phase2d-shadow-canonical-candidate.sql")+"\n"+f.sql);
   const raw=await sql("SET ROLE service_role; SELECT public.phase2d_shadow_candidate_snapshot("+q(f.clip)+");");
+  assert.ok(raw,"canonical synthetic snapshot unavailable under service_role");
   const snapshot=JSON.parse(raw);assert.equal(snapshot.anchorZoneId,f.anchor);assert.equal(snapshot.effectiveZoneId,f.active);assert.equal(snapshot.analysisZoneId,f.analysis);
   const window=new Date(Date.now()+600000).toISOString();
   await sql("INSERT INTO public.phase2d_shadow_candidate_job(id,clip_id,worker_fingerprint,expected_snapshot,not_before,expires_at) VALUES("+[q(f.job),q(f.clip),q(worker),json(snapshot),"now()-interval '1 minute'",q(window)].join(",")+");");

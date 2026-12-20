@@ -6,9 +6,12 @@ import {canonicalDefinitions,seed,fixture,worker,gallery,sha,q,json,id,poly} fro
 
 test("2D canonical candidate: historical association, canonical entitlement and all three transitions in disposable PostgreSQL engine",{timeout:60000},async()=>{
  const db=new PGlite();try{
-  const f=seed();await db.exec(fixture("phase2d-shadow-canonical-schema.sql")+canonicalDefinitions()+fixture("phase2d-shadow-canonical-candidate.sql")+f.sql);
+  const f=seed();await db.exec(fixture("phase2d-shadow-canonical-schema.sql")+canonicalDefinitions()+fixture("phase2d-shadow-canonical-candidate.sql"));
+  // Match psql auto-commit: ensure fixture timestamps remain valid between statements.
+  for(const statement of f.sql.split(";"))if(statement.trim())await db.exec(statement+";");
+  await db.exec("SET ROLE service_role");
   const snapshot=async()=> (await db.query<{s:Record<string,unknown>|null}>("select public.phase2d_shadow_candidate_snapshot("+q(f.clip)+") as s")).rows[0]!.s;
-  const initial=await snapshot();assert.ok(initial);
+  const initial=await snapshot();assert.ok(initial);await db.exec("RESET ROLE");
   assert.equal(initial.anchorZoneId,f.anchor);assert.equal(initial.effectiveZoneId,f.active);assert.equal(initial.analysisZoneId,f.analysis);
   const window=new Date(Date.now()+600000).toISOString();
   await db.exec("INSERT INTO public.phase2d_shadow_candidate_job(id,clip_id,worker_fingerprint,expected_snapshot,not_before,expires_at) VALUES("+[q(f.job),q(f.clip),q(worker),json(initial),"now()-interval '1 minute'",q(window)].join(",")+");");
