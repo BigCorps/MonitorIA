@@ -9,6 +9,7 @@ const STORAGE_ORIGIN="https://xwejfayeackbrilipgrj.storage.supabase.co";
 const STORAGE_PREFIX="/storage/v1/s3/pdv-sale-clips/";
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const NONCE=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const ETAG=/^"[a-fA-F0-9]{32}(-[0-9]+)?"$/;
 const HASH=/^[a-f0-9]{64}$/;
 const BODY_MAX=8192;
 const REQUEST_SKEW=30000;
@@ -19,7 +20,7 @@ export type ShadowEnv=Readonly<Record<string,string|undefined>>;
 export type ShadowProof={jobId:string;requestId:string;workerFingerprint:string;requestDeadline:number;windowDeadline:number};
 export type ShadowGrant={
  jobId:string;leaseId:string;organizationId:string;cameraId:string;clipId:string;
- sha256:string;byteSize:number;leaseUntil:number;sourceUntil:number;authorityUntil:number;
+ sha256:string;byteSize:number;etag:string;requestedDurationSeconds:number;leaseUntil:number;sourceUntil:number;authorityUntil:number;
 };
 export type ShadowCompletion=ShadowProof&{leaseId:string;videoSha256:string;byteSize:number;gallery:SaleGallery};
 /** All methods fail closed on ambiguity/contention. No reads/writes of canonical
@@ -41,7 +42,7 @@ export interface ShadowAuthority {
 export interface ShadowDependencies {
  authority:ShadowAuthority;
  // Backend-only, GET-only signer; receives a server-derived canonical key.
- signGet(key:string,signingAt:Date,ttlSeconds:number):Promise<string>;
+ signGet(key:string,signingAt:Date,ttlSeconds:number,ifMatch:string):Promise<string>;
  parseGallery(raw:unknown,sourceSha:string):SaleGallery|null;
  clock?:()=>number;
 }
@@ -88,10 +89,10 @@ function fields(value:unknown,keys:string[]):value is Record<string,unknown>{
  return !!value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 }
 const integer=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v);
-const bytesValid=(v:unknown):v is number=>integer(v)&&v>0&&v<=100*1024*1024;
+const bytesValid=(v:unknown):v is number=>integer(v)&&v>=10000&&v<=16*1024*1024;
 function canonicalKey(g:ShadowGrant,proof:ShadowProof,leaseId:string,now:number):string|null{
  if(g.jobId!==proof.jobId||g.leaseId!==leaseId||![g.organizationId,g.cameraId,g.clipId].every(v=>UUID.test(v))||
-  !HASH.test(g.sha256)||!bytesValid(g.byteSize)||![g.leaseUntil,g.sourceUntil,g.authorityUntil].every(integer)||
+  !HASH.test(g.sha256)||!ETAG.test(g.etag)||!bytesValid(g.byteSize)||!(g.requestedDurationSeconds>=1&&g.requestedDurationSeconds<=180)||![g.leaseUntil,g.sourceUntil,g.authorityUntil].every(integer)||
   g.leaseUntil<=now||g.leaseUntil-now>MAX_LEASE||g.sourceUntil<=now||g.authorityUntil<=now)return null;
  return [g.organizationId,g.cameraId,g.clipId].join("/")+".mp4";
 }
@@ -104,7 +105,7 @@ function validUrl(raw:string,key:string,at:Date,ttl:number):boolean{
   if(names.some(n=>!allowed.has(n))||new Set(names).size!==names.length)return false;
   const date=at.toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
   return p.get("X-Amz-Algorithm")==="AWS4-HMAC-SHA256"&&p.get("X-Amz-Date")===date&&
-   p.get("X-Amz-Expires")===String(ttl)&&p.get("X-Amz-SignedHeaders")==="host"&&
+   p.get("X-Amz-Expires")===String(ttl)&&p.get("X-Amz-SignedHeaders")==="host;if-match"&&
    !!p.get("X-Amz-Credential")&&HASH.test(p.get("X-Amz-Signature")??"")&&
    (!p.has("x-id")||p.get("x-id")==="GetObject")&&
    (!p.has("X-Amz-Content-Sha256")||p.get("X-Amz-Content-Sha256")==="UNSIGNED-PAYLOAD");
@@ -144,10 +145,10 @@ export async function handlePhase2dShadow(request:Request,env:ShadowEnv,deps:Sha
    const ttl=Math.min(60,Math.floor((bound-signingAt.getTime())/1000));
    const urlUntil=signingAt.getTime()+ttl*1000;
    if(ttl<5||urlUntil-signingNow<5000)return reply("unavailable",409);
-   const signed=await deps.signGet(key,signingAt,ttl);
+   const signed=await deps.signGet(key,signingAt,ttl,grant.etag);
    if(!validUrl(signed,key,signingAt,ttl)||!stillOpen()||urlUntil-clock()<5000)return reply("unavailable",409);
    if(!await deps.authority.sealDelivery(proof,grant,urlUntil)||!stillOpen()||urlUntil-clock()<5000)return reply("unavailable",409);
-   return reply("shadow_granted",200,{leaseId,url:signed,byteSize:grant.byteSize,sha256:grant.sha256,expiresAt:new Date(urlUntil).toISOString()});
+   return reply("shadow_granted",200,{leaseId,url:signed,byteSize:grant.byteSize,sha256:grant.sha256,etag:grant.etag,requestedDurationSeconds:grant.requestedDurationSeconds,expiresAt:new Date(urlUntil).toISOString()});
   }
   if(fields(val,["action","jobId","leaseId","videoSha256","byteSize","gallery"])&&val.action==="complete"&&val.jobId===cfg.jobId&&
    typeof val.leaseId==="string"&&NONCE.test(val.leaseId)&&typeof val.videoSha256==="string"&&HASH.test(val.videoSha256)&&bytesValid(val.byteSize)){

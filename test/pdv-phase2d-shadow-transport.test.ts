@@ -14,7 +14,7 @@ function fixture(){
  const nonces=new Set<string>(),calls:string[]=[];
  const env:Record<string,string|undefined>={VERCEL_ENV:"production",MONITORIA_2D_SHADOW_ENABLED:"1",MONITORIA_2D_SHADOW_JOB_ID:randomUUID(),MONITORIA_2D_SHADOW_PUBLIC_KEY:publicKey,MONITORIA_2D_SHADOW_NOT_BEFORE:new Date(now-1000).toISOString(),MONITORIA_2D_SHADOW_UNTIL:new Date(now+600000).toISOString()};
  const jobId=env.MONITORIA_2D_SHADOW_JOB_ID!;
- const grant={organizationId:randomUUID(),cameraId:randomUUID(),clipId:randomUUID(),sha256:sha,byteSize:12345,leaseUntil:now+120000,sourceUntil:now+240000,authorityUntil:now+180000};
+ const grant={organizationId:randomUUID(),cameraId:randomUUID(),clipId:randomUUID(),sha256:sha,byteSize:12345,etag:'"'+"d".repeat(32)+'"',requestedDurationSeconds:60,leaseUntil:now+120000,sourceUntil:now+240000,authorityUntil:now+180000};
  const eligible=(p:ShadowProof)=>!revoke&&p.jobId===jobId&&now<=p.requestDeadline&&now<p.windowDeadline;
  const deps:ShadowDependencies={
   parseGallery:parseSaleGallery,clock:()=>now,
@@ -37,7 +37,7 @@ function fixture(){
   },
   async signGet(key,at,ttl){
    calls.push("sign");
-   const q=new URLSearchParams({"X-Amz-Algorithm":"AWS4-HMAC-SHA256","X-Amz-Credential":"fake/TEST","X-Amz-Date":at.toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z"),"X-Amz-Expires":String(ttl),"X-Amz-SignedHeaders":"host","X-Amz-Signature":"b".repeat(64),"x-id":"GetObject"});
+   const q=new URLSearchParams({"X-Amz-Algorithm":"AWS4-HMAC-SHA256","X-Amz-Credential":"fake/TEST","X-Amz-Date":at.toISOString().replace(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z"),"X-Amz-Expires":String(ttl),"X-Amz-SignedHeaders":"host;if-match","X-Amz-Signature":"b".repeat(64),"x-id":"GetObject"});
    return "https://xwejfayeackbrilipgrj.storage.supabase.co/storage/v1/s3/pdv-sale-clips/"+key+"?"+q.toString();
   }
  };
@@ -78,7 +78,7 @@ test("2D shadow disconnected transport: one delivery, one completion, canonical 
  assert.equal((await f.run(f.ack(randomUUID()))).status,409);
  assert.equal((await f.run(f.ack(data.leaseId,{gallery:{...gallery,frames:gallery.frames.slice(0,2)}}))).status,400);
  assert.equal((await f.run(f.ack(data.leaseId,{gallery:{...gallery,frames:gallery.frames.map((frame,i)=>i===0?{...frame,sha256:"f".repeat(64)}:frame)}}))).status,409);
- assert.equal((await f.run(f.ack(data.leaseId,{byteSize:1}))).status,409);
+ assert.equal((await f.run(f.ack(data.leaseId,{byteSize:12001}))).status,409);
  const completeNonce=randomUUID();
  assert.equal((await f.run(f.ack(data.leaseId,{},completeNonce))).status,200);
  assert.equal((await f.run(f.ack(data.leaseId,{},completeNonce))).status,409);
