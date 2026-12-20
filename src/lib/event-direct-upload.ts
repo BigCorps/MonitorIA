@@ -36,6 +36,26 @@ export function directPilotScope(authenticated: Pick<AuthenticatedAgentCamera,"c
  if(requireEnabled&&(env.MONITORIA_EVENT_DIRECT_PILOT_ENABLED!=="1"||expiry<=now||expiry>now+48*3600000))return null;
  return config;
 }
+type DirectAdmissionScope = {organizationId:string;cameraId:string;agentId:string;mode:"pilot"|"production"};
+export function directUploadEnabled(env:Record<string,string|undefined>=process.env){
+ return env.MONITORIA_EVENT_DIRECT_PILOT_ENABLED==="1"||env.MONITORIA_EVENT_DIRECT_PRODUCTION_ENABLED==="1";
+}
+/** Production is never inferred from a client-supplied scope. The production
+ * reserve/claim RPCs check a durable service-role-only opt-in transactionally. */
+export function directAdmissionScope(auth:Pick<AuthenticatedAgentCamera,"camera"|"agent">, now=Date.now(), env:Record<string,string|undefined>=process.env):DirectAdmissionScope|null{
+ const pilot=directPilotScope(auth,true,now,env);
+ if(pilot)return {organizationId:pilot.organizationId,cameraId:pilot.cameraId,agentId:pilot.agentId,mode:"pilot"};
+ if(env.MONITORIA_EVENT_DIRECT_PRODUCTION_ENABLED!=="1"||auth.agent.platform!=="linux"||auth.agent.androidMode||
+    auth.agent.organizationId!==auth.camera.organizationId)return null;
+ const {organizationId,id:cameraId}=auth.camera,agentId=auth.agent.id;
+ if(![organizationId,cameraId,agentId].every(v=>UUID.safeParse(v).success))return null;
+ return {organizationId,cameraId,agentId,mode:"production"};
+}
+const liveScopeRpc=(scope:DirectAdmissionScope)=>scope.mode==="production"?"event_direct_upload_production_scope_v1":"event_direct_upload_scope_v1";
+const sameAdmissionScope=(scope:DirectAdmissionScope,auth:AuthenticatedAgentCamera)=>{
+ const current=directAdmissionScope(auth);
+ return !!current&&current.mode===scope.mode&&current.organizationId===scope.organizationId&&current.cameraId===scope.cameraId&&current.agentId===scope.agentId;
+};
 const grantScope=(g:Grant):DirectGrantScope=>({organizationId:g.organization_id,cameraId:g.camera_id,agentId:g.agent_id,eventId:g.event_id,grantId:g.id});
 const grantArgs=(g:Grant)=>({p_id:g.id,p_org:g.organization_id,p_camera:g.camera_id,p_agent:g.agent_id});
 
@@ -89,10 +109,10 @@ export async function readVerifiedDirectFrame(response:Response,frame:DirectFram
 }
 
 export async function prepareDirectEvent(auth:AuthenticatedAgentCamera, manifest:Manifest) {
- const scope=directPilotScope(auth); if(!scope)throw fallback();
+ const scope=directAdmissionScope(auth); if(!scope)throw fallback();
  const db=auth.supabase;
  // The grant RPC rechecks live link/entitlement and capture session under authoritative database scope.
- const result=await db.rpc("reserve_event_direct_grant_v1",{p_org:scope.organizationId,p_camera:scope.cameraId,p_agent:scope.agentId,p_event:manifest.eventId,p_manifest:manifest}).abortSignal(AbortSignal.timeout(5000));
+ const result=await db.rpc(scope.mode==="production"?"reserve_event_direct_production_grant_v1":"reserve_event_direct_grant_v1",{p_org:scope.organizationId,p_camera:scope.cameraId,p_agent:scope.agentId,p_event:manifest.eventId,p_manifest:manifest}).abortSignal(AbortSignal.timeout(5000));
  const grant=z.object({id:UUID,confirm_until:z.string(),admission_job_id:UUID}).safeParse(result.data);
  if(result.error||!grant.success)throw fallback();
  const bound:DirectGrantScope={organizationId:scope.organizationId,cameraId:scope.cameraId,agentId:scope.agentId,eventId:manifest.eventId,grantId:grant.data.id};
@@ -104,13 +124,17 @@ export async function prepareDirectEvent(auth:AuthenticatedAgentCamera, manifest
   const url=checkedDirectStorageUrl(data.signedUrl,"upload",path);
   return {label:frame.label,url:url.toString()};
  }));
+ if(scope.mode==="production"){
+  const check=await db.rpc(liveScopeRpc(scope),{p_org:scope.organizationId,p_camera:scope.cameraId,p_agent:scope.agentId}).abortSignal(AbortSignal.timeout(5000));
+  if(check.error||check.data!==true||!sameAdmissionScope(scope,auth)||Date.parse(grant.data.confirm_until)<=Date.now())throw fallback();
+ }
  return {directGrantId:grant.data.id,confirmUntil:grant.data.confirm_until,uploads};
 }
 
 export async function claimVerifiedDirectEvent(auth:AuthenticatedAgentCamera,confirm:z.infer<typeof DirectConfirmSchema>){
- const scope=directPilotScope(auth);if(!scope)throw fallback();
+ const scope=directAdmissionScope(auth);if(!scope)throw fallback();
  const db=auth.supabase;
- const r=await db.rpc("claim_event_direct_grant_v1",{p_id:confirm.directGrantId,p_org:scope.organizationId,p_camera:scope.cameraId,p_agent:scope.agentId}).abortSignal(AbortSignal.timeout(5000));
+ const r=await db.rpc(scope.mode==="production"?"claim_event_direct_production_grant_v1":"claim_event_direct_grant_v1",{p_id:confirm.directGrantId,p_org:scope.organizationId,p_camera:scope.cameraId,p_agent:scope.agentId}).abortSignal(AbortSignal.timeout(5000));
  const parsed=grantSchema.safeParse(r.data);
  if(r.error||!parsed.success)throw fallback();
  const g=parsed.data;
@@ -127,8 +151,8 @@ export async function claimVerifiedDirectEvent(auth:AuthenticatedAgentCamera,con
   const response=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:"error",cache:"no-store"});
   await readVerifiedDirectFrame(response,frame);
  }));
- const live=await db.rpc("event_direct_upload_scope_v1",{p_org:g.organization_id,p_camera:g.camera_id,p_agent:g.agent_id}).abortSignal(AbortSignal.timeout(5000));
- if(live.error||live.data!==true||!directPilotScope(auth)||!(Date.parse(g.confirm_until)>Date.now()))throw fallback();
+ const live=await db.rpc(liveScopeRpc(scope),{p_org:g.organization_id,p_camera:g.camera_id,p_agent:g.agent_id}).abortSignal(AbortSignal.timeout(5000));
+ if(live.error||live.data!==true||!sameAdmissionScope(scope,auth)||!(Date.parse(g.confirm_until)>Date.now()))throw fallback();
  return g;
 }
 
@@ -167,7 +191,13 @@ export async function acknowledgeDirectEvent(db:DB,g:Grant){
 /** Called only on an existing queued job and the exact preconfigured pilot scope.
  * A legacy retry can reclaim a crashed direct writer after the maximum invocation lifetime. */
 export async function recoverStaleDirectJob(auth:AuthenticatedAgentCamera,eventId:string,jobId:string){
- const scope=directPilotScope(auth,false);if(!scope)return false;
+ // Scope revocation must not prevent a previously authorized writer's
+ // exact, stale reserved job from falling back. The abort RPC locks and
+ // refuses any other or already durable job.
+ const pilot=directPilotScope(auth,false);
+ const scope=pilot??(auth.agent.platform==="linux"&&!auth.agent.androidMode&&auth.agent.organizationId===auth.camera.organizationId
+  ?{organizationId:auth.camera.organizationId,cameraId:auth.camera.id,agentId:auth.agent.id}:null);
+ if(!scope)return false;
  const r=await auth.supabase.from("event_direct_upload_grants").select("*")
  .eq("organization_id",scope.organizationId).eq("camera_id",scope.cameraId).eq("agent_id",scope.agentId)
  .eq("event_id",eventId).eq("admission_job_id",jobId).maybeSingle();

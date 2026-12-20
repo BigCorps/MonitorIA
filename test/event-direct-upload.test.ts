@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {directPilotScope,checkedDirectStorageUrl,readVerifiedDirectFrame,readBoundedDirectJson} from "../src/lib/event-direct-upload";
+import {directAdmissionScope,directUploadEnabled,directPilotScope,checkedDirectStorageUrl,readVerifiedDirectFrame,readBoundedDirectJson} from "../src/lib/event-direct-upload";
 import type {AuthenticatedAgentCamera} from "../src/lib/agent-camera";
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const now=Date.parse("2026-12-18T20:00:00Z");
@@ -42,4 +42,16 @@ test("bounded prepare parser rejects malformed and oversized bodies without rely
  assert.deepEqual(await readBoundedDirectJson(new Request("https://example.test",{method:"POST",body:"{}"})),{});
  await assert.rejects(readBoundedDirectJson(new Request("https://example.test",{method:"POST",body:"{"})));
  await assert.rejects(readBoundedDirectJson(new Request("https://example.test",{method:"POST",body:"x".repeat(65537)})),/direct_manifest_too_large/);
+});
+
+test("production admission is explicitly enabled, exact authenticated Linux identity; pilot is unchanged",()=>{
+ const prod={MONITORIA_EVENT_DIRECT_PRODUCTION_ENABLED:"1"};
+ assert.equal(directAdmissionScope(auth,now,{}),null);
+ assert.equal(directUploadEnabled({}),false);
+ assert.equal(directUploadEnabled(prod),true);
+ assert.deepEqual(directAdmissionScope(auth,now,prod),{organizationId:id(1),cameraId:id(2),agentId:id(3),mode:"production"});
+ assert.equal(directAdmissionScope({...auth,agent:{...auth.agent,organizationId:id(99)}},now,prod),null);
+ assert.equal(directAdmissionScope({...auth,agent:{...auth.agent,platform:"win32"}},now,prod),null);
+ assert.equal(directAdmissionScope({...auth,agent:{...auth.agent,androidMode:true}},now,prod),null);
+ assert.equal(directAdmissionScope(auth,now,{...prod,...env()})?.mode,"pilot");
 });

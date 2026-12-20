@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {readFile} from "node:fs/promises";
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const org=id(1),camera=id(2),agent=id(3),site=id(4),session=id(5);
-const sql=(await Promise.all(["20261218220544_phase2c_direct_event_upload_staging.sql","20261218220700_phase2c_direct_event_upload_safe_abort.sql"].map(name=>readFile(new URL("../supabase/migrations/"+name,import.meta.url),"utf8")))).join("\n");
+const sql=(await Promise.all(["20261218220544_phase2c_direct_event_upload_staging.sql","20261218220700_phase2c_direct_event_upload_safe_abort.sql","20261220195500_phase2c_direct_event_production_scopes.sql"].map(name=>readFile(new URL("../supabase/migrations/"+name,import.meta.url),"utf8")))).join("\n");
 test("direct grants: restricted bucket and ACL, one reservation/claim, quota, locked safe abandonment",async()=>{
  const db=new PGlite();
  try{
@@ -40,6 +40,9 @@ test("direct grants: restricted bucket and ACL, one reservation/claim, quota, lo
  await assert.rejects(db.exec("insert into storage.objects(bucket_id,name) values('event-keyframe-staging','fake')"));
  await assert.rejects(db.query("select * from event_direct_upload_grants"));
  await assert.rejects(db.query("select public.event_direct_upload_scope_v1($1,$2,$3)",[org,camera,agent]));
+ await assert.rejects(db.query("select * from event_direct_upload_production_scopes"));
+ await assert.rejects(db.query("select public.event_direct_upload_production_scope_v1($1,$2,$3)",[org,camera,agent]));
+ await assert.rejects(db.query("select public.reserve_event_direct_production_grant_v1($1,$2,$3,$4,$5::jsonb)",[org,camera,agent,id(98),"{}"]));
  await db.exec("reset role; set role service_role");
  assert.equal((await db.query<{ok:boolean}>("select public.event_direct_upload_scope_v1($1,$2,$3) ok",[org,camera,agent])).rows[0]?.ok,false);
  await db.exec("update event_direct_upload_storage_probe set verified_at=now() where id=true");
@@ -48,6 +51,28 @@ test("direct grants: restricted bucket and ACL, one reservation/claim, quota, lo
   (await db.query<{g:{id:string;admission_job_id:string}|null}>("select public.reserve_event_direct_grant_v1($1,$2,$3,$4,$5::jsonb) g",[o,c,a,event,JSON.stringify(manifest(event,ss,frames))])).rows[0]!.g;
  assert.equal(await reserve(id(10),id(99)),null);
  assert.equal(await reserve(id(10),session,1,id(99)),null);
+ // New durable scope is empty by default, scoped exactly to the authenticated
+ // installation, revoked without changing the immutable pilot contract.
+ await db.exec("begin");
+ const prod=(o=org,c=camera,a=agent)=>db.query<{ok:boolean}>("select public.event_direct_upload_production_scope_v1($1,$2,$3) ok",[o,c,a]).then(r=>r.rows[0]!.ok);
+ const prodReserve=(ev=id(80),o=org,c=camera,a=agent)=>db.query<{g:{id:string}|null}>("select public.reserve_event_direct_production_grant_v1($1,$2,$3,$4,$5::jsonb) g",[o,c,a,ev,JSON.stringify(manifest(ev))]).then(r=>r.rows[0]!.g);
+ const prodClaim=(gid:string,o=org,c=camera,a=agent)=>db.query<{g:unknown}>("select public.claim_event_direct_production_grant_v1($1,$2,$3,$4) g",[gid,o,c,a]).then(r=>r.rows[0]!.g);
+ assert.equal(await prod(),false);assert.equal(await prodReserve(),null);
+ await db.query("insert into event_direct_upload_production_scopes(organization_id,camera_id,agent_id,authorization_reason) values($1,$2,$3,'fixture only')",[org,camera,agent]);
+ assert.equal(await prod(),false);
+ await db.exec("update event_direct_upload_production_scopes set enabled=true");
+ assert.equal(await prod(),true);assert.equal(await prod(id(99)),false);assert.equal(await prod(org,camera,id(99)),false);
+ assert.equal(await prodReserve(id(80),org,id(99),agent),null);
+ const pg=await prodReserve();assert.ok(pg);
+ assert.equal(await prodClaim(pg.id,id(99)),null);
+ await db.exec("update event_direct_upload_production_scopes set enabled=false,revoked_at=now()");
+ assert.equal(await prod(),false);assert.equal(await prodClaim(pg.id),null);assert.equal(await prodReserve(id(81)),null);
+ await db.exec("update event_direct_upload_production_scopes set enabled=true,revoked_at=null");
+ await db.exec("update agent_cameras set enabled=false");
+ assert.equal(await prod(),false);assert.equal(await prodClaim(pg.id),null);
+ await db.exec("update agent_cameras set enabled=true");
+ assert.ok(await prodClaim(pg.id));assert.equal(await prodClaim(pg.id),null);
+ await db.exec("rollback");
  const event=id(10),g=await reserve(event);assert.ok(g);
  assert.equal(await reserve(event),null);
  const row=(await db.query<{l:boolean;c:boolean}>("select confirm_until-created_at=interval '10 minutes' l, cleanup_after-created_at=interval '3 hours' c from event_direct_upload_grants where id=$1",[g.id])).rows[0];
