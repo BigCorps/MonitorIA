@@ -17,7 +17,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // Dedicated signed synthetic probes; no customer session.
-  if (pathname === "/api/internal/phase2d-synthetic" || pathname === "/api/internal/phase2d-s3-synthetic") {
+  if (pathname === "/api/internal/phase2d-synthetic" || pathname === "/api/internal/phase2d-s3-synthetic" || pathname === "/api/internal/phase2d-s3-conditional") {
     return hostname === appConfig.domain && request.method === "POST" && !request.nextUrl.search
       ? NextResponse.next()
       : new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
@@ -117,3 +117,4 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: ["/:path*"],
 };
+
