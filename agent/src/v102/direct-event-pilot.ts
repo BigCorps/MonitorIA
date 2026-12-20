@@ -3,20 +3,46 @@ import {ApiError} from "../api.js";
 import type {EventSubmissionResponse} from "../types.js";
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Scope={organizationId:string;cameraId:string;agentId:string;storageOrigin:string;expiresAt:string};
+type Scope={organizationId:string;cameraId:string;agentId:string;storageOrigin:string;expiresAt?:string};
 type Frame={label:string;imageBase64:string;byteSize:number;capturedAt:string;width:number|null;height:number|null;timeline?:Record<string,unknown>};
 type Envelope={eventId:string;sessionId:string|null;startedAt:string;endedAt:string;localMetrics:Record<string,unknown>;frames:Frame[]};
 type RequestJson=(path:string,body:unknown,timeoutMs:number)=>Promise<unknown>;
 
 export function directEventPilotScope(cameraId:string,baseUrl:string,platform=process.platform,env:Record<string,string|undefined>=process.env,now=Date.now()):Scope|null{
- if(platform!=="linux"||baseUrl!=="https://monitoria.cam"||env.MONITORIA_DIRECT_EVENT_PILOT_ENABLED!=="1")return null;
+ if(platform!=="linux"||baseUrl!=="https://monitoria.cam")return null;
+ const pilot=localExpiringPilot(cameraId,env,now);
+ if(pilot)return pilot;
+ // Local opt-in only: the backend must separately authorize the exact
+ // camera/installation in its revocable production scope table.
+ if(env.MONITORIA_DIRECT_EVENT_PRODUCTION_ENABLED==="1"){
+  try{
+   const raw=env.MONITORIA_DIRECT_EVENT_PRODUCTION_SCOPES??"";
+   if(raw.length>16384)return null;
+   const scopes:unknown=JSON.parse(raw);
+   if(!Array.isArray(scopes)||scopes.length<1||scopes.length>64)return null;
+   const seen=new Set<string>();let match:Scope|null=null;
+   for(const v of scopes){
+    if(!v||Object.keys(v).sort().join(",")!=="agentId,cameraId,organizationId,storageOrigin"||
+       ![v.organizationId,v.agentId,v.cameraId].every(x=>typeof x==="string"&&uuid.test(x))||typeof v.storageOrigin!=="string")return null;
+    const origin=new URL(v.storageOrigin),id=v.cameraId.toLowerCase();
+    if(origin.protocol!=="https:"||origin.origin!==v.storageOrigin||seen.has(id))return null;
+    seen.add(id);
+    if(v.cameraId===cameraId)match=v as Scope;
+   }
+   return match;
+  }catch{return null;}
+ }
+ return null;
+}
+function localExpiringPilot(cameraId:string,env:Record<string,string|undefined>,now:number):Scope|null{
+ if(env.MONITORIA_DIRECT_EVENT_PILOT_ENABLED!=="1")return null;
  try{
   const raw=env.MONITORIA_DIRECT_EVENT_PILOT_SCOPE??"";
   if(raw.length>2048)return null;
   const s=JSON.parse(raw) as Scope;
   if(!s||Object.keys(s).sort().join(",")!=="agentId,cameraId,expiresAt,organizationId,storageOrigin"||
      !uuid.test(s.organizationId)||!uuid.test(s.agentId)||!uuid.test(s.cameraId)||s.cameraId!==cameraId)return null;
-  const origin=new URL(s.storageOrigin),expires=Date.parse(s.expiresAt);
+  const origin=new URL(s.storageOrigin),expires=Date.parse(s.expiresAt??"");
   if(origin.protocol!=="https:"||origin.origin!==s.storageOrigin||!Number.isFinite(expires)||expires<=now||expires>now+48*3600000)return null;
   return s;
  }catch{return null;}
