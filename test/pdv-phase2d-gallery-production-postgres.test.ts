@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {PGlite} from "@electric-sql/pglite";
 import {readFile} from "node:fs/promises";
-const migration=await readFile(new URL("../supabase/migrations/20261220195600_phase2d_gallery_production_queue.sql",import.meta.url),"utf8");
+const migration=await readFile(new URL("../supabase/migrations/20261220202155_phase2d_gallery_production_queue.sql",import.meta.url),"utf8");
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const org=id(1),camera=id(2),agent=id(3),site=id(4),clip=id(5),other=id(6),worker="a".repeat(64),sha="b".repeat(64),etag="c".repeat(32);
 test("production gallery queue: default-off, exact scope, signed-request replay, single lease, source revocation, immutable fallback and canonical save",async()=>{
