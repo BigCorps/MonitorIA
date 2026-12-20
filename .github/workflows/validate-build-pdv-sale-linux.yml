@@ -1,132 +1,62 @@
-name: Validate PDV Sale Recorder Linux
+# Private build of the already-homologated Rubi Cloud-Link baseline only.
+# This branch is never merged into main and cannot publish any release.
+name: Private Rubi production-scope binary
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "agent/**"
-      - "src/pdv-legal/**"
-      - "app/api/agent/pdv/**"
-      - "app/api/pdv/**"
-      - "test/agent-pdv-*.test.ts"
-      - "test/pdv-sale-*.test.ts"
-      - ".github/workflows/validate-build-pdv-sale-linux.yml"
-  push:
-    branches: [main]
-    paths:
-      - "agent/**"
-      - "src/pdv-legal/**"
-      - "app/api/agent/pdv/**"
-      - "app/api/pdv/**"
-      - ".github/workflows/validate-build-pdv-sale-linux.yml"
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pdv-sale-linux-${{ github.ref }}
-  cancel-in-progress: true
+  group: phase2c-rubi-private-production
+  cancel-in-progress: false
 jobs:
-  linux-pdv:
-    name: Agent Linux x64, test and offline package
+  rubi:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/pilot/phase2c-cloudlink-rubi-production'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+          fetch-depth: 0
+      - name: Check exact ancestry and file scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = f0a5dd62c0c87446b775845d978d1bc5bc0132cd
+          diff -u <(printf '%s\n' .github/workflows/validate-build-pdv-sale-linux.yml agent/src/v102/direct-event-pilot.ts agent/test/direct-event-pilot.test.ts) <(git diff --name-only HEAD^ HEAD | sort)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: "22"
+          node-version: '22'
           cache: npm
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.3.14"
+          bun-version: '1.3.14'
           no-cache: true
       - run: npm ci
-      - name: Typecheck the complete Agent
-        run: npx tsc --noEmit -p agent/tsconfig.json
-      - name: Test receipt identity, upload, preview and pilot isolation
+      - name: Verify scope and unchanged transport
         run: |
-          node --import tsx --test \
-            test/agent-pdv-sale-clip-worker.test.ts \
-            test/agent-pdv-pilot-package.test.ts \
-            test/pdv-sale-clip-plan.test.ts \
-            test/pdv-sale-clip-security.test.ts
-      - name: Compile dedicated pilot binary
+          npx tsc --noEmit -p agent/tsconfig.json
+          node --import tsx --test agent/test/direct-event-pilot.test.ts
+      - name: Build the original Cloud-Link 1.0.6 target
         working-directory: agent
         run: |
           set -euo pipefail
-          bun build ./src/index-v106-pdv-pilot.ts --compile \
-            --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-            --target=bun-linux-x64-baseline \
-            --outfile ./dist/monitoria-agent
-          chmod +x ./dist/monitoria-agent
-          ./dist/monitoria-agent self-test | tee ../pdv-agent-selftest.txt
-          ./dist/monitoria-agent pdv-pilot-info > ../pdv-agent-info.json
-          grep -q '"receiptVideoEnabled":true' ../pdv-agent-info.json
-      - name: Assemble source-pinned test artifact; do not install on VM
+          bun build ./src/index-v106.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-linux-x64-baseline --outfile ./dist/monitoria-agent
+          chmod +x dist/monitoria-agent
+          dist/monitoria-agent self-test
+      - name: Assemble immutable private package without installing or publishing
         run: |
           set -euo pipefail
-          mkdir -p pdv-sale-agent-linux-x64
-          cp agent/dist/monitoria-agent pdv-sale-agent-linux-x64/
-          cp pdv-agent-info.json pdv-agent-selftest.txt pdv-sale-agent-linux-x64/
-          printf '%s\n' "$GITHUB_SHA" > pdv-sale-agent-linux-x64/SOURCE-COMMIT.txt
-          (cd pdv-sale-agent-linux-x64 && sha256sum monitoria-agent pdv-agent-info.json pdv-agent-selftest.txt > SHA256SUMS.txt)
-          tar czf pdv-sale-agent-linux-x64.tar.gz pdv-sale-agent-linux-x64
-          sha256sum pdv-sale-agent-linux-x64.tar.gz > pdv-sale-agent-linux-x64.tar.gz.sha256
-      - name: Print hashes (Actions artifact storage quota may be exhausted)
-        run: cat pdv-sale-agent-linux-x64.tar.gz.sha256
-      - name: Sign pilot release manifest (only reviewed main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          SIGNING_KEY: ${{ secrets.MONITORIA_AGENT_RELEASE_SIGNING_KEY_B64 }}
-          FINGERPRINT: ${{ vars.MONITORIA_AGENT_RELEASE_KEY_SHA256 }}
-        run: |
-          set -euo pipefail
-          test -n "$SIGNING_KEY" && test -n "$FINGERPRINT"
-          mkdir -p release
-          cp pdv-sale-agent-linux-x64.tar.gz release/
-          (cd release && sha256sum pdv-sale-agent-linux-x64.tar.gz > SHA256SUMS.txt)
-          umask 077
-          KEY="$(mktemp)"
-          trap 'rm -f "$KEY"' EXIT
-          printf '%s' "$SIGNING_KEY" | base64 --decode > "$KEY"
-          openssl pkey -in "$KEY" -pubout -outform DER > public.spki
-          test "$(sha256sum public.spki | cut -d' ' -f1)" = "$FINGERPRINT"
-          openssl pkey -in "$KEY" -pubout -out release/RELEASE-PUBLIC-KEY.pem
-          openssl pkeyutl -sign -rawin -inkey "$KEY" -in release/SHA256SUMS.txt -out release/SHA256SUMS.sig
-          openssl pkeyutl -verify -rawin -pubin -inkey release/RELEASE-PUBLIC-KEY.pem -in release/SHA256SUMS.txt -sigfile release/SHA256SUMS.sig
-      - name: Publish immutable PDV Linux pilot to MonitorIA-Downloads
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.MONITORIA_DOWNLOADS_PUBLISH_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$GH_TOKEN"
-          TAG="agent-pdv-sale-${GITHUB_SHA:0:12}"
-          if gh release view "$TAG" --repo BigCorps/MonitorIA-Downloads >/dev/null 2>&1; then
-            echo "Immutable tag already published"; exit 0
-          fi
-          cat > release-notes.md <<EOF
-          MonitorIA Agent Linux x64 - piloto de integração PDV.
-          Versão base: 1.0.6 (Core 1.0.3 com proteções 1.0.4).
-          Origem SHA: $GITHUB_SHA
-          Não substitui instaladores oficiais nem atualiza clientes automaticamente.
-          Testes de fila por cupom, escopo POS, MP4, miniatura e IA executados antes da publicação.
-          Verificar SHA256SUMS.txt e SHA256SUMS.sig ANTES de qualquer instalação manual.
-          A liberação do servidor PDV depende de schema, flags e homologação da VM.
-          EOF
-          gh release create "$TAG" \
-            release/pdv-sale-agent-linux-x64.tar.gz \
-            release/SHA256SUMS.txt release/SHA256SUMS.sig release/RELEASE-PUBLIC-KEY.pem \
-            --repo BigCorps/MonitorIA-Downloads --target main --prerelease \
-            --title "MonitorIA Agent PDV Linux x64 (${GITHUB_SHA:0:12})" \
-            --notes-file release-notes.md
+          mkdir -p rubi-phase2c
+          cp agent/dist/monitoria-agent rubi-phase2c/
+          printf '%s\n' "$GITHUB_SHA" > rubi-phase2c/SOURCE-COMMIT.txt
+          (cd rubi-phase2c && sha256sum monitoria-agent SOURCE-COMMIT.txt > SHA256SUMS.txt)
+          tar czf rubi-phase2c.tar.gz rubi-phase2c
+          sha256sum rubi-phase2c.tar.gz
+          cat rubi-phase2c/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
         with:
-          name: pdv-sale-agent-linux-x64-${{ github.sha }}
-          path: |
-            pdv-sale-agent-linux-x64.tar.gz
-            pdv-sale-agent-linux-x64.tar.gz.sha256
+          name: rubi-phase2c-private
+          path: rubi-phase2c.tar.gz
           retention-days: 7
           if-no-files-found: error

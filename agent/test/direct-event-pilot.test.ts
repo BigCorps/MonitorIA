@@ -49,3 +49,24 @@ test("incomplete PUT or lost confirm falls back; explicit 401/403 is NOT bypasse
  calls=0;assert.equal(await tryDirectEventPilot(scope,envelope,request,async()=>new Response(null,{status:200})),null);assert.equal(calls,2);
  for(const status of [401,403])await assert.rejects(tryDirectEventPilot(scope,envelope,async()=>{throw new ApiError("denied",status,"invalid_agent_camera");},async()=>assert.fail("must not PUT")),ApiError);
 });
+test("production opt-in is persistent, explicitly listed, Linux-only and fail-closed",()=>{
+ const {expiresAt:_expiry,...stable}=scope;
+ const config=(scopes:unknown,enabled="1")=>({MONITORIA_DIRECT_EVENT_PRODUCTION_ENABLED:enabled,MONITORIA_DIRECT_EVENT_PRODUCTION_SCOPES:JSON.stringify(scopes)});
+ assert.deepEqual(directEventPilotScope(stable.cameraId,"https://monitoria.cam","linux",config([stable]),Date.now()+365*86400000),stable);
+ assert.equal(directEventPilotScope(stable.cameraId,"https://monitoria.cam","linux",config([stable],"0")),null);
+ assert.equal(directEventPilotScope(id(8),"https://monitoria.cam","linux",config([stable])),null);
+ assert.equal(directEventPilotScope(stable.cameraId,"https://monitoria.cam","win32",config([stable])),null);
+ for(const invalid of [[stable,stable],[{...stable,storageOrigin:"http://project.supabase.co"}],[{...stable,expiresAt:new Date().toISOString()}],[{...stable,agentId:null}]]){
+  assert.equal(directEventPilotScope(stable.cameraId,"https://monitoria.cam","linux",config(invalid)),null);
+ }
+});
+
+test("a valid old pilot and production scopes coexist; expiry does not disable production",()=>{
+ const {expiresAt:_expiry,...stable}=scope;
+ const other={...stable,cameraId:id(8)};
+ const env={MONITORIA_DIRECT_EVENT_PILOT_ENABLED:"1",MONITORIA_DIRECT_EVENT_PILOT_SCOPE:JSON.stringify(scope),
+ MONITORIA_DIRECT_EVENT_PRODUCTION_ENABLED:"1",MONITORIA_DIRECT_EVENT_PRODUCTION_SCOPES:JSON.stringify([other])};
+ assert.deepEqual(directEventPilotScope(scope.cameraId,"https://monitoria.cam","linux",env),scope);
+ assert.deepEqual(directEventPilotScope(other.cameraId,"https://monitoria.cam","linux",env),other);
+ assert.deepEqual(directEventPilotScope(other.cameraId,"https://monitoria.cam","linux",env,Date.now()+50*3600000),other);
+});
