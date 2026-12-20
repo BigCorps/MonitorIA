@@ -2,14 +2,14 @@ import { NextResponse,type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgentCamera } from "@/src/lib/agent-camera";
 import { DirectEventSubmissionSchema } from "@/src/lib/event-ingestion-frame-contract";
-import { DirectUploadError,prepareDirectEvent,readBoundedDirectJson } from "@/src/lib/event-direct-upload";
+import { DirectUploadError,directUploadEnabled,prepareDirectEvent,readBoundedDirectJson } from "@/src/lib/event-direct-upload";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=60;
 const reply=(body:unknown,status:number)=>NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
 export async function POST(request:NextRequest,context:{params:Promise<{cameraId:string}>}){
- if(process.env.MONITORIA_EVENT_DIRECT_PILOT_ENABLED!=="1")return reply({ok:false,error:"direct_upload_fallback"},409);
+ if(!directUploadEnabled())return reply({ok:false,error:"direct_upload_fallback"},409);
  const {cameraId}=await context.params;
  if(!z.string().uuid().safeParse(cameraId).success)return reply({ok:false,error:"invalid_camera_id"},400);
  const rejection={status:401 as 401|403};

@@ -23,9 +23,8 @@ export async function proxy(request: NextRequest) {
       : new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 
-  // Separately signed, fixed-job real shadow pilot. Handler independently
-  // validates production, exact path, time window, worker key and scope.
-  if (pathname === "/api/internal/pdv/phase2d-shadow") {
+  // Separately signed PDV workers. Each handler independently validates\n  // production, exact path, worker key, request freshness and scope.
+  if (pathname === "/api/internal/pdv/phase2d-shadow" || pathname === "/api/internal/pdv/phase2d-gallery") {
     return hostname === appConfig.domain && request.nextUrl.protocol === "https:" && request.method === "POST" && !request.nextUrl.search
       ? NextResponse.next()
       : new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
@@ -125,4 +124,3 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: ["/:path*"],
 };
-

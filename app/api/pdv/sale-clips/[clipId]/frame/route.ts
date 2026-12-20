@@ -1,4 +1,4 @@
-import {parseSaleGallery,saleGalleryPath,SALE_GALLERY_ROLES,type SaleGalleryRole} from "@/src/pdv-legal/sale-display-gallery-policy";
+import {parseSaleGallery,saleGalleryPath,SALE_GALLERY_ROLES,type SaleGalleryRole} from "@/src/pdv-legal/sale-display-gallery-production-policy";
 import {NextResponse} from "next/server";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import {correctedCameraImage} from "@/src/lib/camera-image-response";
@@ -46,10 +46,11 @@ export async function GET(request:Request,{params}:{params:Promise<{clipId:strin
   const params=new URL(request.url).searchParams;
   const position=params.get("position");
   if(position!==null&&!SALE_GALLERY_ROLES.includes(position as SaleGalleryRole))return gone();
-  const frame=position?parseSaleGallery(clip.display_gallery,clip.content_sha256)?.frames.find(f=>f.role===position):null;
+  const gallery=position?parseSaleGallery(clip.display_gallery,clip.content_sha256):null;
+  const frame=gallery?.frames.find(f=>f.role===position)??null;
   if(position&&!frame||!position&&!clip.preview_sha256)return gone();
   const basePath=org.id+"/"+clip.camera_id+"/"+clipId;
-  const path=frame?saleGalleryPath(basePath,frame.role):basePath+".jpg";
+  const path=frame?saleGalleryPath(basePath,frame.role,gallery?.version===2?gallery.jobId:undefined):basePath+".jpg";
   const sha256=frame?.sha256??clip.preview_sha256;
   if(clip.local_module_id&&params.get("original")!=="1"){
    const geometry=(await loadCameraDisplayGeometry(org.id,[clip.camera_id]))[clip.camera_id];

@@ -28,3 +28,11 @@ test("2D real shadow proxy: literal route only on HTTPS canonical host with POST
   const r=await proxy(new NextRequest(url,{method}));assert.equal(r.status,404);assert.equal(r.headers.get("Cache-Control"),"no-store");
  }
 });
+
+test("production gallery signed route: only POST on canonical HTTPS hostname",async()=>{
+ const path="/api/internal/pdv/phase2d-gallery";
+ assert.equal((await proxy(new NextRequest("https://monitoria.cam"+path,{method:"POST"}))).headers.get("x-middleware-next"),"1");
+ for(const [url,method] of [["http://monitoria.cam"+path,"POST"],["https://monitoria.cam"+path,"GET"],["https://monitoria.cam"+path+"?job=real","POST"],["https://vip.monitoria.cam"+path,"POST"]] as const){
+  const r=await proxy(new NextRequest(url,{method}));assert.equal(r.status,404);assert.equal(r.headers.get("Cache-Control"),"no-store");
+ }
+});

@@ -4,7 +4,7 @@ import {fiscalUnitsComparable} from "./fiscal-quantity";
 import {loadSequentialVisualResolution,type SequentialVisualResolution} from "./sequential-visual-review";
 import {receiptRecoveryScope,receiptPartProcessing,receiptReviewPending} from "./receipt-processing-state";
 import {pdvModulePolicy} from "./module-policy";
-import {receiptGallery,type SaleGalleryRole} from "./sale-display-gallery-policy";
+import {receiptGallery,type SaleGalleryRole} from "./sale-display-gallery-production-policy";
 import {officialCheckoutZoneIds} from "./official-zone-history";
 import {loadLocalPdvPreviews,type LocalPdvPreview} from "./local-inference-preview";
 import {pdvGeometryForScope,type PdvMediaGeometry} from "./media-geometry";
