@@ -161,12 +161,12 @@ export const procedures: Record<IntegrationTutorial["slug"], readonly [Step, ...
     },
     {
       id: "combinar-configuracao",
-      title: "Combine a configuração com a MonitorIA",
+      title: "Cadastre a chave na MonitorIA",
       content: (
         <>
-          <p>Fale com a equipe e informe o CNPJ da operação, as unidades envolvidas e a confirmação de que a Nayax liberou a API. A configuração do VMpay é acompanhada pelo suporte da MonitorIA.</p>
+          <p>Entre no dashboard da MonitorIA como proprietário ou administrador e abra <strong>Integrações → Conectar VMpay</strong>. Se o cadastro estiver habilitado para sua organização, cole a chave no campo protegido e salve. Caso a opção não apareça, solicite a liberação à equipe informando o CNPJ e as unidades envolvidas.</p>
           <TutorialNotice>
-            <p>Guarde a chave em um local seguro. Peça à equipe o canal apropriado para entregá-la e evite incluí-la em e-mails, conversas de WhatsApp ou capturas de tela.</p>
+            <p>A chave não será exibida novamente. O cadastro não confirma o funcionamento da API: a equipe ainda precisa validar a leitura e os vínculos das máquinas. Nunca compartilhe a chave por e-mail, WhatsApp ou captura de tela.</p>
           </TutorialNotice>
         </>
       ),
