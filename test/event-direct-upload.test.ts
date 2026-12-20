@@ -52,6 +52,6 @@ test("production admission is explicitly enabled, exact authenticated Linux iden
  assert.deepEqual(directAdmissionScope(auth,now,prod),{organizationId:id(1),cameraId:id(2),agentId:id(3),mode:"production"});
  assert.equal(directAdmissionScope({...auth,agent:{...auth.agent,organizationId:id(99)}},now,prod),null);
  assert.equal(directAdmissionScope({...auth,agent:{...auth.agent,platform:"win32"}},now,prod),null);
- assert.equal(directAdmissionScope({...auth,agent:{...auth.agent,androidMode:true}},now,prod),null);
+ assert.equal(directAdmissionScope({...auth,agent:{...auth.agent,androidMode:"conventional"}},now,prod),null);
  assert.equal(directAdmissionScope(auth,now,{...prod,...env()})?.mode,"pilot");
 });
