@@ -5,12 +5,12 @@ No production scheduler, credentials or driver lifecycle are embedded here.
 from datetime import date
 import json
 from provider import Page, Record
-from syndata_queries import page, details, terminal_inventory, order_by_id
+from syndata_queries import page, details, terminal_inventory, scoped_terminal_inventory, order_by_id
 from syndata_adapter import map_order
 from pilot_policy import eligible_order, activation
 
 class SyndataReader:
-    def __init__(self, transaction, store, start, end, allowed_terminals, *, activated_at=None):
+    def __init__(self, transaction, store, start, end, allowed_terminals, *, activated_at=None,session_terminal_map=None):
         if type(store) is not int or store<=0:
             raise ValueError("invalid store")
         if type(start) is not date or type(end) is not date or not 0<=(end-start).days<=31:
@@ -19,6 +19,7 @@ class SyndataReader:
         self.store=store
         self.start,self.end=start,end
         self.allowed=set(allowed_terminals)
+        self.session_terminal_map=session_terminal_map
         self.activated_at=activation(activated_at) if activated_at is not None else None
 
     def read(self, cursor):
@@ -37,7 +38,7 @@ class SyndataReader:
         cancel=phase=="cancellations"
         records=[]
         with self.transaction() as cur:
-            inventory=terminal_inventory(cur)
+            inventory=scoped_terminal_inventory(terminal_inventory(cur),self.allowed,self.session_terminal_map)
             orders=page(cur,self.store,self.start,self.end,after_day,after_id,cancellations=cancel)
             for order in orders:
                 if order["LOJA"]!=self.store:
@@ -71,7 +72,7 @@ class SyndataReader:
                     return None
                 if order["LOJA"] != self.store or order["CODIGO"] != order_id:
                     raise ValueError("retry_scope_mismatch")
-                inventory = terminal_inventory(cur)
+                inventory = scoped_terminal_inventory(terminal_inventory(cur),self.allowed,self.session_terminal_map)
                 items, payments, movements = details(cur, self.store, order_id)
         except UnicodeDecodeError:
             return None

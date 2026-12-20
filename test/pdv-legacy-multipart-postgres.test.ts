@@ -30,6 +30,8 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  await db.exec("alter table public.agent_pdv_modules add column site_id uuid; create table public.cameras(id uuid,organization_id uuid,site_id uuid)");
  await db.exec(readFileSync("supabase/migrations/20261215153102_pdv_visual_materialize_repeated_resolution.sql","utf8"));
  await db.exec(readFileSync("supabase/migrations/20261215153220_pdv_materialize_page_and_review_candidates.sql","utf8"));
+ await db.exec("create schema private; grant usage on schema private to service_role");
+ await db.exec(readFileSync("supabase/migrations/20261219203140_pdv_module_scoped_analysis_policies.sql","utf8"));
  const config={version:1,enabled:true,moduleId:module,cameraId:camera,effectiveFrom:from};
  const metadata={pdvCountingProfile:{...config,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:config,pdvLegacyMultipartLiveFrom:from,pdvLegacyMultipartCanarySales:["101","102"]};
  await db.query("insert into agent_pdv_modules values($1,$2,$3,'1','syndata',true,false,now(),null)",[module,org,agent]);
@@ -115,6 +117,58 @@ test("legacy multipart database contract: scoped claim, persisted resolution, no
  assert.ok(differences.rows.some(x=>x.row.sale_id==="105"));
  assert.ok(!differences.rows.some(x=>x.row.sale_id==="103"));
  assert.equal(differences.total,differences.rows.length);
+
+ // Same organization, source branch, terminal and sale ID, independent
+ // installation. A scoped entry must not borrow old historical/canary data.
+ const module2="10000000-0000-4000-8000-000000000012",camera2="10000000-0000-4000-8000-000000000013",agent2="10000000-0000-4000-8000-000000000014",zone2="10000000-0000-4000-8000-000000000015",site2="10000000-0000-4000-8000-000000000016";
+ await db.query("insert into agent_pdv_modules(id,organization_id,agent_id,branch_code,provider,enabled,paused,activated_at,site_id) values($1,$2,$3,'1','syndata',true,false,now(),$4)",[module2,org,agent2,site2]);
+ await db.query("insert into cameras values($1,$2,$3)",[camera2,org,site2]);
+ await db.query("insert into agent_pdv_terminals values($1,'1',$2,$3)",[module2,camera2,zone2]);
+ await db.query("insert into agent_pdv_receipts values($1,'1',$2,1,$3,now())",[module2,job.saleId,receipt]);
+ for(let i=0;i<2;i++){
+  const clip2="30000000-0000-4000-8000-"+String(i+1).padStart(12,"0");
+  await db.query("insert into pdv_sale_clips values($1,$2,$3,$4,$5,$6,$6,'1','1',$7,$8,2,'ready',now()+interval '1 day',$9,100000,60,now()+$8::int*interval '1 minute',now()+($8::int+1)*interval '1 minute','analyzed',true,null,null,false)",[clip2,org,module2,agent2,camera2,zone2,job.saleId,i,clip2.replaceAll("-","").padEnd(64,"a")]);
+ }
+ const source2=async()=>(await db.query<{d:any}>("select public.pdv_legacy_multipart_source_v1($1,$2,'1',$3) d",[org,module2,job.saleId])).rows[0]!.d;
+ assert.equal(await source2(),null);
+ const a2={...config,moduleId:module2,cameraId:camera2};
+ const settings2={moduleId:module2,cameraId:camera2,pdvCountingProfile:{...a2,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:a2,pdvLegacyMultipartLiveFrom:"2099-01-01T00:00:00Z",pdvLegacyMultipartHistoricalSales:[] as string[]};
+ const scoped={...liveOnly,pdvModuleProfiles:{[module2]:settings2}};
+ const update=()=>db.query("update billing_accounts set metadata=$2 where organization_id=$1",[org,JSON.stringify(scoped)]);
+ await update();
+ assert.equal(await source2(),null,"U2 cannot inherit U1 historical receipts");
+ assert.equal((await resolve(job.saleId)).matched,true,"legacy result unchanged");
+ settings2.pdvLegacyMultipartHistoricalSales=[job.saleId];await update();
+ const admitted=await source2();assert.ok(admitted);assert.ok(admitted.clips.every((part:{id:string})=>part.id.startsWith("30000000")));
+ assert.ok((await source(job.saleId)).clips.every((part:{id:string})=>part.id.startsWith("20000000")));
+ const candidates=async()=>(await db.query<{module_id:string,camera_id:string}>("select module_id,camera_id from public.pdv_scoped_review_candidates('pdvLegacyMultipartReview',10)")).rows;
+ assert.deepEqual(new Set((await candidates()).map(x=>x.module_id)),new Set([module,module2]));
+ await db.query("update agent_pdv_modules set paused=true where id=$1",[module2]);
+ assert.deepEqual((await candidates()).map(x=>x.module_id),[module]);
+ assert.equal(await source2(),null);
+ await db.query("update agent_pdv_modules set paused=false where id=$1",[module2]);
+ settings2.cameraId=camera;await update();
+ assert.equal(await source2(),null);assert.deepEqual((await candidates()).map(x=>x.module_id),[module]);
+ assert.equal((await db.query<{allowed:boolean}>("select has_function_privilege('authenticated','public.pdv_scoped_review_candidates(text,integer)','execute') allowed")).rows[0]!.allowed,false);
+ assert.equal((await db.query<{allowed:boolean}>("select has_function_privilege('service_role','public.pdv_scoped_review_candidates(text,integer)','execute') allowed")).rows[0]!.allowed,true);
+ assert.equal((await db.query<{allowed:boolean}>("select has_function_privilege('authenticated','private.pdv_module_policy(jsonb,uuid,uuid)','execute') allowed")).rows[0]!.allowed,false);
+ assert.equal((await db.query<{allowed:boolean}>("select has_function_privilege('service_role','private.pdv_module_policy(jsonb,uuid,uuid)','execute') allowed")).rows[0]!.allowed,true);
+ settings2.cameraId=camera2;
+ const many:Record<string,unknown>={...scoped.pdvModuleProfiles};
+ for(let i=0;i<11;i++){
+  const mid="40000000-0000-4000-8000-"+String(i+1).padStart(12,"0"),cid="50000000-0000-4000-8000-"+String(i+1).padStart(12,"0");
+  const cfg={...config,moduleId:mid,cameraId:cid};
+  many[mid]={moduleId:mid,cameraId:cid,pdvCountingProfile:{...cfg,mode:"continuous_passage_v1"},pdvLegacyMultipartReview:cfg};
+  await db.query("insert into agent_pdv_modules(id,organization_id,agent_id,branch_code,provider,enabled,paused,activated_at,site_id) values($1,$2,$3,'1','syndata',true,false,now(),$4)",[mid,org,agent,org]);
+  await db.query("insert into cameras values($1,$2,$2)",[cid,org]);
+  await db.query("insert into agent_pdv_terminals values($1,'1',$2,$3)",[mid,cid,zone]);
+ }
+ await db.query("update billing_accounts set metadata=$2 where organization_id=$1",[org,JSON.stringify({...scoped,pdvModuleProfiles:many})]);
+ for(const [kind,limit,expected] of [["pdvCountingProfile",99,11],["pdvLegacyMultipartReview",99,10],["pdvCountingProfile",-1,0],["unknown",10,0]] as const){
+  const count=await db.query<{n:number}>("select count(*)::int n from public.pdv_scoped_review_candidates($1,$2)",[kind,limit]);
+  assert.equal(count.rows[0]!.n,expected);
+ }
+
 
 
  }finally{await db.close();}

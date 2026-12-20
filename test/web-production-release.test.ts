@@ -215,7 +215,12 @@ test("production has one non-cancelable coordinator, disabled by default and ind
   assert.match(yaml, /MONITORIA_WEB_RELEASE_ENABLED == 'true'/);
   assert.match(yaml, /github\.event\.workflow_run\.workflow_id == 353486082/);
   assert.match(yaml, /-f branch=main -f head_sha="\$current"/);
-  assert.doesNotMatch(yaml, /workflow_dispatch:|github\.event\.workflow_run\.head_sha|continue-on-error/);
+  assert.doesNotMatch(yaml, /github\.event\.workflow_run\.head_sha|continue-on-error/);
+  assert.match(yaml, /workflow_dispatch:\s+inputs:/);
+  assert.match(yaml, /github\.ref == 'refs\/heads\/main' && github\.ref_protected/);
+  assert.match(yaml, /github\.actor == github\.repository_owner && github\.triggering_actor == github\.repository_owner/);
+  assert.match(yaml, /MONITORIA_WEB_CONFIG_REFRESH_ENABLED == 'true' && inputs\.confirmation == 'CONFIG_ONLY'/);
+  assert.match(yaml, /"\$CONFIG_EXPECTED_SHA" == "\$current" && "\$GITHUB_SHA" == "\$current"/);
 });
 
 test("the provider adapter journals an exact Git source and stages it without assigning production aliases", async () => {
@@ -391,4 +396,166 @@ test("a new pending check after a no-run observation closes the promotion intent
   await assert.rejects(releaseProduction(first, 1, io), /no longer eligible/);
   assert.deepEqual(writes, [`stage:${first}`]);
   assert.equal(intents.at(-1)?.closed, true);
+});
+
+// A config-only request is never inferred from a normal workflow completion.
+function configFixture() {
+  const f = fixture();
+  const promote = f.io.promote;
+  f.io.promote = async id => {
+    await promote(id);
+    const published = f.deployments.find(d => d.id === id)!;
+    published.readySubstate = "PROMOTED";
+  };
+  return f;
+}
+
+test("config-only publication binds the exact already-qualified live deployment and forces a fresh build", async () => {
+  const { io, deployments, writes, intents } = configFixture();
+  await releaseProduction(first, 1, io);
+  const live = await io.live();
+  const stage = io.stage;
+  let forceNew = false;
+  io.stage = async (sha, intentId, force) => {
+    forceNew = Boolean(force);
+    return stage(sha, intentId, force);
+  };
+  const request = { expectedLiveId: live.id, requestId: 101 };
+  assert.equal(await releaseProduction(first, 1, io), "unchanged");
+  assert.equal(await releaseProduction(first, 1, io, request), "published");
+  assert.equal(forceNew, true);
+  assert.equal(deployments.length, 2);
+  assert.deepEqual(intents.find(x => x.task === "monitoria-web-stage-config")?.payload,
+    { runId: 1, refreshFrom: live.id, refreshRequestId: 101 });
+  assert.equal((await io.live()).sha, first);
+  assert.notEqual((await io.live()).id, live.id);
+  assert.equal(await releaseProduction(first, 1, io, request), "unchanged");
+  assert.equal(await releaseProduction(first, 1, io), "unchanged");
+  assert.deepEqual(writes, [`stage:${first}`, `promote:${first}`, `stage:${first}`, `promote:${first}`]);
+  // A later request binds the new live deployment, not a stale one.
+  assert.equal(await releaseProduction(first, 1, io,
+    { expectedLiveId: (await io.live()).id, requestId: 102 }), "published");
+  assert.equal(deployments.length, 3);
+});
+
+test("config-only refuses wrong SHA, stale live id, malformed request, unqualified or changed main", async () => {
+  const f = configFixture();
+  await releaseProduction(first, 1, f.io);
+  const live = await f.io.live();
+  const n = f.writes.length;
+  for (const refresh of [{ expectedLiveId: "dpl_other", requestId: 11 },
+    { expectedLiveId: live.id, requestId: 0 }, { expectedLiveId: "not-a-deploy", requestId: 11 }]) {
+    await assert.rejects(releaseProduction(first, 1, f.io, refresh), /Config-only release|Invalid explicitly authorized/);
+  }
+  f.changeMain(hotfix);
+  await assert.rejects(releaseProduction(hotfix, 2, f.io, { expectedLiveId: live.id, requestId: 11 }), /exact expected/);
+  await assert.rejects(releaseProduction(first, 1, f.io, { expectedLiveId: live.id, requestId: 11 }), /stale or unqualified/);
+  assert.equal(f.writes.length, n);
+});
+
+test("config-only lost create response is reconciled by the same request, never an unrelated request", async () => {
+  const f = configFixture();
+  await releaseProduction(first, 1, f.io);
+  const request = { expectedLiveId: (await f.io.live()).id, requestId: 44 };
+  const stage = f.io.stage;
+  f.io.stage = async (...args) => { await stage(...args); throw Error("connection lost"); };
+  await assert.rejects(releaseProduction(first, 1, f.io, request), /connection lost/);
+  f.io.stage = stage;
+  await assert.rejects(releaseProduction(first, 1, f.io, { ...request, requestId: 45 }), /prior config-only stage/);
+  assert.equal(await releaseProduction(first, 1, f.io, request), "published");
+  assert.equal(f.deployments.length, 2);
+});
+
+test("config-only ambiguous creation and an unrelated staged build fail closed", async () => {
+  const f = configFixture();
+  await releaseProduction(first, 1, f.io);
+  const request = { expectedLiveId: (await f.io.live()).id, requestId: 51 };
+  f.io.stage = async () => { throw Error("unknown result"); };
+  await assert.rejects(releaseProduction(first, 1, f.io, request), /unknown result/);
+  await assert.rejects(releaseProduction(first, 1, f.io, request), /deployment request .*unresolved/);
+  await assert.rejects(releaseProduction(first, 1, f.io, { ...request, requestId: 52 }), /prior config-only stage/);
+  assert.equal(f.deployments.length, 1);
+  const g = configFixture();
+  await releaseProduction(first, 1, g.io);
+  g.deployments.push({ id: "dpl_unrelated", sha: first, readyState: "READY", readySubstate: "STAGED" });
+  await assert.rejects(releaseProduction(first, 1, g.io, { expectedLiveId: (await g.io.live()).id, requestId: 53 }),
+    /not linked/);
+  assert.equal(g.writes.length, 2);
+});
+
+test("config-only lost promotion response reconciles the same request without a second stage or promote", async () => {
+  const f = configFixture();
+  await releaseProduction(first, 1, f.io);
+  const request = { expectedLiveId: (await f.io.live()).id, requestId: 77 };
+  const promote = f.io.promote;
+  f.io.promote = async id => { await promote(id); throw Error("lost reply"); };
+  await assert.rejects(releaseProduction(first, 1, f.io, request), /lost reply/);
+  f.io.promote = promote;
+  assert.equal(await releaseProduction(first, 1, f.io, request), "unchanged");
+  assert.equal(f.writes.length, 4);
+  assert.equal(f.intents.at(-1)?.closed, true);
+});
+
+test("config-only still rejects removed qualification, failed checks and changed production before promotion", async () => {
+  for (const condition of ["qualification", "check", "domain"]) {
+    const f = configFixture();
+    await releaseProduction(first, 1, f.io);
+    const request = { expectedLiveId: (await f.io.live()).id, requestId: 88 };
+    const stage = f.io.stage;
+    f.io.stage = async (...args) => {
+      const id = await stage(...args);
+      if (condition === "qualification") f.approvals.delete(first);
+      if (condition === "check") f.deployments.at(-1)!.checksConclusion = "failed";
+      if (condition === "domain") f.serve({ id: "dpl_elsewhere", sha: first });
+      return id;
+    };
+    await assert.rejects(releaseProduction(first, 1, f.io, request));
+    assert.equal(f.writes.length, 3);
+    assert.equal(f.writes.at(-1), `stage:${first}`);
+  }
+});
+
+test("provider config-only staging forces a fresh staged deployment for the same SHA", async () => {
+  const request: typeof fetch = async (input, init) => {
+    assert.ok(input instanceof URL);
+    assert.equal(input.origin, "https://api.vercel.com");
+    assert.equal(input.pathname, "/v13/deployments");
+    assert.equal(input.searchParams.get("forceNew"), "1");
+    assert.equal(init?.method, "POST");
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.autoAssignCustomDomains, false);
+    assert.equal(body.gitSource.sha, first);
+    assert.equal(body.meta.monitoriaReleaseIntent, "42");
+    return Response.json({ id: "dpl_config" });
+  };
+  const io = productionReleaseServices({
+    GH_TOKEN: "github-fixture", VERCEL_API_TOKEN: "vercel-fixture", VERCEL_TEAM_ID: "team_Test42",
+  }, request);
+  assert.equal(await io.stage(first, 42, true), "dpl_config");
+});
+
+test("config-only does not retry a failed build under the same manual request and allows a new explicit one", async () => {
+  const f = configFixture();
+  await releaseProduction(first, 1, f.io);
+  const request = { expectedLiveId: (await f.io.live()).id, requestId: 61 };
+  const stage = f.io.stage;
+  f.io.stage = async (...args) => {
+    const id = await stage(...args);
+    f.deployments.at(-1)!.readyState = "ERROR";
+    return id;
+  };
+  await assert.rejects(releaseProduction(first, 1, f.io, request), /staged deployment/);
+  f.io.stage = stage;
+  await assert.rejects(releaseProduction(first, 1, f.io, request), /new explicit config-only request/);
+  assert.equal(await releaseProduction(first, 1, f.io, { ...request, requestId: 62 }), "published");
+  assert.equal(f.deployments.length, 3);
+});
+
+test("config-only fails closed when provider history cannot prove the existing published deployment", async () => {
+  const f = configFixture();
+  await releaseProduction(first, 1, f.io);
+  const request = { expectedLiveId: (await f.io.live()).id, requestId: 65 };
+  f.io.candidates = async () => [];
+  await assert.rejects(releaseProduction(first, 1, f.io, request), /verify the existing promoted deployment/);
+  assert.equal(f.writes.length, 2);
 });

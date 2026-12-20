@@ -194,7 +194,7 @@ export default function VmpayTutorialPage() {
             </div>
             <TutorialNotice>
               <strong>Configuração acompanhada pelo suporte</strong>
-              <p>O painel da MonitorIA ainda não oferece um campo de configuração do VMpay. Fale com a equipe para confirmar os próximos passos e o meio seguro de entrega da chave. Nunca compartilhe a chave por WhatsApp, e-mail ou em canais públicos.</p>
+              <p>Quando o cadastro estiver liberado para sua organização, abra Integrações → Conectar VMpay no dashboard da MonitorIA e salve a chave no campo protegido. Se a opção não aparecer, solicite a liberação à equipe. A leitura de vendas depende da validação da API e das máquinas. Nunca compartilhe a chave por WhatsApp, e-mail ou em canais públicos.</p>
             </TutorialNotice>
             <SupportButton message={vmpaySupportMessage} />
           </TutorialStep>

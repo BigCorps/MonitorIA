@@ -3,12 +3,13 @@ import type {PdvTemporalSequence} from "./temporal-sequence";
 import {continuousCountingEnabled} from "./continuous-counting-profile";
 import {selectAttendedBounds,attendedContextPolygon,type AttendedBounds} from "./attended-context";
 import {parseTemporalZone} from "./temporal-zone";
+import {pdvModulePolicy} from "./module-policy";
 
 type Scope=Pick<PdvTemporalSequence,"organizationId"|"cameraId"|"sessionId"|"zoneId"|"branchId"|"terminalId"|"localReceipt"|"startedAt"|"endedAt">;
 /** A separate opt-in, never inferred from a provider/customer or old profile. */
 export function adaptiveVideoSamplingEnabled(metadata:unknown,scope:Scope):boolean{
  if(!continuousCountingEnabled(metadata,scope)||!metadata||typeof metadata!=="object")return false;
- const flag=(metadata as Record<string,unknown>).pdvAdaptiveVideoSampling;
+ const flag=pdvModulePolicy(metadata,scope.localReceipt?.moduleId,scope.cameraId)?.pdvAdaptiveVideoSampling;
  if(!flag||typeof flag!=="object"||Array.isArray(flag))return false;
  const v=flag as Record<string,unknown>;
  return v.version===1&&v.enabled===true&&v.cameraId===scope.cameraId&&v.moduleId===scope.localReceipt?.moduleId&&

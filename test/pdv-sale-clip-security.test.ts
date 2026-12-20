@@ -17,11 +17,26 @@ test("private PDV receipt media cannot be served without organization/receipt/zo
  const ingress=await read("app/api/agent/pdv/sale-clips/pending/route.ts");
  assert.match(ingress,/authenticateAgent/);
  assert.match(ingress,/loadIntegrationAssignmentGroups/);
- assert.match(ingress,/onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index"/);
+ assert.match(ingress,/onConflict:"organization_id,branch_code,terminal_id,sale_id,part_index,local_module_id"/);
  assert.match(ingress,/eq\("agent_id",agent\.id\)/);
  assert.match(ingress,/claimToken=randomUUID/);
  const completion=await read("app/api/agent/pdv/sale-clips/[requestId]/complete/route.ts");
  assert.match(completion,/lease_expires_at/);
  assert.match(completion,/incomplete_video/);
  assert.match(completion,/video_not_uploaded|media_not_uploaded/);
+});
+
+test("official clip recovery and multipart manifest explicitly reject local-module rows",async()=>{
+ const reconciliation=await read("src/pdv-legal/sale-clip-reconciliation.ts");
+ assert.match(reconciliation,/eq\("terminal_id",binding\.terminalId\)\.is\("local_module_id",null\)/);
+ assert.match(reconciliation,/eq\("status","ready"\)\.is\("local_module_id",null\)/);
+ const multipart=await read("src/pdv-legal/multipart-v4.ts");
+ assert.match(multipart,/eq\("camera_id",s\.camera\)\.is\("local_module_id",null\)\.eq\("part_index",0\)/);
+ assert.match(multipart,/eq\("sale_id",a\.sale_id\)\.is\("local_module_id",null\)\.eq\("agent_id",s\.agent\)\.eq\("camera_id",s\.camera\)\.eq\("zone_id",a\.zone_id\)/);
+});
+test("installer renders the control only for privileged roles with eligible actions",async()=>{
+ const installer=await read("app/dashboard/installer/page.tsx");
+ assert.match(installer,/const \{ canEnroll, canRecover \} = installationControlAvailability\(agent\)/);
+ assert.match(installer,/\["owner", "admin"\]\.includes\(organization\.role\) && \(canEnroll \|\| canRecover\)/);
+ assert.match(installer,/canEnroll=\{canEnroll\} canRecover=\{canRecover\}/);
 });

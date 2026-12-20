@@ -54,10 +54,10 @@ class Worker:
             # Renew readiness while waiting for first activation. Repeat only
             # the small metadata preflight; no sales are read while paused.
             if server_start is None:
-                from syndata_queries import terminal_inventory
+                from syndata_queries import terminal_inventory,scoped_terminal_inventory
                 expected={b["terminalId"] for b in cfg["bindings"]}
                 with readonly_transaction(cfg,self.vault,self.scope) as cur:
-                    inventory=terminal_inventory(cur)
+                    inventory=scoped_terminal_inventory(terminal_inventory(cur),expected,cfg.get("sessionTerminalMap"))
                     if not expected.issubset({t for ts in inventory.values() if len(ts)==1 for t in ts}):
                         raise ValueError("terminal_not_verified")
                     for table,column in (("PEDIDOS","CODIGO"),("PEDITEM","ITEM"),("PEDPAGTO","ORDEM"),("MOVCAIXA","NR_LANCAMENTO")):
@@ -108,7 +108,7 @@ class Worker:
                         raise ValueError("stale_checkpoint")
                     self.store.db.execute("UPDATE module_scope SET cursor=? WHERE id=1",(next_cursor,))
                 cursor=next_cursor
-        reader=provider.reader_factory(lambda:readonly_transaction(cfg,self.vault,self.scope),self.branch,start,end,allowed,activated_at=self.pilot_start)
+        reader=provider.reader_factory(lambda:readonly_transaction(cfg,self.vault,self.scope),self.branch,start,end,allowed,activated_at=self.pilot_start,session_terminal_map=cfg.get("sessionTerminalMap"))
         read=sync_once(self.store,reader,allowed,authorized=authorized())
         retry = False
         retry_error = None

@@ -1,4 +1,4 @@
-type Payload = { runId: number; deploymentId?: string; fromDeploymentId?: string; previousRequestAt?: number };
+type Payload = { runId: number; deploymentId?: string; fromDeploymentId?: string; previousRequestAt?: number; refreshFrom?: string; refreshRequestId?: number };
 type Intent = { id: number; sha: string; closed?: boolean; payload?: Payload };
 type Deployment = {
   id: string; readyState: string; readySubstate?: string; checksState?: string;
@@ -23,5 +23,6 @@ type ReleaseIO = {
   promote(id: string): Promise<unknown>;
   waitUntil(read: () => Promise<boolean>): Promise<unknown>;
 };
-export function releaseProduction(sha: string, runId: number, io: ReleaseIO): Promise<"unchanged" | "published">;
+export function releaseProduction(sha: string, runId: number, io: ReleaseIO, refresh?: { expectedLiveId: string; requestId: number }): Promise<"unchanged" | "published">;
 export function productionReleaseServices(env: Record<string, string | undefined>, request?: typeof fetch): ReleaseIO;
+

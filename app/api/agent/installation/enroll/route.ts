@@ -1,4 +1,4 @@
-import { isAgentAllowedV104Enrollment } from "@/src/lib/agent-installation-rollout";
+import { isAgentAllowedV104Enrollment, isAssistedSyndataInstallation } from "@/src/lib/agent-installation-rollout";
 import { hasSyndataAssistedSetup } from "@/src/lib/syndata-pilot-setup";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -60,12 +60,10 @@ export async function POST(request: NextRequest) {
   // alone does NOT authorize the first immutable public-key enrollment.
   // Existing installations keep their PoP requirement even if this switch
   // is later turned off: authenticateAgent() enforces that separately.
-  // Explicit one-installation rollout for the assisted Bom Preço pilot.
+  // Explicit installation-scoped rollout for the assisted Bom Preço pilots.
   // The existing expiring grant and cryptographic proof below remain mandatory.
   const assistedPilot = process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED === "true"
-    && agent.id === "f17b478f-5284-409c-b751-3a7899e256da"
-    && agent.siteId === "11ea971f-c193-4a87-b3a7-bdcdef2e25d7"
-    && agent.platform === "win32" && agent.version === "1.0.9"
+    && isAssistedSyndataInstallation(agent)
     && await hasSyndataAssistedSetup(agent.organizationId);
   if (!assistedPilot && process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED !== "true") {
     return NextResponse.json(

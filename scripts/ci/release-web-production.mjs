@@ -7,6 +7,7 @@ import {
 } from "./vercel-production.mjs";
 
 const stage = "monitoria-web-stage";
+const configStage = "monitoria-web-stage-config";
 const promotion = "monitoria-web-promote";
 const terminal = new Set(["ERROR", "CANCELED", "DELETED"]);
 const promotionActive = request => ["pending", "in-progress"].includes(request?.jobStatus);
@@ -50,7 +51,11 @@ function promotionFailed(intent, live, request) {
 
 // GitHub serializes this coordinator. Its journal also survives runner loss,
 // cancellation and an ambiguous response from Vercel.
-export async function releaseProduction(sha, runId, io) {
+export async function releaseProduction(sha, runId, io, refresh) {
+  if (refresh !== undefined && (!isDeploymentId(refresh?.expectedLiveId)
+      || !Number.isSafeInteger(refresh?.requestId) || refresh.requestId <= 0)) {
+    throw Error("Invalid explicitly authorized config-only release request");
+  }
   await io.verify(sha, runId);
   await io.assertStagingOnly();
   const live = await io.live();
@@ -66,15 +71,43 @@ export async function releaseProduction(sha, runId, io) {
     }
   }
   if (promotionActive(request)) throw Error("Vercel reports an active production promotion");
-  if (live.sha === sha || !io.hasDeployableChanges(live.sha, sha)) return "unchanged";
+  // A normal qualification completion must never initiate a config-only refresh.
+  // Manual requests bind the exact currently published deployment AND SHA.
+  if (refresh) {
+    if (live.sha !== sha || live.id !== refresh.expectedLiveId) {
+      // Rerunning the same manual request after successful promotion must be
+      // harmless, even when the successful response was lost.
+      if (live.sha === sha && pending?.sha === sha
+          && pending.payload?.deploymentId === live.id
+          && pending.payload?.fromDeploymentId === refresh.expectedLiveId
+          && pending.payload?.refreshRequestId === refresh.requestId) return "unchanged";
+      throw Error("Config-only release requires the exact expected published SHA and deployment");
+    }
+    const normalIntent = await io.lastIntent(stage, sha);
+    if (normalIntent && !normalIntent.closed) throw Error("A prior normal stage request is unresolved");
+  } else if (live.sha === sha || !io.hasDeployableChanges(live.sha, sha)) return "unchanged";
 
-  const stageIntent = await io.lastIntent(stage, sha);
+  const stageTask = refresh ? configStage : stage;
+  const stageIntent = await io.lastIntent(stageTask, sha);
   const candidates = await io.candidates(sha);
-  const active = candidates.filter(candidate => !terminal.has(candidate.readyState));
+  if (refresh && candidates.filter(item => item.id === live.id
+      && item.readyState === "READY" && item.readySubstate === "PROMOTED").length !== 1) {
+    throw Error("Config-only release cannot verify the existing promoted deployment in history");
+  }
+  const active = candidates.filter(candidate => !terminal.has(candidate.readyState)
+    && (!refresh || (candidate.id !== live.id && candidate.readySubstate !== "PROMOTED")));
+  // Existing live and historical PROMOTED deployments are not candidates.
+  // Any other non-terminal deployment must represent this same manual request.
+  const matchingRefresh = refresh && stageIntent?.payload?.refreshFrom === live.id
+    && stageIntent.payload?.refreshRequestId === refresh.requestId;
+  if (refresh && stageIntent && !stageIntent.closed && !matchingRefresh) {
+    throw Error("A prior config-only stage request is unresolved");
+  }
   if (active.length > 1) throw Error("More than one non-terminal deployment exists for this SHA");
   let candidate = active[0];
   let stageId = stageIntent?.id;
-  if (candidate && (!stageId || candidate.meta?.monitoriaReleaseIntent !== String(stageId))) {
+  if (candidate && (!stageId || candidate.meta?.monitoriaReleaseIntent !== String(stageId)
+      || (refresh && !matchingRefresh))) {
     throw Error("Existing deployment is not linked to this coordinator's stage intent");
   }
   if (stageIntent && !stageIntent.closed) {
@@ -83,14 +116,17 @@ export async function releaseProduction(sha, runId, io) {
     await io.close(stageIntent, "success");
   }
   if (!candidate) {
-    if (stageIntent?.payload?.runId === runId) {
-      throw Error("A new full qualification is required to retry this deployment");
+    if (refresh ? matchingRefresh : stageIntent?.payload?.runId === runId) {
+      throw Error(refresh ? "A new explicit config-only request is required to retry this deployment"
+        : "A new full qualification is required to retry this deployment");
     }
     await io.verify(sha, runId);
     await io.assertStagingOnly();
-    const intent = await io.open(stage, sha, { runId });
+    const intent = await io.open(stageTask, sha, { runId,
+      ...(refresh ? { refreshFrom: live.id, refreshRequestId: refresh.requestId } : {}),
+    });
     stageId = intent.id;
-    const id = await requestChange(io, intent, () => io.stage(sha, intent.id, candidates.length > 0));
+    const id = await requestChange(io, intent, () => io.stage(sha, intent.id, Boolean(refresh) || candidates.length > 0));
     candidate = await io.deployment(id, sha);
     if (candidate.meta?.monitoriaReleaseIntent !== String(intent.id)) {
       throw Error("Vercel did not identify the deployment with the recorded intent");
@@ -121,6 +157,7 @@ export async function releaseProduction(sha, runId, io) {
   if (promotionActive(priorRequest)) throw Error("Vercel reports an active production promotion");
   const intent = await io.open(promotion, sha, {
     deploymentId: candidate.id, fromDeploymentId: live.id, previousRequestAt: priorRequest?.requestedAt ?? 0, runId,
+    ...(refresh ? { refreshRequestId: refresh.requestId } : {}),
   });
   try {
     await io.assertStagingOnly();
@@ -299,5 +336,15 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const sha = process.env.RELEASE_SHA;
   const runId = Number(process.env.QUALIFICATION_RUN_ID);
   if (!isSha(sha) || !Number.isSafeInteger(runId) || runId <= 0) throw Error("Invalid release candidate");
-  console.log(`MonitorIA ${sha}: ${await releaseProduction(sha, runId, productionReleaseServices(process.env))}`);
+  let refresh;
+  if (process.env.CONFIG_REFRESH_ENABLED === "1") {
+    refresh = {
+      expectedLiveId: process.env.CONFIG_REFRESH_EXPECTED_LIVE,
+      requestId: Number(process.env.CONFIG_REFRESH_REQUEST_ID),
+    };
+    if (process.env.CONFIG_REFRESH_EXPECTED_SHA !== sha) throw Error("Config-only request SHA does not match");
+  } else if (process.env.CONFIG_REFRESH_ENABLED !== "0" && process.env.CONFIG_REFRESH_ENABLED !== undefined) {
+    throw Error("Invalid config-only release mode");
+  }
+  console.log(`MonitorIA ${sha}: ${await releaseProduction(sha, runId, productionReleaseServices(process.env), refresh)}`);
 }

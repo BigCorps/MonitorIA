@@ -7,6 +7,7 @@ import syndata_queries as q
 import syndata_reader as sr
 from provider import Page, Record
 from module_runtime import ModuleStore
+from test_syndata import fixture as sale_fixture
 
 
 def invalid_utf8():
@@ -46,6 +47,26 @@ class DeferredTests(unittest.TestCase):
             date(2026, 12, 14), date(2026, 12, 14), {"1"})
         self.store = ModuleStore(":memory:", "syndata", "1")
         self.addCleanup(self.store.close)
+
+    def test_scoped_turns_propagate_through_read_and_retry(self):
+        order,items,payments,movements,_,_=sale_fixture()
+        movements[0]["SESSAO"]=3
+        reader=sr.SyndataReader(lambda:nullcontext(None),1,date(2026,12,1),date(2026,12,1),
+            {"2"},session_terminal_map={"3":"2","4":"2"})
+        current={"1":{"1","3","5"},"4":{"2"}}
+        with patch.object(sr,"terminal_inventory",return_value=current), \
+             patch.object(sr,"page",return_value=[order]), \
+             patch.object(sr,"details",return_value=(items,payments,movements)), \
+             patch.object(sr,"order_by_id",return_value=order):
+            page=reader.read(None)
+            receipt=reader.classify(page.records[0],None)
+            self.assertEqual(receipt["sale"]["terminalId"],"2")
+            self.assertEqual(reader.classify(reader._retry_record("10"),None),receipt)
+        with patch.object(sr,"terminal_inventory",return_value={"3":{"1"},"4":{"2"}}), \
+             patch.object(sr,"page") as query:
+            with self.assertRaisesRegex(ValueError,"session_terminal_conflict"):
+                reader.read(None)
+            query.assert_not_called()
 
     def test_page_and_retry(self):
         def details(cur, store, order_id):

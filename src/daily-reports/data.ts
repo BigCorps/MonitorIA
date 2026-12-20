@@ -34,7 +34,7 @@ async function fiscalAnalysis(org:string,sales:PdvMonitoringSale[],now:string){
   for(const batch of chunks(group,100)){
    const res=await admin.from("pdv_sale_clips").select("sale_id,branch_code,terminal_id,camera_id,zone_id,part_index,part_count,status,analysis_state,analysis_probable_items,analysis_counter_visible_items,analysis_count_limited,analysis_summary,analysis_movements,analysis_uncertain_tracks,requested_start_at,requested_end_at,expires_at")
     .eq("organization_id",org).eq("branch_code",first.branchCode).eq("terminal_id",first.terminalId).eq("camera_id",first.cameraId).eq("zone_id",first.zoneId)
-    .in("sale_id",batch.map(saleIdentity)).gt("expires_at",now).limit(801);
+    .is("local_module_id",null).in("sale_id",batch.map(saleIdentity)).gt("expires_at",now).limit(801);
    if(res.error||!res.data||res.data.length>=801){complete=false;continue;}
    for(const row of res.data as Clip[]){const k=key(row.branch_code,row.terminal_id,row.sale_id);const a=clips.get(k)??[];a.push(row);clips.set(k,a);}
   }

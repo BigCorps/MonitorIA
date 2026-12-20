@@ -38,6 +38,7 @@ import { DashboardSectionTabs } from "../../dashboard-section-tabs";
 import { MonitoringAnalysisDetails } from "../../monitoring-analysis-details";
 import { expectedLongTermEvidenceCount } from "@/src/clips/policy";
 import { EventMedia } from "./event-media";
+import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import {
   deleteEventAction,
   reviewEventAction,
@@ -270,10 +271,13 @@ export default async function EventDetailPage({
   ]);
 
   if (!event) notFound();
-  const linkedSale=await loadPdvEventSaleDetails({
-    organizationId:organization.id,eventId:event.id,
-    cameraId:event.cameraId,startedAt:event.startedAt,endedAt:event.endedAt,
-  });
+  const [linkedSale, mediaGeometry] = await Promise.all([
+    loadPdvEventSaleDetails({
+      organizationId:organization.id,eventId:event.id,
+      cameraId:event.cameraId,startedAt:event.startedAt,endedAt:event.endedAt,
+    }),
+    loadCameraDisplayGeometry(organization.id, [event.cameraId]),
+  ]);
 
   const checkoutActivity=!linkedSale&&event.sourceKind==="live_camera"&&event.confidence>=0.7&&!event.requiresReview&&(await loadCheckoutActivityLabels(organization.id,[{id:event.id,cameraId:event.cameraId}])).has(event.id);
   const contextParams = detailContext(rawSearchParams);
@@ -536,6 +540,7 @@ export default async function EventDetailPage({
             }
             expectedEvidenceCount={expectedEvidenceCount}
             timezone={event.timezone}
+            mediaGeometry={mediaGeometry[event.cameraId]}
           />
         </section>
 

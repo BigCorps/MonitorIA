@@ -130,3 +130,13 @@ test("a completed paid sale with full video and no conclusive quantity is estima
   assert.equal(result.state,"review_estimate");assert.equal(result.found,found);
  }
 });
+test("ready Onii shared context never enters automatic count recovery or a false fiscal comparison",()=>{
+ const contextual={...part,error_code:"onii_shared_window"};
+ assert.equal(receiptRecoveryPending(contextual,scope,now),false);
+ assert.equal(receiptPartProcessing(contextual,scope,now,true),false);
+ assert.equal(receiptRecoveryPending({...part,error_code:"ordinary_retry"},scope,now),true);
+ const p=saleCustomerPresentation(sale,{...visual,status:"inconclusive",comparison:{...comparison,status:"inconclusive",possibleItems:null,summary:"A gravação inclui transações próximas no mesmo caixa."}},now);
+ assert.equal(p.state,"review_estimate");
+ assert.equal(p.found,null);
+ assert.match(p.summary,/transações próximas/);
+});

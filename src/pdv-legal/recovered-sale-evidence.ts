@@ -9,11 +9,12 @@ import {loadFrozenFiscalSamplingPlan} from "./frozen-fiscal-sampling-plan";
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
 import {authorizeTemporalIngestion,parseTemporalSubmission,admitTemporalSubmission,storeTemporalSubmission} from "./temporal-ingestion";
 import {makeTemporalStorage} from "./temporal-storage";
+import {ONII_SHARED_CONTEXT_CODE} from "@/src/pdv/onii-archive-plan";
 import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
 
 export type ReadyRecoveryRow=UploadedClipRow&{
  content_sha256:string;byte_size:number;preview_sha256:string|null;visual_submitted:boolean;next_attempt_at:string;
- local_module_id?:string|null;sale_id?:string;
+ local_module_id?:string|null;sale_id?:string;error_code?:string|null;
 };
 export const recoveredEvidenceSelect="id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size,preview_sha256,visual_submitted,next_attempt_at";
 const sha=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
@@ -43,7 +44,7 @@ export async function completeRecoveredPdvEvidence(db:SupabaseClient,row:ReadyRe
  if(previewOnly&&(row.preview_sha256||row.local_module_id))return false;
  const provider=options?.localProvider??"syndata";
  const now=Date.now();
- if(row.status!=="ready"||![row.id,row.organization_id,row.camera_id,row.agent_id,row.zone_id].every(x=>uuid.test(x))||!/^[a-f0-9]{64}$/.test(row.content_sha256??"")||Date.parse(row.expires_at)<=now||Date.parse(row.next_attempt_at)>now||row.preview_sha256&&row.visual_submitted)return false;
+ if(row.error_code===ONII_SHARED_CONTEXT_CODE||row.status!=="ready"||![row.id,row.organization_id,row.camera_id,row.agent_id,row.zone_id].every(x=>uuid.test(x))||!/^[a-f0-9]{64}$/.test(row.content_sha256??"")||Date.parse(row.expires_at)<=now||Date.parse(row.next_attempt_at)>now||row.preview_sha256&&row.visual_submitted)return false;
  const duration=Date.parse(row.requested_end_at)-Date.parse(row.requested_start_at);
  if(!Number.isFinite(duration)||duration<1000||duration>180000)return false;
  if(row.local_module_id&&(!row.sale_id||!await authorizeLocalPdvClip(db,row.organization_id,{...row,local_module_id:row.local_module_id,sale_id:row.sale_id})))return false;

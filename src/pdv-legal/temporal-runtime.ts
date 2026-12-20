@@ -8,6 +8,7 @@ import {processPdvTemporalSession,temporalVisualDigest} from "./temporal-session
 import {analyzePdvTemporalSequence} from "../vision/pdv-temporal-provider";
 import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temporal-zone";
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
+import {signTemporalFrameUrls} from "./temporal-frame-signed-urls";
 import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
 import {normalizedAttention} from "./attended-context";
 
@@ -44,8 +45,6 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
   resolveFrames:async(s,signal)=>{
    const {data,error}=await admin.from("pdv_temporal_sessions").select("frames,digest,expires_at").eq("organization_id",s.organizationId).eq("session_id",s.sessionId).eq("camera_id",s.cameraId).abortSignal(signal).maybeSingle();
    if(error||!data||data.digest!==temporalVisualDigest(s)||!(Date.parse(data.expires_at)>Date.now())||!Array.isArray(data.frames)||data.frames.length!==s.frames.length)throw new Error("pdv_temporal_frames_unavailable");
-   const base=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL??"");
-   if(base.protocol!=="https:")throw new Error("pdv_temporal_storage_invalid");
    // Validate the entire immutable manifest before signing or downloading any
    // private object. The aggregate byte budget is declared and later rechecked.
    let declaredBytes=0;
@@ -58,18 +57,16 @@ export async function runCurrentPdvTemporalSequence(raw:unknown){
     declaredBytes+=frame.byteSize;
    }
    if(declaredBytes>2500*1024)throw new Error("pdv_temporal_image_limit");
-   // The old serial 64x signed URL + cross-region download + masking exceeded
-   // the 15s preprocessing deadline. Six workers avoid 64 roundtrips in series.
-   // The supervisor preserves input order and aborts all siblings on failure.
+   // Sign the authorized immutable manifest once, not one request per frame.
+   // Preserve the original bounded downloads, ordering, digest and masking.
+   const ttl=temporalEvidenceTtl(data.expires_at);if(ttl<1)throw new Error("pdv_temporal_frames_expired");
+   const urls=await signTemporalFrameUrls(data.frames.map(frame=>frame.storagePath),ttl,process.env.NEXT_PUBLIC_SUPABASE_URL??"",PDV_TEMPORAL_BUCKET,
+     (paths,lifetime)=>admin.storage.from(PDV_TEMPORAL_BUCKET).createSignedUrls(paths,lifetime),signal);
+   if(temporalEvidenceTtl(data.expires_at)<ttl)throw new Error("pdv_temporal_frames_expired");
    let actualBytes=0;
    return mapTemporalFramesBounded(data.frames,6,signal,async(frame,i,workerSignal)=>{
-    const ttl=temporalEvidenceTtl(data.expires_at);if(ttl<1)throw new Error("pdv_temporal_frames_expired");
-    const signed=await admin.storage.from(PDV_TEMPORAL_BUCKET).createSignedUrl(frame.storagePath,ttl);
-    if(workerSignal.aborted)throw new Error("pdv_temporal_zone_deadline");
-    if(signed.error||!signed.data)throw new Error("pdv_temporal_storage_unavailable");
-    const url=new URL(signed.data.signedUrl);
-    if(url.origin!==base.origin||!url.pathname.startsWith(`/storage/v1/object/sign/${PDV_TEMPORAL_BUCKET}/`))
-     throw new Error("pdv_temporal_storage_invalid");
+    if(temporalEvidenceTtl(data.expires_at)<1)throw new Error("pdv_temporal_frames_expired");
+    const url=urls.get(frame.storagePath);if(!url)throw new Error("pdv_temporal_storage_invalid");
     const response=await fetch(url,{signal:workerSignal,redirect:"error"});
     if(!response.ok||!response.body)throw new Error("pdv_temporal_download_failed");
     const chunks:Buffer[]=[];let size=0;
@@ -113,3 +110,4 @@ export async function runCurrentPdvTemporalCycle(){
  }
  return {status:"denied"};
 }
+

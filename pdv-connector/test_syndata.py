@@ -2,7 +2,7 @@ import unittest
 from datetime import date, time
 from decimal import Decimal
 from syndata_adapter import map_order
-from syndata_queries import page, ORDERS, REVERSED
+from syndata_queries import page, ORDERS, REVERSED, scoped_terminal_inventory
 
 def fixture():
     o = dict(CODIGO=10, LOJA=1, SITUACAO="VDA HOMOLOG", CUPOM_CANCELADO=0,
@@ -15,6 +15,24 @@ def fixture():
     return o,i,p,m,{"2":{"2"}},{"1","2"}
 
 class AdapterTests(unittest.TestCase):
+    def test_two_explicit_shifts_and_ambiguous_session_safety(self):
+        approved={"3":"2","4":"2"}
+        current={"1":{"1","3","5"},"4":{"2"}}
+        self.assertIs(scoped_terminal_inventory(current,{"1","2"}),current)
+        for observed in (current,{"1":{"1","3","5"},"3":{"2"}}):
+            scoped=scoped_terminal_inventory(observed,{"2"},approved)
+            for session in (3,4):
+                o,i,p,m,_,_=fixture()
+                m[0]["SESSAO"]=session
+                receipt=map_order(o,i,p,m,scoped,{"2"})
+                self.assertEqual(receipt["state"],"ready")
+                self.assertEqual(receipt["sale"]["terminalId"],"2")
+            o,i,p,m,_,_=fixture()
+            m[0]["SESSAO"]=1
+            self.assertEqual(map_order(o,i,p,m,scoped,{"2"})["state"],"review")
+        for conflicted in ({"3":{"1"},"4":{"2"}}, {"4":{"2","3"}}, {"5":{"2"}}, {"1":{"1"}}, {"3":{"2"},"4":{"2"}}):
+            with self.subTest(conflicted=conflicted),self.assertRaisesRegex(ValueError,"session_terminal_conflict"):
+                scoped_terminal_inventory(conflicted,{"2"},approved)
     def test_cash_change(self):
         r=map_order(*fixture())
         self.assertEqual(r["state"],"ready")

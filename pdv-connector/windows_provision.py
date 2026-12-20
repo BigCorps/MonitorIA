@@ -36,10 +36,10 @@ def handler(directory):
             def database_credentials(self,s,t):
                 if (s,t)!=(scope,target):raise ValueError("candidate_scope")
                 return user,password
-        from syndata_queries import terminal_inventory
+        from syndata_queries import terminal_inventory,scoped_terminal_inventory
         with readonly_transaction(control.config,Candidate(),scope) as cur:
-            inventory=terminal_inventory(cur)
             expected={b["terminalId"] for b in control.config["bindings"]}
+            inventory=scoped_terminal_inventory(terminal_inventory(cur),expected,control.config.get("sessionTerminalMap"))
             if not expected.issubset({t for ts in inventory.values() if len(ts)==1 for t in ts}):
                 raise ValueError("terminal_not_verified")
             for table,column in (("PEDIDOS","CODIGO"),("PEDITEM","ITEM"),("PEDPAGTO","ORDEM"),("MOVCAIXA","NR_LANCAMENTO")):

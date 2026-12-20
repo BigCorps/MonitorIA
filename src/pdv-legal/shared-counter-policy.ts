@@ -25,7 +25,7 @@ export async function decideSharedCounter(admin:Pick<SupabaseClient,"from"|"rpc"
  const signal=AbortSignal.timeout(5000);
  try{
   const [clip,bindings]=await Promise.all([
-   admin.from("pdv_sale_clips").select("id,sale_id,zone_id,part_count,estimated_start,requested_start_at,requested_end_at,status").eq("organization_id",s.organizationId).eq("camera_id",s.cameraId).eq("branch_code",s.branchId).eq("terminal_id",s.terminalId).eq("id",s.sessionId).gt("expires_at",new Date(now).toISOString()).abortSignal(signal).maybeSingle(),
+   admin.from("pdv_sale_clips").select("id,sale_id,zone_id,part_count,estimated_start,requested_start_at,requested_end_at,status").eq("organization_id",s.organizationId).eq("camera_id",s.cameraId).eq("branch_code",s.branchId).eq("terminal_id",s.terminalId).eq("id",s.sessionId).is("local_module_id",null).gt("expires_at",new Date(now).toISOString()).abortSignal(signal).maybeSingle(),
    admin.from("pdv_legal_camera_bindings").select("zone_id,branch_code,terminal_id").eq("organization_id",s.organizationId).eq("camera_id",s.cameraId).eq("status","draft").limit(3).abortSignal(signal)
   ]);
   if(clip.error||bindings.error||!clip.data||clip.data.zone_id!==s.zoneId||clip.data.part_count!==1||clip.data.estimated_start!==false||!["claimed","ready"].includes(clip.data.status)||Date.parse(clip.data.requested_start_at)!==start||Date.parse(clip.data.requested_end_at)!==end||bindings.data?.length!==2)return individual;

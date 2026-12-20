@@ -190,7 +190,7 @@ test("ready local evidence admission requires exact reservation, stored video, o
  try{
  await db.exec(`
  create role anon;create role authenticated;create role service_role;
- create schema storage;
+ create schema storage;create schema private;
  create table storage.objects(bucket_id text,name text,metadata jsonb);
  create table public.billing_accounts(organization_id uuid,metadata jsonb);
  create table public.camera_entitlements(organization_id uuid,camera_id uuid,monitoring_allowed boolean,clip_enabled boolean,plan_code text);
@@ -217,11 +217,21 @@ test("ready local evidence admission requires exact reservation, stored video, o
  insert into storage.objects values('pdv-sale-clips','${org}/${camera}/${clip}.mp4','{"size":500}');
  `);
  await db.exec(readFileSync("docs/operations/pdv-ready-local-evidence-recovery.sql","utf8"));
+ const scoped=readFileSync("supabase/migrations/20261219203140_pdv_module_scoped_analysis_policies.sql","utf8");
+ const helper=scoped.slice(0,scoped.indexOf("-- Enumerate actual active"));
+ const replacement=scoped.match(/CREATE OR REPLACE FUNCTION public\.pdv_temporal_register[\s\S]+?end \$function\$;/)?.[0];
+ assert.ok(replacement);
+ await db.exec(helper+replacement);
  const register=async(s:unknown=seq)=>(await db.query<{ok:boolean}>("select public.pdv_temporal_register($1,$2,$3,$4,$5::jsonb,$6::jsonb) ok",[org,clip,camera,hash,JSON.stringify(s),JSON.stringify(frames)])).rows[0]?.ok;
  assert.equal(await register(),false,"missing frame objects denied");
  for(const f of frames)await db.query("insert into storage.objects values ('pdv-temporal-frames',$1,$2::jsonb)",[f.storagePath,JSON.stringify({size:f.byteSize})]);
  await db.exec("update public.camera_entitlements set clip_enabled=false");assert.equal(await register(),false);await db.exec("update public.camera_entitlements set clip_enabled=true");
  await db.exec("update public.billing_accounts set metadata=jsonb_set(metadata,'{pdvCountingProfile,enabled}','false')");assert.equal(await register(),false);await db.exec("update public.billing_accounts set metadata=jsonb_set(metadata,'{pdvCountingProfile,enabled}','true')");
+ const originalMetadata=(await db.query<{metadata:Record<string,unknown>}>("select metadata from public.billing_accounts")).rows[0]!.metadata;
+ const setPolicy=async(entry:unknown)=>db.query("update public.billing_accounts set metadata=$1::jsonb",[JSON.stringify({...originalMetadata,pdvModuleProfiles:{[module]:entry}})]);
+ await setPolicy({moduleId:module,cameraId:camera});assert.equal(await register(),false,"explicit profile must not inherit legacy grant");
+ await setPolicy({moduleId:module,cameraId:id(999),pdvCountingProfile:originalMetadata.pdvCountingProfile});assert.equal(await register(),false,"foreign camera denied");
+ await setPolicy({moduleId:module,cameraId:camera,pdvCountingProfile:originalMetadata.pdvCountingProfile});
  assert.equal(await register({...seq,terminalId:"1"}),false);
  assert.equal(await register({...seq,zoneId:id(110)}),false);
  assert.equal(await register({...seq,localReceipt:{...seq.localReceipt,saleId:"other"}}),false);

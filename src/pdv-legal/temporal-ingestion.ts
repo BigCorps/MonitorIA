@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {z} from "zod";
 import {pdvTemporalSequenceSchema,type PdvTemporalSequence} from "./temporal-sequence";
+import {ONII_SHARED_CONTEXT_CODE} from "@/src/pdv/onii-archive-plan";
 import {authorizeLocalPdvClip} from "@/src/pdv/local-receipt-clip-queue";
 import {isAuthorizedPdvTerminal} from "./authorized-terminals";
 export const PDV_TEMPORAL_BUCKET="pdv-temporal-frames";
@@ -32,10 +33,10 @@ export async function authorizeTemporalIngestion(admin:SupabaseClient,sequence:P
  if(sequence.version===2){
   if(env.PDV_TEMPORAL_API_ENABLED!=="true"||env.PDV_SALE_CLIPS_ENABLED!=="true"||!sequence.localReceipt)return false;
   try{
-   const item=await admin.from("pdv_sale_clips").select("id,local_module_id,agent_id,camera_id,zone_id,branch_code,terminal_id,sale_id,status,requested_start_at,requested_end_at,expires_at")
+   const item=await admin.from("pdv_sale_clips").select("id,local_module_id,agent_id,camera_id,zone_id,branch_code,terminal_id,sale_id,status,requested_start_at,requested_end_at,expires_at,error_code")
     .eq("organization_id",sequence.organizationId).eq("id",sequence.sessionId).eq("local_module_id",sequence.localReceipt.moduleId).maybeSingle();
    const c=item.data;
-   if(item.error||!c||!["claimed","ready"].includes(c.status)||Date.parse(c.expires_at)<=Date.now()||c.camera_id!==sequence.cameraId||c.zone_id!==sequence.zoneId||c.branch_code!==sequence.branchId||c.terminal_id!==sequence.terminalId||c.sale_id!==sequence.localReceipt.saleId||Date.parse(c.requested_start_at)!==Date.parse(sequence.startedAt)||Date.parse(c.requested_end_at)!==Date.parse(sequence.endedAt))return false;
+   if(item.error||!c||c.error_code===ONII_SHARED_CONTEXT_CODE||!["claimed","ready"].includes(c.status)||Date.parse(c.expires_at)<=Date.now()||c.camera_id!==sequence.cameraId||c.zone_id!==sequence.zoneId||c.branch_code!==sequence.branchId||c.terminal_id!==sequence.terminalId||c.sale_id!==sequence.localReceipt.saleId||Date.parse(c.requested_start_at)!==Date.parse(sequence.startedAt)||Date.parse(c.requested_end_at)!==Date.parse(sequence.endedAt))return false;
    return authorizeLocalPdvClip(admin,sequence.organizationId,{...c,local_module_id:sequence.localReceipt.moduleId,provider:sequence.localReceipt.provider});
   }catch{return false;}
  }

@@ -1,4 +1,4 @@
-import { isAgentAllowedV104Enrollment } from "@/src/lib/agent-installation-rollout";
+import { installationControlAvailability } from "@/src/lib/agent-installation-rollout";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -398,7 +398,9 @@ export default async function InstallerPage() {
 
             {workspace.agents.length ? (
               <div className={styles.agents}>
-                {agentsByStatus.map((agent) => (
+                {agentsByStatus.map((agent) => {
+                  const { canEnroll, canRecover } = installationControlAvailability(agent);
+                  return (
                   <article key={agent.id}>
                     <header>
                       <div>
@@ -477,18 +479,11 @@ export default async function InstallerPage() {
                         <dd>{agent.queuedEvents} evento(s)</dd>
                       </div>
                     </dl>
-                    {["owner", "admin"].includes(organization.role) &&
-                      ((process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" && isAgentAllowedV104Enrollment(agent.id)) ||
-                        process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true") &&
-                      agent.version === "1.0.4" ? (
-                        <InstallationKeyRecovery
-                          agentId={agent.id}
-                          canEnroll={(process.env.AGENT_V104_INSTALLATION_ENROLLMENT_ENABLED === "true" && isAgentAllowedV104Enrollment(agent.id))}
-                          canRecover={process.env.AGENT_V104_INSTALLATION_RECOVERY_ENABLED === "true"}
-                        />
+                    {["owner", "admin"].includes(organization.role) && (canEnroll || canRecover) ? (
+                        <InstallationKeyRecovery agentId={agent.id} canEnroll={canEnroll} canRecover={canRecover} />
                       ) : null}
                   </article>
-                ))}
+                ); })}
               </div>
             ) : (
               <div className={styles.empty}>

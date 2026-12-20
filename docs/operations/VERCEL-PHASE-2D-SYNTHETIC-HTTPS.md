@@ -1,0 +1,11 @@
+# Fase 2D — prova de transporte HTTPS exclusivamente sintética
+Autorização do proprietário em 18/12/2026: publicar somente a rota sintética depois do CI, pelo coordenador exclusivo 2B. Zero portas de entrada na VM; ela inicia duas chamadas HTTPS para monitoria.cam. Não há novo serviço, cron, migration, configuração fiscal, leitura de dados reais nem acesso a Storage. 2C Rubi permanece independente.
+
+O endpoint `POST /api/internal/phase2d-synthetic` tem fixture fixa de vídeo testsrc2 (15 s), tamanho e SHA-256 do original e dos três JPEGs previamente comprovados na VM. Somente recebe manifesto e três JPEGs exatamente correspondentes; não recebe vídeo, caminhos, IDs de clientes, credenciais de Storage ou URLs. Proxy exclui exclusivamente a rota canônica POST sem query da sessão Supabase. Janela absoluta máxima 24h (revalidação depois de ler e antes de ACK); default off em todos os ambientes.
+Variáveis servidor somente Production, quando operador fornecer chave pública exclusiva:
+- MONITORIA_2D_SYNTHETIC_PUBLIC_KEY: Ed25519 SPKI DER base64 canônico, 44 bytes antes de codificar. Chave privada exclusiva fica 0600 na VM, nunca transmitida.
+- MONITORIA_2D_SYNTHETIC_NOT_BEFORE, MONITORIA_2D_SYNTHETIC_UNTIL: ISO UTC com milissegundos; janela <=24h.
+- MONITORIA_2D_SYNTHETIC_ENABLED=1; desligamento automático após UNTIL, desligamento manual por flag em próxima publicação coordenada.
+Não usar segredo de cron, service_role, nem chave de cliente real.
+
+Probe `scripts/ops/phase2d-https-probe.ts`, bundle Node 22, reutiliza pacote sintético previamente verificado, gera vídeo localmente, valida identidade/estrutura MP4 e extrai quadros com a função existente. TLS e hostname fixos, redirects proibidos, corpo assinado Ed25519 incluindo método/path, nonce e horário ±60s, hash do payload, limite e formato exato; resposta no-store. Verificar `SYNTHETIC_HTTPS_PASSED`, zero productionWrites e storageRequests. Não há estado persistente: repetição da mesma prova válida é intencionalmente inócua, não demonstra antirreplay de um job real. Não liberar material fiscal real sem mecanismo durável de claim/lease/CAS/revogação, autorização exata, download privado autorizado e expiração/cache/Range comprovados, fallback canônico e revisão de segurança. Homologação sintética não mede economia faturada e não representa ativação da 2D.

@@ -15,6 +15,10 @@ test("PDV config rejects public targets, credentials, duplicate zones and invali
     assert.equal(Configuration.safeParse({...base,...v}).success,false);
   }
   assert.equal(Provision.safeParse({agentId:id(4),branch:"2147483648"}).success,false);
+  const shifted={...base,bindings:[{...binding,terminalId:"2"}],sessionTerminalMap:{"3":"2","4":"2"}};
+  assert.equal(Configuration.safeParse(shifted).success,true);
+  for(const invalid of [{},{"03":"2"},{"3":"1"},{"2147483648":"2"},{"3":2}])
+    assert.equal(Configuration.safeParse({...shifted,sessionTerminalMap:invalid}).success,false);
 });
 test("PDV draft: scoped provisioning, activation, exact idempotency and audit",async()=>{
   const db=new PGlite();
@@ -153,5 +157,35 @@ test("PDV draft: scoped provisioning, activation, exact idempotency and audit",a
     assert.equal(await ingest(after2),"accepted");
     assert.equal(Number(await q("select agent_pdv_set_paused($1,$2,$3,$4,$5,$6) as value",[module,id(1),id(2),3,true,id(3)])),4);
     assert.equal(await ingest(receipt),"unauthorized");
+
+    // Another physical installation can share the source branch number, but
+    // its explicitly approved turn mapping must never modify the first one.
+    const legacyConfig=await q("select agent_pdv_control($1)->'config' as value",[hash]);
+    await db.exec(await readFile(new URL("../supabase/migrations/20261219203137_pdv_syndata_explicit_session_terminal_map.sql",import.meta.url),"utf8"));
+    assert.deepEqual(await q("select agent_pdv_control($1)->'config' as value",[hash]),legacyConfig);
+    await db.exec(`insert into sites values ('${id(70)}','${id(1)}');
+      insert into agents values ('${id(71)}','${id(1)}','${id(70)}','online','win32');
+      insert into agent_installation_keys values ('${id(71)}');
+      insert into cameras values ('${id(72)}','${id(1)}','${id(70)}');
+      insert into camera_profiles values ('${id(73)}','${id(72)}','${id(1)}',true);
+      insert into camera_zones(id,camera_profile_id,organization_id,zone_type,name,polygon) values
+        ('${id(74)}','${id(73)}','${id(1)}','service','Caixa 2','[{"x":0.2,"y":0.1},{"x":0.6,"y":0.1},{"x":0.6,"y":0.5}]');`);
+    const second=await q("select agent_pdv_provision($1,'1',$2) as value",[id(71),id(3)]);
+    assert.equal(typeof second,"string");
+    const secondHash="c".repeat(64);
+    assert.equal(await q("select agent_pdv_enroll($1,$2,$3,$4,$5) as value",[id(71),id(1),id(70),secondHash,second]),second);
+    const secondBindings=[{terminalId:"2",cameraId:id(72),zoneId:id(74)}];
+    const setSessions=(map:unknown)=>q("select agent_pdv_configure($1,$2,$3,1,$4::jsonb,$5::jsonb,$6) as value",
+      [second,id(1),id(70),JSON.stringify({...settings,adapterRevision:"pilot-1",sessionTerminalMap:map}),JSON.stringify(secondBindings),id(3)]);
+    for(const invalid of [{},{"03":"2"},{"3":"1"},{"2147483648":"2"},{"3":2},null,[]])
+      await assert.rejects(setSessions(invalid),/invalid_session_terminal_map/);
+    assert.equal(Number(await setSessions({"3":"2","4":"2"})),2);
+    const secondControl=await q("select agent_pdv_control($1) as value",[secondHash]) as {paused:boolean,config:{sessionTerminalMap:unknown}};
+    assert.equal(secondControl.paused,true);
+    assert.deepEqual(secondControl.config.sessionTerminalMap,{"3":"2","4":"2"});
+    assert.deepEqual(await q("select agent_pdv_control($1)->'config' as value",[hash]),legacyConfig);
+    assert.equal(Number(await q("select count(*) as value from agent_pdv_receipts where module_id=$1",[module])),58);
+    assert.equal(Number(await q("select count(*) as value from agent_pdv_receipts where module_id=$1",[second])),0);
+    assert.equal(await q("select has_function_privilege('authenticated','public.agent_pdv_configure(uuid,uuid,uuid,bigint,jsonb,jsonb,uuid)','EXECUTE') as value"),false);
   }finally{await db.close();}
 });
