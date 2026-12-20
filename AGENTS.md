@@ -131,6 +131,8 @@ Registrar evidências no PR/handoff: fornecedor/versão, capacidades, ambiente, 
 5. **Estabilidade:** medir durante expediente sob vendas reais, testar retomada após restart/rede, fila crescendo e drenando, ausência de duplicatas, consumo e latência compatíveis com o caixa. Definir metas/limites com hardware e volume reais; não declarar melhora causal sem comparação equivalente. Relatar códigos de falha, backlog, idade da fila, expirações, proporção com vídeo e contagens, custo por execução. Logs não contêm segredos.
 6. **Publicação:** autorização explícita e rollback por configuração da integração; preservar clientes, dados fiscais, vídeos, preços e entitlement. Cortesia segue seção 6.1. Separar documentação, web/backend, conector e release nativa; executar somente checks pertinentes (seção 9). Sem publicar instalador ou alterar produção sem aprovação. Checklist final identifica o que é comprovado e o que continua pendente.
 
+**VMpay — cadastro de credenciais pelo próprio cliente:** seguir `docs/operations/VMPAY-SECURE-CREDENTIAL-SETUP.md`. Autorizar por organização no cofre de intake; proprietário/administrador cadastra a chave no dashboard, sem compartilhá-la com a equipe. Não confundir credencial cadastrada com API validada ou integração ativa. A leitura só pode ser implantada com contrato oficial, escopo de máquinas/terminais confirmado e homologação do núcleo PDV comum; manter a contratação e a cortesia independentes. Não criar variáveis de ambiente por cliente nem hardcode de identificadores.
+
 ### E. Mapa técnico atual para evitar reinvenção
 
 Começar pela leitura da HEAD atual e confirmar paths (nomes legados `pdv-legal` não justificam duplicar funções). Referências existentes:

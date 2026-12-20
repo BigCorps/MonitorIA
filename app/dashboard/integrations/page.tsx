@@ -7,6 +7,7 @@ import { IntegrationRequestForm } from "./integration-request-form";
 import styles from "./integration-request.module.css";
 import { PdvLegalPilotCard } from "./pdv-legal-pilot-card";
 import { PdvOfficialBranchCard } from "./pdv-official-branch-card";
+import { VmpayCard } from "./vmpay-card";
 import { IntegrationInstallerBanner } from "../integration-installer-banner";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { SalesFileDiagnostic } from "./sales-file-diagnostic";
@@ -55,6 +56,7 @@ export default async function IntegrationsPage() {
         <IntegrationInstallerBanner />
         <PdvLegalPilotCard organizationId={organization.id} userId={user.id} canManage={["owner", "admin"].includes(organization.role)} />
         <PdvOfficialBranchCard organizationId={organization.id} userId={user.id} />
+        {canManage ? <VmpayCard organizationId={organization.id} userId={user.id} /> : null}
 
 
         <section className={styles.integrationHub}>
