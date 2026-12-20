@@ -23,7 +23,8 @@ test("web qualification covers every legacy prebuild test once and the default b
     assert.match(command, /^node --import tsx --test /);
     return command.substring("node --import tsx --test ".length).split(" ");
   });
-  assert.equal(fallback.length, 61);
+  assert.equal(fallback.length, 62);
+  assert.ok(fallback.includes("test/vmpay-credential-setup.test.ts"));
   assert.equal(new Set(fallback).size, fallback.length);
   for (const file of fallback) assert.ok(coveredByQualification.has(file), file);
   assert.match(scripts.prebuild, /^npm run prepare:web && npm run test:build-fallback$/);
