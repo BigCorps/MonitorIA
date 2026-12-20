@@ -2,25 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {PGlite} from "@electric-sql/pglite";
 
-import {canonicalDefinitions,seed,fixture,worker,gallery,sha,q,json,id,poly} from "./fixtures/phase2d-shadow-canonical-harness";
+import {canonicalDefinitions,seed,fixture,pilotMigration,worker,gallery,sha,q,json,id,poly} from "./fixtures/phase2d-shadow-canonical-harness";
 
 test("2D canonical candidate: historical association, canonical entitlement and all three transitions in disposable PostgreSQL engine",{timeout:60000},async()=>{
  const db=new PGlite();try{
-  const f=seed();await db.exec(fixture("phase2d-shadow-canonical-schema.sql")+canonicalDefinitions()+fixture("phase2d-shadow-canonical-candidate.sql"));
+  const f=seed();await db.exec(fixture("phase2d-shadow-canonical-schema.sql")+canonicalDefinitions()+pilotMigration());
   // Match psql auto-commit: ensure fixture timestamps remain valid between statements.
   for(const statement of f.sql.split(";"))if(statement.trim())await db.exec(statement+";");
   await db.exec("SET ROLE service_role");
-  const snapshot=async()=> (await db.query<{s:Record<string,unknown>|null}>("select public.phase2d_shadow_candidate_snapshot("+q(f.clip)+") as s")).rows[0]!.s;
+  const snapshot=async()=> (await db.query<{s:Record<string,unknown>|null}>("select private.phase2d_shadow_candidate_snapshot("+q(f.clip)+") as s")).rows[0]!.s;
   const initial=await snapshot();assert.ok(initial);await db.exec("RESET ROLE");
   assert.equal(initial.anchorZoneId,f.anchor);assert.equal(initial.effectiveZoneId,f.active);assert.equal(initial.analysisZoneId,f.analysis);
   const window=new Date(Date.now()+600000).toISOString();
   await db.exec("INSERT INTO public.phase2d_shadow_candidate_job(id,clip_id,worker_fingerprint,expected_snapshot,not_before,expires_at) VALUES("+[q(f.job),q(f.clip),q(worker),json(initial),"now()-interval '1 minute'",q(window)].join(",")+");");
   const original=await db.query("select to_jsonb(c) from pdv_sale_clips c");
   const call=async(action:string,request:string,lease:string,args:{until?:string;manifest?:unknown;video?:string;size?:number;snapshot?:unknown;requestDeadline?:string}={})=>{
-   const result=await db.query<{r:Record<string,unknown>|null}>("select public.phase2d_shadow_candidate_transition("+[
+   await db.exec("SET ROLE service_role");
+   try{const result=await db.query<{r:Record<string,unknown>|null}>("select public.phase2d_shadow_candidate_transition("+[
     q(action),q(f.job),q(worker),q(request),q(lease),q(args.requestDeadline??new Date(Date.now()+25000).toISOString()),q(window),json(args.snapshot??initial),
     args.until?q(args.until):"NULL",args.manifest?json(args.manifest):"NULL",args.video?q(args.video):"NULL",args.size??"NULL"].join(",")+") as r");
-   return result.rows[0]!.r;
+   return result.rows[0]!.r;}finally{await db.exec("RESET ROLE");}
   };
   const mutations=[
    ["UPDATE storage.buckets SET public=true","UPDATE storage.buckets SET public=false"],
@@ -72,7 +73,9 @@ test("2D canonical candidate: historical association, canonical entitlement and 
   assert.equal((await call("complete",id(),lease,{manifest:gallery,video:sha,size:12000}))?.state,"verified");
   assert.equal(await call("complete",id(),lease,{manifest:gallery,video:sha,size:12000}),null);
   assert.deepEqual(await db.query("select to_jsonb(c) from pdv_sale_clips c"),original);
-  const acl=await db.query<{anon:boolean;auth:boolean;svc:boolean}>("SELECT has_function_privilege('anon','public.phase2d_shadow_candidate_snapshot(uuid)','EXECUTE') AS anon, has_table_privilege('authenticated','public.phase2d_shadow_candidate_job','SELECT') AS auth,has_function_privilege('service_role','public.phase2d_shadow_candidate_snapshot(uuid)','EXECUTE') AS svc");
+  const acl=await db.query<{anon:boolean;auth:boolean;svc:boolean}>("SELECT has_function_privilege('anon','private.phase2d_shadow_candidate_snapshot(uuid)','EXECUTE') AS anon, has_table_privilege('authenticated','public.phase2d_shadow_candidate_job','SELECT') AS auth,has_function_privilege('service_role','private.phase2d_shadow_candidate_snapshot(uuid)','EXECUTE') AS svc");
   assert.deepEqual(acl.rows,[{anon:false,auth:false,svc:true}]);
+  const minimal=await db.query("SELECT has_table_privilege('service_role','public.phase2d_shadow_candidate_job','INSERT') AS ins,has_table_privilege('service_role','public.phase2d_shadow_candidate_job','DELETE') AS del,has_table_privilege('service_role','public.phase2d_shadow_candidate_job','TRUNCATE') AS trunc,has_column_privilege('service_role','public.phase2d_shadow_candidate_job','expected_snapshot','UPDATE') AS scope,has_column_privilege('service_role','public.phase2d_shadow_candidate_job','state','UPDATE') AS state");
+  assert.deepEqual(minimal.rows,[{ins:false,del:false,trunc:false,scope:false,state:true}]);
  }finally{await db.close();}
 });

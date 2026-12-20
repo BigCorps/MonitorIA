@@ -6,6 +6,7 @@ import {readFileSync} from "node:fs";
 // required in addition to this PGlite behavioral proof.
 const fixture=(file:string)=>readFileSync(new URL("./"+file,import.meta.url),"utf8");
 const migration=(file:string)=>readFileSync(new URL("../../supabase/migrations/"+file,import.meta.url),"utf8");
+const pilotMigration=()=>readFileSync(new URL("../../supabase/migrations/20261220183338_phase2d_shadow_single_sale_pilot.sql",import.meta.url),"utf8");
 function canonical(file:string,name:string){
  const src=migration(file),pattern=new RegExp("create(?: or replace)? function "+name.replaceAll(".","\\.")+"\\([\\s\\S]*?\\$\\$[\\s\\S]*?\\$\\$;","i");
  const result=src.match(pattern);assert.ok(result,"missing canonical function "+name);return result[0];
@@ -41,5 +42,5 @@ function seed(){
  `;
  return {sql,o,ca,ag,site,mod,anchorP,activeP,analysisP,anchor,active,analysis,clip,job,receipt};
 }
-export {canonicalDefinitions,seed,fixture,worker,gallery,sha,q,json,id,poly};
+export {canonicalDefinitions,seed,fixture,pilotMigration,worker,gallery,sha,q,json,id,poly};
 

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {canonicalDefinitions,seed,fixture,worker,gallery,sha,q,json,id} from "./fixtures/phase2d-shadow-canonical-harness";
+import {canonicalDefinitions,seed,fixture,pilotMigration,worker,gallery,sha,q,json,id} from "./fixtures/phase2d-shadow-canonical-harness";
 
 function docker(args:string[],input=""):Promise<string>{
  return new Promise((resolve,reject)=>{
@@ -36,8 +36,8 @@ test("2D canonical candidate: native independent transactions, contention, revoc
   await docker(["run","--detach","--rm","--network","none","--name",name,"-e","POSTGRES_HOST_AUTH_METHOD=trust","postgres:17-alpine"]);
   let ready=false;for(let i=0;i<30;i++){try{await docker(["exec",name,"pg_isready","-U","postgres","-h","127.0.0.1"]);ready=true;break;}catch{await new Promise(r=>setTimeout(r,500));}}
   assert.ok(ready);
-  await sql(fixture("phase2d-shadow-canonical-schema.sql")+"\n"+canonicalDefinitions()+"\n"+fixture("phase2d-shadow-canonical-candidate.sql")+"\n"+f.sql);
-  const raw=await sql("SET ROLE service_role; SELECT public.phase2d_shadow_candidate_snapshot("+q(f.clip)+");");
+  await sql(fixture("phase2d-shadow-canonical-schema.sql")+"\n"+canonicalDefinitions()+"\n"+pilotMigration()+"\n"+f.sql);
+  const raw=await sql("SET ROLE service_role; SELECT private.phase2d_shadow_candidate_snapshot("+q(f.clip)+");");
   assert.ok(raw,"canonical synthetic snapshot unavailable under service_role");
   const snapshot=JSON.parse(raw);assert.equal(snapshot.anchorZoneId,f.anchor);assert.equal(snapshot.effectiveZoneId,f.active);assert.equal(snapshot.analysisZoneId,f.analysis);
   const window=new Date(Date.now()+600000).toISOString();
@@ -68,6 +68,6 @@ test("2D canonical candidate: native independent transactions, contention, revoc
   assert.equal(finish.filter(x=>x==="verified"||x==="revoked").length,1);
   assert.equal(await call("complete",id(),winner.lease,{complete:true}),"");
   assert.equal(await sql("SELECT to_jsonb(c) FROM public.pdv_sale_clips c"),source);
-  assert.equal(await sql("SELECT has_function_privilege('anon','public.phase2d_shadow_candidate_snapshot(uuid)','EXECUTE'),has_function_privilege('authenticated','public.phase2d_shadow_candidate_transition(text,uuid,text,uuid,uuid,timestamptz,timestamptz,jsonb,timestamptz,jsonb,text,integer)','EXECUTE');"),"f|f");
+  assert.equal(await sql("SELECT has_function_privilege('anon','private.phase2d_shadow_candidate_snapshot(uuid)','EXECUTE'),has_function_privilege('authenticated','public.phase2d_shadow_candidate_transition(text,uuid,text,uuid,uuid,timestamptz,timestamptz,jsonb,timestamptz,jsonb,text,integer)','EXECUTE');"),"f|f");
  }finally{await docker(["rm","--force",name]).catch(()=>{});}
 });

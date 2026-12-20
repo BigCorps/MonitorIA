@@ -1,5 +1,6 @@
--- CANDIDATE ONLY. Test against disposable PostgreSQL, not a migration.
--- No deployment/route, no grant to customer roles. Canonical tables are read only.
+-- Phase 2D one-sale shadow: additive, singleton, empty and default closed.
+-- Owner pins exactly one snapshot separately; no canonical table writes.
+-- Apply this exact tested SQL only after qualification; record the MCP-assigned version.
 -- The service-role adapter must run canonical TS authorization + geometry checks
 -- against the precise, pinned snapshot before each transition. No I/O inside SQL.
 CREATE TABLE public.phase2d_shadow_candidate_job (
@@ -16,12 +17,14 @@ CREATE TABLE public.phase2d_shadow_candidate_job (
  verified_at timestamptz, revoked_at timestamptz
 );
 ALTER TABLE public.phase2d_shadow_candidate_job ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.phase2d_shadow_candidate_job FROM PUBLIC,anon,authenticated;
-GRANT SELECT,INSERT,UPDATE ON public.phase2d_shadow_candidate_job TO service_role;
+REVOKE ALL ON public.phase2d_shadow_candidate_job FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON public.phase2d_shadow_candidate_job TO service_role;
+GRANT UPDATE (state,claim_request_id,lease_id,lease_until,delivered_at,url_until,result_request_id,verified_at,revoked_at)
+ ON public.phase2d_shadow_candidate_job TO service_role;
 
 -- Single-snapshot result following short, exact locks. Snapshot linearization,
 -- not instantaneous revocation of an already signed URL. No locks during I/O.
-CREATE FUNCTION public.phase2d_shadow_candidate_snapshot(p_clip uuid)
+CREATE FUNCTION private.phase2d_shadow_candidate_snapshot(p_clip uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER
 SET search_path='' SET timezone='UTC' SET lock_timeout='100ms' AS $$
 DECLARE
@@ -132,8 +135,8 @@ BEGIN
 EXCEPTION WHEN no_data_found OR too_many_rows OR lock_not_available THEN RETURN NULL;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.phase2d_shadow_candidate_snapshot(uuid) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.phase2d_shadow_candidate_snapshot(uuid) TO service_role;
+REVOKE ALL ON FUNCTION private.phase2d_shadow_candidate_snapshot(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.phase2d_shadow_candidate_snapshot(uuid) TO service_role;
 
 -- Service-only comparison; the caller supplies the exact server-validated
 -- snapshot (never worker input); compare to the owner's pinned snapshot too.
@@ -161,7 +164,7 @@ BEGIN
  OR p_snapshot IS DISTINCT FROM j.expected_snapshot THEN RETURN NULL; END IF;
  IF (p_action='claim' AND j.state<>'pending') OR (p_action='seal' AND j.state<>'granted')
  OR (p_action='complete' AND j.state<>'delivered') THEN RETURN NULL; END IF;
- fresh:=public.phase2d_shadow_candidate_snapshot(j.clip_id);
+ fresh:=private.phase2d_shadow_candidate_snapshot(j.clip_id);
  IF fresh IS NULL OR fresh IS DISTINCT FROM p_snapshot THEN RETURN NULL; END IF;
  now_at:=clock_timestamp();
  deadline:=least(j.expires_at,(fresh->>'sourceUntil')::timestamptz,(fresh->>'authorityUntil')::timestamptz);
@@ -188,5 +191,5 @@ BEGIN
 EXCEPTION WHEN no_data_found OR too_many_rows OR lock_not_available THEN RETURN NULL;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.phase2d_shadow_candidate_transition(text,uuid,text,uuid,uuid,timestamptz,timestamptz,jsonb,timestamptz,jsonb,text,integer) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.phase2d_shadow_candidate_transition(text,uuid,text,uuid,uuid,timestamptz,timestamptz,jsonb,timestamptz,jsonb,text,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.phase2d_shadow_candidate_transition(text,uuid,text,uuid,uuid,timestamptz,timestamptz,jsonb,timestamptz,jsonb,text,integer) TO service_role;

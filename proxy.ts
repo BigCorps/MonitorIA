@@ -23,6 +23,14 @@ export async function proxy(request: NextRequest) {
       : new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 
+  // Separately signed, fixed-job real shadow pilot. Handler independently
+  // validates production, exact path, time window, worker key and scope.
+  if (pathname === "/api/internal/pdv/phase2d-shadow") {
+    return hostname === appConfig.domain && request.nextUrl.protocol === "https:" && request.method === "POST" && !request.nextUrl.search
+      ? NextResponse.next()
+      : new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
+
   if (/^\/(?:_next\/(?:static|image)|favicon\.ico|manifest\.webmanifest|\.well-known\/assetlinks\.json)/.test(pathname) ||
       /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/.test(pathname)) return NextResponse.next();
 
