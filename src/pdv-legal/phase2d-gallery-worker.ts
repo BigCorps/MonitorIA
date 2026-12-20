@@ -1,7 +1,7 @@
 import {randomUUID,sign,type KeyObject} from "node:crypto";
 import {GALLERY_ORIGIN,GALLERY_PATH,GALLERY_UUID,GALLERY_HASH,galleryHash,gallerySigningMessage,boundedGalleryBody} from "./phase2d-gallery-protocol";
-import {parseSaleGallery,SALE_GALLERY_ROLES} from "./sale-display-gallery-policy";
-import {downloadVerifiedPhase2dVideo} from "./phase2d-shadow-worker";
+import {parseSaleGallery,SALE_GALLERY_ROLES} from "./sale-display-gallery-production-policy";
+import {downloadVerifiedPhase2dVideo} from "./phase2d-gallery-download";
 type Dependencies={
  fetch:typeof fetch; inspect:(video:Buffer,requested:number)=>{contentSha256:string;actualDurationSeconds:number;byteSize:number}|null;
  extract:(video:Buffer,actual:number)=>Promise<readonly {offsetMs:number;bytes:Buffer}[]>; clock?:()=>number;

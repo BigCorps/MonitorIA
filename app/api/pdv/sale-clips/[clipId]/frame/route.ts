@@ -1,4 +1,4 @@
-import {parseSaleGallery,saleGalleryPath,SALE_GALLERY_ROLES,type SaleGalleryRole} from "@/src/pdv-legal/sale-display-gallery-policy";
+import {parseSaleGallery,saleGalleryPath,SALE_GALLERY_ROLES,type SaleGalleryRole} from "@/src/pdv-legal/sale-display-gallery-production-policy";
 import {NextResponse} from "next/server";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import {correctedCameraImage} from "@/src/lib/camera-image-response";

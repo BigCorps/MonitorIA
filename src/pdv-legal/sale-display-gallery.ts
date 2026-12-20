@@ -6,7 +6,7 @@ import {authorizeHistoricalOfficialClip} from "./official-zone-history";
 import {readObject} from "./uploaded-clip-recovery";
 import {inspectPdvUploadedVideo} from "./uploaded-video-integrity";
 import {extractSaleDisplayFrames} from "./recovered-video-frames";
-import {SALE_GALLERY_ROLES,saleGalleryPath,parseSaleGallery,type SaleGallery} from "./sale-display-gallery-policy";
+import {SALE_GALLERY_ROLES,saleGalleryPath,parseSaleGallery,type SaleGallery} from "./sale-display-gallery-production-policy";
 const sha=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export type SaleGalleryRow={id:string;organization_id:string;camera_id:string;agent_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;local_module_id:string|null;content_sha256:string;byte_size:number;requested_start_at:string;requested_end_at:string;expires_at:string;display_gallery_retry_at:string};

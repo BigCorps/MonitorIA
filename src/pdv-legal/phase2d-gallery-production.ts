@@ -3,7 +3,7 @@ import {z} from "zod";
 import sharp from "sharp";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {authorizeSaleGalleryClip,saleGalleryColumns,storeSaleGalleryFrames,type SaleGalleryRow} from "./sale-display-gallery";
-import {parseSaleGallery} from "./sale-display-gallery-policy";
+import {parseSaleGallery} from "./sale-display-gallery-production-policy";
 import {signPhase2dShadowGet} from "./phase2d-shadow-s3";
 import {GALLERY_ORIGIN,GALLERY_PATH,GALLERY_BODY_MAX,GALLERY_UUID,GALLERY_HASH,galleryFields,galleryHash,gallerySigningMessage,boundedGalleryBody,validateGalleryResult} from "./phase2d-gallery-protocol";
 

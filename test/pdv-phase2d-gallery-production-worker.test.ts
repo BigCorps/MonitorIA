@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {generateKeyPairSync,randomUUID,verify} from "node:crypto";
 import {runProductionGalleryWorker} from "../src/pdv-legal/phase2d-gallery-worker";
 import {GALLERY_ORIGIN,GALLERY_PATH,galleryHash,gallerySigningMessage,validateGalleryResult} from "../src/pdv-legal/phase2d-gallery-protocol";
-import {parseSaleGallery,saleGalleryPaths} from "../src/pdv-legal/sale-display-gallery-policy";
+import {parseSaleGallery,saleGalleryPaths} from "../src/pdv-legal/sale-display-gallery-production-policy";
 const now=Date.parse("2026-12-20T17:00:00Z"),keys=generateKeyPairSync("ed25519"),video=Buffer.alloc(12000,9),sha=galleryHash(video),etag='"'+"d".repeat(32)+'"';
 const jpeg=(i:number)=>{const b=Buffer.alloc(1024,i+2);b[0]=255;b[1]=216;b[b.length-2]=255;b[b.length-1]=217;return b;};
 function fixture(variant="ok"){

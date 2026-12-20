@@ -1,4 +1,4 @@
-import {saleGalleryPaths,parseSaleGallery} from "./sale-display-gallery-policy";
+import {saleGalleryPaths,parseSaleGallery} from "./sale-display-gallery-production-policy";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;

@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {parseSaleGallery,type SaleGallery} from "./sale-display-gallery-policy";
+import {parseSaleGallery,type SaleGallery} from "./sale-display-gallery-production-policy";
 export const GALLERY_ORIGIN="https://monitoria.cam";
 export const GALLERY_PATH="/api/internal/pdv/phase2d-gallery";
 export const GALLERY_BODY_MAX=350000;
