@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { MCP_PUBLIC_TOOL_NAMES, type McpPublicToolName } from "@/src/mcp/constants";
 import styles from "./mcp-connections.module.css";
 
 type DiagnosticCheck = {
@@ -19,6 +20,77 @@ type DiagnosticsResponse = {
   authorizationMetadataUrl: string | null;
   checks: DiagnosticCheck[];
 };
+
+const toolDescriptions = {
+  get_monitoria_capabilities: {
+    title: "Capacidades da MonitorIA",
+    description: "Conheça os recursos e as empresas autorizadas.",
+  },
+  list_sites: {
+    title: "Locais",
+    description: "Liste as unidades disponíveis da empresa.",
+  },
+  list_cameras: {
+    title: "Câmeras",
+    description: "Consulte as câmeras autorizadas e sua situação.",
+  },
+  get_camera_overview: {
+    title: "Visão geral da câmera",
+    description: "Veja os acontecimentos e estados mais recentes da câmera.",
+  },
+  search_events: {
+    title: "Pesquisar acontecimentos",
+    description: "Encontre registros por data, local, câmera ou tipo.",
+  },
+  get_event_details: {
+    title: "Detalhes do acontecimento",
+    description: "Consulte as observações e ações registradas em um acontecimento.",
+  },
+  search_operational_sessions: {
+    title: "Pesquisar períodos",
+    description: "Pesquise atendimentos, entregas, visitas e atividades observadas.",
+  },
+  get_session_details: {
+    title: "Detalhes do período",
+    description: "Consulte os registros e evidências relacionados a um período.",
+  },
+  get_visual_state: {
+    title: "Estados visuais",
+    description: "Veja o estado e as mudanças de portas, portões e outras áreas configuradas.",
+  },
+  get_routine_summary: {
+    title: "Rotinas",
+    description: "Consulte horários, padrões habituais e diferenças observadas.",
+  },
+  get_process_summary: {
+    title: "Processos",
+    description: "Acompanhe etapas observadas e desvios de um processo.",
+  },
+  get_operation_patterns: {
+    title: "Padrões da operação",
+    description: "Consulte atividades e horários recorrentes por câmera ou local.",
+  },
+  get_operational_summary: {
+    title: "Resumo operacional",
+    description: "Receba um resumo dos acontecimentos, períodos e estados disponíveis.",
+  },
+  compare_periods: {
+    title: "Comparar períodos",
+    description: "Compare a operação em dois intervalos de tempo.",
+  },
+  get_evidence: {
+    title: "Evidências visuais",
+    description: "Solicite imagens disponíveis por links temporários.",
+  },
+  search_insights: {
+    title: "Insights operacionais",
+    description: "Pesquise observações sobre rotinas, processos, desvios e saúde operacional.",
+  },
+  ask_monitoria: {
+    title: "Perguntar à MonitorIA",
+    description: "Faça perguntas sobre a sua operação em linguagem natural.",
+  },
+} satisfies Record<McpPublicToolName, { title: string; description: string }>;
 
 const iconSvgStyle = { width: "1em", height: "1em", display: "block" } as const;
 
@@ -171,7 +243,7 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
         "Adicione um novo servidor MCP remoto.",
         "Cole a URL da MonitorIA ou use o mcp.json abaixo.",
         "Ative o servidor e conclua o login OAuth no navegador.",
-        "Confirme se as 14 ferramentas aparecem como disponíveis.",
+        "Confirme se as " + MCP_PUBLIC_TOOL_NAMES.length + " ferramentas aparecem como disponíveis.",
       ],
     },
   ];
@@ -220,9 +292,6 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
                   <h3>{platform.title}</h3>
                   <p>{platform.subtitle}</p>
                 </div>
-                <span className={styles.availableBadge}>
-                  {platform.id === "claude" ? "OFICIAL" : "TESTE PRIVADO"}
-                </span>
               </header>
 
               <ol>
@@ -321,7 +390,7 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
           </div>
         ) : (
           <div className={styles.diagnosticPlaceholder}>
-            Execute a verificação antes de tentar cadastrar o conector.
+            Use a verificação se precisar diagnosticar uma conexão.
           </div>
         )}
       </section>
@@ -329,55 +398,19 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
       <section className={styles.testPlan}>
         <div className={styles.sectionTitle}>
           <div>
-            <span>HOMOLOGAÇÃO</span>
-            <h2>Roteiro depois da conexão</h2>
+            <span>RECURSOS DA INTEGRAÇÃO</span>
+            <h2>{MCP_PUBLIC_TOOL_NAMES.length} ferramentas disponíveis</h2>
           </div>
+          <small>Consulte somente as empresas e os dados que você autorizou.</small>
         </div>
 
         <div className={styles.testGrid}>
-          {[
-            [
-              "1",
-              "Capacidades",
-              "Pergunte quais módulos da MonitorIA estão disponíveis.",
-            ],
-            [
-              "2",
-              "Locais e câmeras",
-              "Liste os locais e depois as câmeras autorizadas.",
-            ],
-            [
-              "3",
-              "Visão da câmera",
-              "Peça o panorama operacional de uma câmera.",
-            ],
-            ["4", "Eventos", "Pesquise acontecimentos nas últimas 24 horas."],
-            ["5", "Sessões", "Liste sessões e abra os detalhes de uma delas."],
-            [
-              "6",
-              "Estados",
-              "Consulte o estado visual atual e suas transições.",
-            ],
-            ["7", "Resumo", "Peça um resumo operacional do período."],
-            ["8", "Comparação", "Compare hoje com o mesmo intervalo de ontem."],
-            ["9", "Insights", "Pesquise rotinas, desvios, processos e saúde."],
-            ["10", "Evidência", "Solicite uma imagem temporária de um evento."],
-            [
-              "11",
-              "Assistente",
-              "Faça uma pergunta aberta usando ask_monitoria.",
-            ],
-            [
-              "12",
-              "Revogação",
-              "Revogue a conexão e confirme que o acesso é bloqueado.",
-            ],
-          ].map(([number, title, description]) => (
-            <article key={number}>
-              <span>{number}</span>
+          {MCP_PUBLIC_TOOL_NAMES.map((name, index) => (
+            <article key={name}>
+              <span>{index + 1}</span>
               <div>
-                <h3>{title}</h3>
-                <p>{description}</p>
+                <h3>{toolDescriptions[name].title}</h3>
+                <p>{toolDescriptions[name].description}</p>
               </div>
             </article>
           ))}
