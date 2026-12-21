@@ -101,3 +101,21 @@ test("Não anuncia perfil B1 inexistente nem consentimento comprovado", () => {
     assert.doesNotMatch(source, /data_profile|people_notice_attested|people_data_not_enabled|agregad[oa]s? por padrão|consentimento (?:já )?comprovado|todas as pessoas consentiram/i);
   }
 });
+
+test("Claude: conexão oficial direta no dashboard e na página pública", () => {
+  const guide = read("app/dashboard/profile/mcp-connections/mcp-connection-guide.tsx");
+  const claude = guide.slice(guide.indexOf('id: "claude" as const'), guide.indexOf('id: "cursor" as const'));
+  assert.ok(claude.includes('href: "https://claude.ai/directory/monitoria"'));
+  assert.match(claude, /Conector oficial no diretório do Claude/);
+  assert.match(claude, /autorize o acesso/);
+  assert.doesNotMatch(claude, /Add custom connector|settings\/connectors|credenciais estáticas/);
+  assert.match(guide, /platform\.id === "claude" \? "OFICIAL" : "TESTE PRIVADO"/);
+  assert.match(guide, /platform\.id !== "claude" && \(/);
+  assert.match(guide, /platform\.id === "claude" \? "Conectar ao Claude"/);
+  assert.match(publicPage, /href="https:\/\/claude\.ai\/directory\/monitoria"/);
+  assert.match(publicPage, /Conectar ao Claude/);
+  assert.match(publicPage, /Não é necessário copiar a URL/);
+  assert.match(guide, /https:\/\/chatgpt\.com/);
+  assert.match(guide, /https:\/\/cursor\.com\/settings/);
+  assert.match(publicPage, /https:\/\/monitoria\.cam\/mcp/);
+});
