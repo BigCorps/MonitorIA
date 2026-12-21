@@ -109,7 +109,7 @@ test("Claude: conexão oficial direta no dashboard e na página pública", () =>
   assert.match(claude, /Conector oficial no diretório do Claude/);
   assert.match(claude, /autorize o acesso/);
   assert.doesNotMatch(claude, /Add custom connector|settings\/connectors|credenciais estáticas/);
-  assert.match(guide, /platform\.id === "claude" \? "OFICIAL" : "TESTE PRIVADO"/);
+  assert.doesNotMatch(guide, /TESTE PRIVADO|styles\.availableBadge/);
   assert.match(guide, /platform\.id !== "claude" && \(/);
   assert.match(guide, /platform\.id === "claude" \? "Conectar ao Claude"/);
   assert.match(publicPage, /href="https:\/\/claude\.ai\/directory\/monitoria"/);
@@ -118,4 +118,17 @@ test("Claude: conexão oficial direta no dashboard e na página pública", () =>
   assert.match(guide, /https:\/\/chatgpt\.com/);
   assert.match(guide, /https:\/\/cursor\.com\/settings/);
   assert.match(publicPage, /https:\/\/monitoria\.cam\/mcp/);
+});
+
+test("Conexões MCP apresenta todas as ferramentas do catálogo público", () => {
+  const guide = read("app/dashboard/profile/mcp-connections/mcp-connection-guide.tsx");
+  const constants = read("src/mcp/constants.ts");
+  const names = [...constants.matchAll(/^\s+"([a-z_]+)",$/gm)].map((match) => match[1]);
+  assert.equal(names.length, 17);
+  const descriptions = guide.slice(guide.indexOf("const toolDescriptions ="), guide.indexOf("const iconSvgStyle"));
+  const listed = [...descriptions.matchAll(/^  ([a-z_]+): \{/gm)].map((match) => match[1]);
+  assert.deepEqual(listed, names);
+  assert.match(guide, /MCP_PUBLIC_TOOL_NAMES\.length\} ferramentas disponíveis/);
+  assert.match(guide, /MCP_PUBLIC_TOOL_NAMES\.map\(/);
+  assert.doesNotMatch(guide, /TESTE PRIVADO|HOMOLOGAÇÃO|14 ferramentas|Roteiro depois da conexão/);
 });
