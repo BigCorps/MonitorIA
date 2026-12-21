@@ -66,6 +66,24 @@
   background: #f1faf7;
 }
 
+.claudeConnect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 10px;
+  background: #147962;
+  color: #fff;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.claudeConnect:focus-visible {
+  outline: 2px solid #147962;
+  outline-offset: 4px;
+}
+
 .grid {
   padding: 0 max(20px, 8vw) 70px;
   display: grid;
