@@ -211,7 +211,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   const scopeOnly=eventScopeOnly||fiscalDone;
   const countExhaustedSales=fiscalDone&&!eventScopeOnly&&pdvReview==="all";
   const readLegacy=(cursor:typeof pdvCursor,filtered=false)=>loadPdvMonitoringSales({
-    organizationId:organization.id,selectedCameraIds:restricted?eligibleCameras.map(c=>c.id):undefined,
+    organizationId:organization.id,historicalEvidence:true,selectedCameraIds:restricted?eligibleCameras.map(c=>c.id):undefined,
     fiscalFilter:pdvFiscal,terminalFilter:pdvTerminal,fromIso,toIso,
     timelinePage:true,timelinePrefixLimit:filtered?40:rankLimit,scopeOnly:scopeOnly&&!countExhaustedSales,countOnly:countExhaustedSales,cursor,
     ...(!filtered?{countDayFromIso:chartHour?.from??dateOnlyToIso(toDate,timeZone)??undefined}:{}),
@@ -251,7 +251,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
   // Organization-level visual layout must not jump when a filter selects
   // a conventional/unconnected camera. Preserve the selected stream contract.
   const integratedLayout=pdv.connected||restricted&&(
-    (await loadPdvMonitoringSales({organizationId:organization.id,fromIso,toIso,scopeOnly:true})).connected||
+    (await loadPdvMonitoringSales({organizationId:organization.id,fromIso,toIso,scopeOnly:true,historicalEvidence:true})).connected||
     (await loadLocalPdvBindings({organizationId:organization.id,cameraIds:cameras.map(c=>c.id)})).length>0);
   const period=activityPeriod(scalar(rawParams.activity_period),integratedLayout);
   const localPdvOnly=localPdvCameraIds.length>0&&eligibleCameras.every(c=>localPdvCameraIds.includes(c.id));

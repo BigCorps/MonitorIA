@@ -53,6 +53,7 @@ A gravação contínua permanece local. O vídeo preservado é evidência do aco
   por organização. A duração e as câmeras são controladas no servidor.
 - qualquer plano técnico pode ser avaliado;
 - 7 dias para explorar resultados;
+- A consulta ao histórico também fica disponível por pelo menos 7 dias completos após o fim da captura autorizada de uma cortesia ou mensalidade não renovada, sem reativar a câmera, iniciar cobrança ou liberar novas análises. Preservar as evidências disponíveis do período encerrado; não reconstruir arquivos já eliminados nem reduzir retenções maiores já contratadas. A retenção de inadimplência de 30 dias permanece inalterada.
 - 21 perguntas ao Assistente no trial;
 - sem cartão;
 - relógio só começa depois da prontidão e da confirmação do usuário.

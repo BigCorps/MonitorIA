@@ -36,6 +36,14 @@ export async function GET(request: NextRequest) {
 
   const supabase = createAdminClient();
   const now = new Date().toISOString();
+  // Preserve historical evidence before either irreversible object sweep.
+  // If the DB floor is unavailable, fail closed; the next normal cron retries.
+  const {data:floorResult,error:floorError}=await supabase.rpc("monitoria_refresh_evidence_floors_v1");
+  const floorUnavailable=!!floorError||floorResult?.backlog!==false;
+  if(floorError){
+    console.error("Falha ao preservar evidências históricas:",floorError.message);
+
+  }
   let scanned = 0;
   let storageObjectsDeleted = 0;
   let storageRowsMarked = 0;
@@ -45,7 +53,8 @@ export async function GET(request: NextRequest) {
   const failures: Array<{ bucket: string; message: string }> = [];
   let metadataPurgeError: string | null = null;
 
-  for (let batch = 0; batch < MAX_STORAGE_BATCHES; batch += 1) {
+  if(floorUnavailable)failures.push({bucket:"historical-evidence",message:"floor_unavailable"});
+  for (let batch = 0; !floorUnavailable && batch < MAX_STORAGE_BATCHES; batch += 1) {
     const { data: rows, error: listError } = await supabase
       .from("storage_assets")
       .select("id,bucket,storage_path")
@@ -108,7 +117,7 @@ export async function GET(request: NextRequest) {
     if (assets.length < BATCH_SIZE) break;
   }
 
-  for (let batch = 0; batch < MAX_METADATA_BATCHES; batch += 1) {
+  for (let batch = 0; !floorUnavailable && batch < MAX_METADATA_BATCHES; batch += 1) {
     const { data: purgeRows, error: purgeError } = await supabase.rpc(
       "purge_expired_monitoria_metadata",
       { p_limit: 500 },
@@ -175,7 +184,7 @@ export async function GET(request: NextRequest) {
   }
 
   const pdvTemporalRetention=await cleanupCurrentPdvTemporalFrames(supabase);
-  const pdvSaleClipRetention=await cleanupPdvSaleClips(supabase);
+  const pdvSaleClipRetention=floorUnavailable?{status:"unavailable",objects:0,rows:0}:await cleanupPdvSaleClips(supabase);
   if (pdvTemporalRetention.status === "unavailable") {
     failures.push({ bucket: "pdv-temporal-frames", message: "cleanup_unavailable" });
   }

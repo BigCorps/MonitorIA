@@ -27,7 +27,7 @@ export async function loadPdvEventSaleDetails(input:Readonly<{
   const from=new Date(start-20*60000).toISOString();
   const to=new Date(end+20*60000).toISOString();
   const snapshot=await loadPdvMonitoringSales({
-    organizationId:input.organizationId,
+    organizationId:input.organizationId,historicalEvidence:true,
     selectedCameraIds:[input.cameraId],
     fromIso:from,toIso:to,
   });

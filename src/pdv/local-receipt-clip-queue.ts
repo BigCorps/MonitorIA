@@ -1,9 +1,10 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {historicalClipDeadline,loadHistoricalEvidenceWindow,type HistoricalEvidenceWindow} from "@/src/lib/historical-evidence-window";
 import {parseTemporalZone} from "@/src/pdv-legal/temporal-zone";
 import {planLocalPdvReceiptClips,type LocalPdvCaptureGrant} from "./local-receipt-clip-plan";
 
 type ModuleScope=Readonly<{organizationId:string;agentId?:string;cameraIds:readonly string[];includeOnii?:boolean}>;
-type LocalBinding=LocalPdvCaptureGrant&Readonly<{salesVisibleFrom:string|null}>;
+type LocalBinding=LocalPdvCaptureGrant&Readonly<{salesVisibleFrom:string|null;historicalWindow?:HistoricalEvidenceWindow}>;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function validPolygon(raw:unknown){
  return Array.isArray(raw)&&raw.length>=3&&raw.length<=24&&raw.every(p=>p&&
@@ -13,6 +14,11 @@ function validPolygon(raw:unknown){
 /** Authenticated agent / customer organization scope must be established by caller.
  * Do not infer grants from payment receipts or from nearby motion events. */
 export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:ModuleScope,now=Date.now()):Promise<LocalBinding[]>{
+ return loadLocalPdvGrants(admin,scope,now,false);
+}
+// Private purpose switch: only the dedicated ready-media reader may request
+// a historical window. Capture workers always use the public capture export.
+async function loadLocalPdvGrants(admin:SupabaseClient,scope:ModuleScope,now:number,readHistorical:boolean):Promise<LocalBinding[]>{
  if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!uuid.test(scope.organizationId)||
    !scope.cameraIds.length||scope.cameraIds.length>32||scope.cameraIds.some(c=>!uuid.test(c)))return [];
  try{
@@ -39,8 +45,11 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
     admin.from("agents").select("id").eq("id",m.agent_id).eq("organization_id",scope.organizationId).eq("site_id",m.site_id).neq("status","disabled").maybeSingle(),
    ]);
    if([camera,zone,rights,link,agent].some(r=>r.error)||camera.data?.pairing_status!=="paired"||!link.data||!agent.data||
-    !zone.data||zone.data.zone_type!=="service"||!validPolygon(zone.data.polygon)||rights.data?.monitoring_allowed!==true||
-    rights.data.plan_code!=="intensive"||rights.data.clip_enabled!==true)continue;
+    !zone.data||zone.data.zone_type!=="service"||!validPolygon(zone.data.polygon)||!rights.data)continue;
+   const active=rights.data.monitoring_allowed===true&&rights.data.plan_code==="intensive"&&rights.data.clip_enabled===true;
+   const historicalWindow=readHistorical&&rights.data.monitoring_allowed===false
+    ?await loadHistoricalEvidenceWindow(admin,scope.organizationId,b.camera_id,now):null;
+   if(!active&&historicalWindow?.plan_code!=="intensive")continue;
    const profile=await admin.from("camera_profiles").select("id").eq("id",zone.data.camera_profile_id)
     .eq("organization_id",scope.organizationId).eq("camera_id",b.camera_id).eq("is_active",true).maybeSingle();
    if(profile.error)continue;
@@ -55,6 +64,16 @@ export async function loadLocalPdvCaptureGrants(admin:SupabaseClient,scope:Modul
     effectivePolygon=mapped.data[0]?.polygon;
    }
    try{parseTemporalZone(String(effectiveProfile),String(b.zone_id),effectivePolygon);}catch{continue;}
+   if(historicalWindow){
+    const start=Math.max(Date.parse(m.activated_at),Date.parse(historicalWindow.period_start));
+    const end=Date.parse(historicalWindow.capture_end);
+    if(!Number.isFinite(start)||start>=end)continue;
+    out.push({organizationId:scope.organizationId,agentId:m.agent_id,moduleId:m.id,provider:m.provider,
+      branchCode:m.branch_code,terminalId:b.terminal_id,cameraId:b.camera_id,zoneId:b.zone_id,
+      captureStartedAt:new Date(start).toISOString(),captureEndsAt:historicalWindow.capture_end,
+      salesVisibleFrom:m.sales_visible_from,historicalWindow:{...historicalWindow,period_start:new Date(start).toISOString()}});
+    continue;
+   }
    let periodStart=Date.parse(rights.data.period_starts_at??"");
    // An early confirmed payment may roll the subscription forward while
    // monitoring is still authorized under the already granted courtesy.
@@ -133,4 +152,25 @@ export async function authorizeLocalPdvClip(admin:SupabaseClient,organizationId:
   const paid=Date.parse(receipt.data.sale_received_at);
   return Number.isFinite(paid)&&(!grant.salesVisibleFrom||paid>=Date.parse(grant.salesVisibleFrom));
  }catch{return false;}
+}
+
+
+// ONLY for authenticated GETs of already-ready fiscal media. No grants are
+// returned to a caller and no capture, inference or recovery is enabled.
+export async function authorizeLocalPdvClipForRead(admin:SupabaseClient,organizationId:string,clip:{
+ local_module_id:string;agent_id:string;camera_id:string;zone_id:string;branch_code:string;terminal_id:string;sale_id:string;
+ requested_start_at:string;requested_end_at:string;ready_at:string|null;expires_at:string;
+},now=Date.now()):Promise<number|null>{
+ try{
+  const grants=await loadLocalPdvGrants(admin,{organizationId,agentId:clip.agent_id,cameraIds:[clip.camera_id],includeOnii:true},now,true);
+  const grant=grants.find(g=>localGrantMatches([g],clip));
+  if(!grant)return null;
+  const receipt=await admin.from("agent_pdv_receipts").select("sale_received_at").eq("module_id",grant.moduleId)
+   .eq("sale_id",clip.sale_id).eq("terminal_id",grant.terminalId).maybeSingle();
+  if(receipt.error||!receipt.data)return null;
+  const paid=Date.parse(receipt.data.sale_received_at);
+  if(!Number.isFinite(paid)||(grant.salesVisibleFrom&&!(paid>=Date.parse(grant.salesVisibleFrom))))return null;
+  if(grant.historicalWindow)return historicalClipDeadline(grant.historicalWindow,clip,receipt.data.sale_received_at,now);
+  return Date.parse(clip.expires_at)>now?Date.parse(clip.expires_at):null;
+ }catch{return null;}
 }

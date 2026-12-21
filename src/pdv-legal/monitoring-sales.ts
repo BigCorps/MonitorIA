@@ -1,3 +1,4 @@
+import {loadHistoricalEvidenceWindow,type HistoricalEvidenceWindow} from "@/src/lib/historical-evidence-window";
 import type {LocalFiscalDetails} from "../pdv/local-fiscal-details";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { isAuthorizedPdvTerminal } from "@/src/pdv-legal/authorized-terminals";
@@ -224,6 +225,8 @@ export async function loadPdvMonitoringSales(input: Readonly<{
   /** On explicit numbered jumps, return a bounded chronological prefix of lightweight fiscal records. */
   timelinePrefixLimit?: number;
   scopeOnly?: boolean;
+  /** Authenticated evidence views only; never an operational/capture decision. */
+  historicalEvidence?: boolean;
   /** Count the authorized range after its fiscal stream is exhausted. */
   countOnly?: boolean;
   exportRange?: boolean;
@@ -342,12 +345,21 @@ export async function loadPdvMonitoringSales(input: Readonly<{
     e.monitoring_allowed===true &&
     (!e.capture_ends_at || Date.parse(String(e.capture_ends_at))>nowForRights))
     .map(e=>String(e.camera_id)));
+  const historical=new Map<string,HistoricalEvidenceWindow>();
+  if(input.historicalEvidence){
+    await Promise.all(entitlements.data.filter(e=>e.monitoring_allowed===false).map(async e=>{
+      const id=String(e.camera_id);
+      if(!valid.data!.some(c=>String(c.id)===id&&c.pairing_status==="paired"))return;
+      const w=await loadHistoricalEvidenceWindow(admin,organizationId,id,nowForRights);
+      if(w?.plan_code==="intensive")historical.set(id,w);
+    }));
+  }
   // Fiscal history is stored independently from the RTMP connection.
   // Show only authorized, paired cameras while their entitlement is valid.
   // Camera status/lastFrameAt still controls *visual* evidence elsewhere.
   const authorizedCameras=new Map(valid.data.filter(camera=>
     camera.pairing_status==="paired" &&
-    activeEntitlements.has(String(camera.id))
+    (activeEntitlements.has(String(camera.id)) || historical.has(String(camera.id)))
   ).map(camera=>[String(camera.id),String(camera.name)]));
   if(!authorizedCameras.size)return inactiveSnapshot();
 
@@ -362,6 +374,10 @@ export async function loadPdvMonitoringSales(input: Readonly<{
     .filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i);
   if(input.scopeOnly)return {connected:true,cameraIds:[...authorizedCameras.keys()],terminals,sales:[]};
   const {terminalFilter, fiscalFilter}=input;
+  const historicalBounds=<T extends {gte(column:string,value:string):T;lte(column:string,value:string):T}>(q:T,cameraId:string):T=>{
+    const w=historical.get(cameraId);
+    return w?q.gte("received_at",w.period_start).lte("received_at",w.capture_end):q;
+  };
   function applyFiscalFilter<T extends {eq(column: string, value: boolean): T}>(query: T): T {
     if(fiscalFilter==="cancelled")return query.eq("has_item_cancellation",true);
     if(fiscalFilter==="reversed")return query.eq("is_reversed",true);
@@ -410,7 +426,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
           .eq("pdv_sale_clips.status","ready").gt("pdv_sale_clips.expires_at",nowIso)
           .gte("received_at",effectiveFrom);
         if(visibleFrom)query=query.gte("opened_at",visibleFrom);
-        return applyFiscalFilter(query);
+        return applyFiscalFilter(historicalBounds(query,camera.cameraId));
       };
       type Row=SaleRow&{pdv_sale_clips?:unknown};
       const rows=async(query:PromiseLike<{data:unknown;error:unknown}>)=>{
@@ -449,7 +465,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         .eq("terminal_id",camera.terminalId)
         .gte("received_at",effectiveFrom).lt("received_at",toIso);
       if(visibleFrom)query=query.gte("opened_at",visibleFrom);
-      return applyFiscalFilter(query);
+      return applyFiscalFilter(historicalBounds(query,camera.cameraId));
     };
     // A contagem usa as mesmas permissões e limites temporais da listagem,
     // mas não transfere registros, imagens nem cupons para calcular o total.
@@ -460,7 +476,7 @@ export async function loadPdvMonitoringSales(input: Readonly<{
         .eq("terminal_id",camera.terminalId)
         .gte("received_at",startIso).lt("received_at",toIso);
       if(visibleFrom)countQuery=countQuery.gte("opened_at",visibleFrom);
-      const {count,error}=await applyFiscalFilter(countQuery);
+      const {count,error}=await applyFiscalFilter(historicalBounds(countQuery,camera.cameraId));
       return error||typeof count!=="number"?null:count;
     }
     if(input.completeReportRange){

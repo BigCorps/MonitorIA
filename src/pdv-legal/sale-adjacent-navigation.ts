@@ -58,14 +58,14 @@ export async function loadAdjacentPdvSales(input:{
     return {previous:project(past?.sales[0]),next:project(future?.sales[0])};
   }
   const older=loadPdvMonitoringSales({
-    organizationId,selectedCameraIds:[current.cameraId],
+    organizationId,historicalEvidence:true,selectedCameraIds:[current.cameraId],
     fromIso:new Date(at-MAX_WINDOW_MS+1).toISOString(),
     toIso:new Date(at+1).toISOString(),
     sortDirection:"descending",
   });
   const futureTo=Math.min(now+60_000,at+MAX_WINDOW_MS);
   const newer=futureTo>at?loadPdvMonitoringSales({
-    organizationId,selectedCameraIds:[current.cameraId],
+    organizationId,historicalEvidence:true,selectedCameraIds:[current.cameraId],
     fromIso:new Date(at).toISOString(),
     toIso:new Date(futureTo).toISOString(),
     sortDirection:"ascending",
@@ -105,7 +105,7 @@ export async function loadFilteredAdjacentPdvSales(input:{
    if(sales.length!==p.sales.length)return none;
    tail=p.nextCursor;
   }else{
-   const p=await loadPdvMonitoringSales({organizationId,selectedCameraIds:cameraIds,fromIso:window.from,toIso:window.to,terminalFilter:terminal,fiscalFilter:fiscal,timelinePage:true,timelinePrefixLimit:100,cursor});
+   const p=await loadPdvMonitoringSales({organizationId,historicalEvidence:true,selectedCameraIds:cameraIds,fromIso:window.from,toIso:window.to,terminalFilter:terminal,fiscalFilter:fiscal,timelinePage:true,timelinePrefixLimit:100,cursor});
    if(!p.connected||p.reviewScope==="recent_only")return none;
    sales=p.sales;tail=p.nextCursor??null;
   }
