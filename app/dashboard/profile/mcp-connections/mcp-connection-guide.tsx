@@ -150,15 +150,14 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
     {
       id: "claude" as const,
       title: "Claude",
-      subtitle: "Conector personalizado remoto",
-      note: "Claude aceita Streamable HTTP, OAuth, DCR e também credenciais estáticas quando necessário.",
-      href: "https://claude.ai/settings/connectors",
+      subtitle: "Conector oficial no diretório do Claude",
+      note: "Não é necessário adicionar um conector personalizado nem copiar a URL. Você pode revogar o acesso nesta página.",
+      href: "https://claude.ai/directory/monitoria",
       steps: [
-        "Abra Settings → Connectors.",
-        "Clique em Add custom connector.",
-        "Informe um nome e cole a URL da MonitorIA.",
-        "Clique em Add e depois em Connect.",
-        "Faça login, selecione as organizações e autorize.",
+        "Clique em Conectar ao Claude e entre na sua conta do Claude.",
+        "Na página da MonitorIA, escolha Conectar ou Instalar (Connect ou Install).",
+        "Entre na MonitorIA, escolha as empresas que deseja consultar e autorize o acesso.",
+        "Volte ao Claude e faça uma pergunta sobre a sua operação.",
       ],
     },
     {
@@ -197,11 +196,11 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
       <section className={styles.platformSection}>
         <div className={styles.sectionTitle}>
           <div>
-            <span>CONEXÃO MANUAL</span>
+            <span>COMO CONECTAR</span>
             <h2>Plataformas disponíveis</h2>
           </div>
           <small>
-            A aprovação nos diretórios não é necessária para os testes privados.
+            Escolha seu assistente e siga as instruções de conexão.
           </small>
         </div>
 
@@ -221,7 +220,9 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
                   <h3>{platform.title}</h3>
                   <p>{platform.subtitle}</p>
                 </div>
-                <span className={styles.availableBadge}>TESTE PRIVADO</span>
+                <span className={styles.availableBadge}>
+                  {platform.id === "claude" ? "OFICIAL" : "TESTE PRIVADO"}
+                </span>
               </header>
 
               <ol>
@@ -236,16 +237,23 @@ export function McpConnectionGuide({ mcpUrl }: { mcpUrl: string }) {
               <div className={styles.platformNote}>{platform.note}</div>
 
               <div className={styles.platformActions}>
-                <button
-                  type="button"
-                  onClick={() => copy(mcpUrl, `${platform.id}-url`)}
+                {platform.id !== "claude" && (
+                  <button
+                    type="button"
+                    onClick={() => copy(mcpUrl, `${platform.id}-url`)}
+                  >
+                    {copied === `${platform.id}-url`
+                      ? "URL copiada"
+                      : "Copiar URL"}
+                  </button>
+                )}
+                <a
+                  href={platform.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={platform.id === "claude" ? { gridColumn: "1 / -1" } : undefined}
                 >
-                  {copied === `${platform.id}-url`
-                    ? "URL copiada"
-                    : "Copiar URL"}
-                </button>
-                <a href={platform.href} target="_blank" rel="noreferrer">
-                  Abrir {platform.title}
+                  {platform.id === "claude" ? "Conectar ao Claude" : `Abrir ${platform.title}`}
                 </a>
               </div>
             </article>
