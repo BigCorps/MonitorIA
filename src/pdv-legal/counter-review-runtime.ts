@@ -161,8 +161,16 @@ async function runCounterReviewForOrganization(org:string|undefined){
      if(trial.accepted){
       if((await receipt())?.fiscal.revision!==before?.fiscal.revision)throw Error("counter_receipt_changed");
       usage={providerCalls:0,status:"not_called",source:"decisions_v1"};
-      await trial.compare(null);
-      return {status:await finish(trial.accepted,trial.snapshots,null)?"done":"unavailable"};
+      const saved=await finish(trial.accepted,trial.snapshots,null);
+      // finish can acknowledge a stored review without publishing it to the sale.
+      if(saved){
+       const publication=await admin.from("pdv_counter_review_runs").select("published_at,visible_items")
+        .eq("organization_id",org).eq("clip_id",job.clip_id).eq("source_digest",job.source_digest)
+        .eq("source_video_sha256",job.source_video_sha256).eq("state","done")
+        .abortSignal(AbortSignal.timeout(1200)).maybeSingle().then(r=>r.error?null:r.data,()=>null);
+       await trial.compare(null,null,publication?.published_at?publication.visible_items:null);
+      }
+      return {status:saved?"done":"unavailable"};
      }
     }
    }

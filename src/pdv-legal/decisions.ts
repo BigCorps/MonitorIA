@@ -21,7 +21,7 @@ const ticket = z
   .object({
     id: z.string().uuid(),
     mode: z.enum(["compare", "route"]),
-    rates: z.object({ input: price, cached: price, write: price, output: price }).strict(),
+    rates: z.object({ input: price, cached: price, write: price, output: z.literal(0) }).strict(),
   })
   .strict();
 type Scope = {
@@ -124,10 +124,11 @@ export async function tryDecision(db: SupabaseClient, s: Scope) {
       rates = permit.rates;
     const cached = u?.input_tokens_details.cached_tokens ?? 0,
       written = u?.input_tokens_details.cache_write_tokens ?? 0;
+    // Long-context pricing applies to the entire input, including cache reads and writes.
+    const inputMultiplier = u && u.input_tokens > 272_000 ? 2 : 1;
     const estimatedCostUsd = u
-      ? ((u.input_tokens - cached - written) * rates.input +
-          cached * rates.cached +
-          written * rates.write +
+      ? (((u.input_tokens - cached - written) * rates.input + cached * rates.cached + written * rates.write) *
+          inputMultiplier +
           u.output_tokens * rates.output) /
         1e6
       : null;
@@ -150,6 +151,7 @@ export async function tryDecision(db: SupabaseClient, s: Scope) {
       latencyMs,
       usage: u ?? null,
       estimatedCostUsd,
+      inputMultiplier: u ? inputMultiplier : null,
       reason,
       count,
       prior: s.prior,
@@ -175,7 +177,7 @@ export async function tryDecision(db: SupabaseClient, s: Scope) {
       accepted,
       snapshots: verified?.snapshots ?? [],
       active: active !== "denied",
-      compare: async (luna: number | null, contextual: number | null = null) =>
+      compare: async (luna: number | null, contextual: number | null = null, publishedCount: number | null = null) =>
         write({
           comparison: {
             luna,
@@ -183,7 +185,7 @@ export async function tryDecision(db: SupabaseClient, s: Scope) {
             fallback: accepted === null,
             agrees: luna === null || count === null ? null : luna === count,
             contextAgrees: contextual === null || count === null ? null : contextual === count,
-            lunaAvoided: accepted === null ? 0 : 1,
+            lunaAvoided: accepted !== null && publishedCount === accepted ? 1 : 0,
           },
         }),
     };

@@ -139,6 +139,7 @@ export async function POST(request:NextRequest){
    const running=await admin.from("pdv_local_luna_reviews").update({status:"running"}).eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org)
      .eq("permit_id",input.permitId).eq("video_sha256",input.videoSha256).eq("zone_sha256",zoneHash).eq("status","reserved").gt("expires_at",now).select("clip_id").maybeSingle();
    if(running.error||!running.data)return reply({ok:false,error:"permit_changed"},409);
+   let recordComparison:((saved:boolean)=>Promise<boolean>)|undefined;
    let diagnostic:Record<string,unknown>={status:"inconclusive",reason:"review_failed",providerCalls:1};
    try{
     const coverage={sessionComplete:false,maximumGapMs:gap};
@@ -152,11 +153,10 @@ export async function POST(request:NextRequest){
     const qwen=local?.status==="candidate"&&Number.isSafeInteger(local.candidateCount)?Number(local.candidateCount):null;
     const scope={organizationId:org,branchCode:clip.data.branch_code,terminalId:clip.data.terminal_id,saleId:clip.data.sale_id};
     const before=v4&&decisionsEnabled()&&["candidate","inconclusive"].includes(local?.status)?await readV4Receipt(admin,scope).catch(()=>null):null;
-    const resolved=matchesPaidFiscalCount(before?.fiscal,qwen);
-    const trial=before&&!resolved?await tryDecision(admin,{org,camera,clip:input.clipId,hash:input.videoSha256,flow:"v4",prior:qwen,fiscal:before.fiscal,
+    const trial=before?await tryDecision(admin,{org,camera,clip:input.clipId,hash:input.videoSha256,flow:"v4",prior:qwen,fiscal:before.fiscal,
       images,frames,duration,complete:duration>=Date.parse(clip.data.requested_end_at)-started}):null;
     if(trial&&!trial.active){diagnostic.providerCalls=0;throw Error("review_revoked");}
-    const firstRequest=resolved||trial?.accepted?Promise.resolve(null):analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:clip.data.zone_id,branchId:clip.data.branch_code,terminalId:clip.data.terminal_id,
+    const firstRequest=trial?.accepted?Promise.resolve(null):analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:camera,sessionId:input.clipId,zoneId:clip.data.zone_id,branchId:clip.data.branch_code,terminalId:clip.data.terminal_id,
       startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:v4?40000:75000,maxOutputTokens:4096});
     const independent=result.data.engine_revision==="hybrid-v3"?reviewLocalLunaCounter(images,frames):Promise.resolve(null);
     const [reviewResult,counterResult]=await Promise.allSettled([firstRequest,independent]);
@@ -170,7 +170,7 @@ export async function POST(request:NextRequest){
      const luna=first&&first.possibleItems>0?first.possibleItems:null;
      const receipt=await readV4Receipt(admin,scope);
      const confirmed=trial?.accepted??null;
-     const contextualRequired=!resolved&&!confirmed&&requiresContextualReview({fiscal:receipt?.fiscal??null,qwen,qwenLimited:local?.countLimited!==false||!Array.isArray(local?.uncertainties)||local.uncertainties.length!==0,
+     const contextualRequired=!confirmed&&requiresContextualReview({fiscal:receipt?.fiscal??null,qwen,qwenLimited:local?.countLimited!==false||!Array.isArray(local?.uncertainties)||local.uncertainties.length!==0,
        luna,lunaLimited:review?.status!=="completed"||first?.uncertainTracks!==0||!observation||observation.uncertainties.length>0,simultaneous:sameCallSnapshot});
      const prepared=receipt&&contextualRequired?await expandedSamples:null;
      const wide=prepared&&expanded&&await exclusiveCheckoutWindow(admin,org,clip.data,expanded)?prepared:null;
@@ -180,10 +180,10 @@ export async function POST(request:NextRequest){
      // A newly synchronized competing receipt invalidates expanded attribution.
      const wideStillExclusive=!wide||!!expanded&&await exclusiveCheckoutWindow(admin,org,clip.data,expanded);
      const observed=(wideStillExclusive?contextualObservedCount(contextual?.observation,contextualImages.length):null)??luna??qwen;
-     await trial?.compare(luna,contextual?.count??null);
-     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:confirmed??(matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,sameCallSnapshot)?sameCallSnapshot:luna),contextualRequired,contextualCount:wideStillExclusive?contextual?.count??null:null,observedCount:observed,receiptUnchanged:(!(confirmed||resolved)||before?.fiscal.revision===receipt.fiscal.revision)&&fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
+     const final=receipt?finalizeV4Sale({fiscal:receipt.fiscal,independentCount:confirmed??(matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,sameCallSnapshot)?sameCallSnapshot:luna),contextualRequired,contextualCount:wideStillExclusive?contextual?.count??null:null,observedCount:observed,receiptUnchanged:(!confirmed||before?.fiscal.revision===receipt.fiscal.revision)&&fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:clip.data.part_count===1}):null;
      const firstCost=review?.usage?.estimatedCostUsd??null,contextCost=contextual?.usage.estimatedCostUsd??null;
-     const usage={providerCalls:confirmed||resolved?0:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:confirmed||resolved?0:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null};
+     const usage={providerCalls:confirmed?0:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:confirmed?0:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null};
+     if(trial)recordComparison=saved=>trial.compare(luna,contextual?.count??null,saved&&final?.state==="compatible"?final.found:null);
      diagnostic={...(confirmed?{decisionSnapshots:trial?.snapshots}:{}),status:final&&final.state!=="unverified"?"completed":"inconclusive",reason:final?null:"receipt_unavailable",firstCount:luna,secondCount:contextual?.count??null,usage,
        qwenCount:qwen,sameCallSnapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualReason:!wideStillExclusive?"competing_receipt":contextual?.reason??null,contextualScope:contextual?(wide?"expanded_checkout":"primary"):null,expandedCheckout:wide&&expanded?{profileId:expanded.profileId,zoneIds:expanded.zoneIds,polygon:expanded.polygon,frameOffsets:wide.offsets,exclusiveFiscalWindow:wideStillExclusive}:null,final,
        frameOffsets:frames.map(f=>({evidenceId:f.evidenceId,offsetMs:f.offsetMs})),preliminary:!final||final.state==="unverified"};
@@ -205,6 +205,7 @@ export async function POST(request:NextRequest){
    }catch{}
    const saved=await admin.from("pdv_local_luna_reviews").update({status:diagnostic.status==="completed"?"completed":"inconclusive",report:diagnostic})
     .eq("clip_id",input.clipId).eq("agent_id",agent).eq("organization_id",org).eq("permit_id",input.permitId).eq("status","running").select("clip_id").maybeSingle();
+   await recordComparison?.(!saved.error&&!!saved.data);
    return saved.error||!saved.data?reply({ok:false,error:"review_save_failed"},503):reply({ok:true,status:diagnostic.status});
   }
   if(input.action==="complete"){

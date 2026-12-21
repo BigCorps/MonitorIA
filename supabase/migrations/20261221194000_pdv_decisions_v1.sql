@@ -11,12 +11,35 @@ create table private.pdv_decision_pilots (
  max_calls integer not null check(max_calls between 1 and 1000),
  used integer not null default 0 check(used between 0 and max_calls),
  -- USD per million tokens, provided only after validating account pricing.
- rates jsonb not null,
+ rates jsonb not null check (
+  jsonb_typeof(rates)='object' and rates ?& array['input','cached','write','output']
+  and rates - array['input','cached','write','output']='{}'::jsonb
+  and jsonb_typeof(rates->'input')='number' and jsonb_typeof(rates->'cached')='number'
+  and jsonb_typeof(rates->'write')='number' and rates->'output'='0'::jsonb
+  and least((rates->>'input')::numeric,(rates->>'cached')::numeric,(rates->>'write')::numeric)>0
+  and greatest((rates->>'input')::numeric,(rates->>'cached')::numeric,(rates->>'write')::numeric)<=100000
+ ),
  unique nulls not distinct (organization_id,camera_id,module_id,branch_code,terminal_id)
 );
 alter table private.pdv_decision_pilots enable row level security;
 revoke all on private.pdv_decision_pilots from public,anon,authenticated,service_role;
 grant select,update(used) on private.pdv_decision_pilots to service_role;
+
+-- One shared authorization window. Reserve the full approved per-attempt
+-- allowance even on timeout or lost acknowledgement. No automatic refill.
+create table private.pdv_decision_budget (
+ singleton boolean primary key default true check(singleton),
+ starts_at timestamptz not null, ends_at timestamptz not null,
+ check(ends_at>starts_at and ends_at<=starts_at+interval '24 hours'),
+ max_calls integer not null check(max_calls>0),
+ used integer not null default 0 check(used between 0 and max_calls),
+ max_usd numeric(16,8) not null check(max_usd>0 and max_usd<'Infinity'::numeric),
+ attempt_usd numeric(16,8) not null check(attempt_usd>0 and attempt_usd<=max_usd),
+ reserved_usd numeric(16,8) not null default 0 check(reserved_usd between 0 and max_usd)
+);
+alter table private.pdv_decision_budget enable row level security;
+revoke all on private.pdv_decision_budget from public,anon,authenticated,service_role;
+grant select,update(used,reserved_usd) on private.pdv_decision_budget to service_role;
 
 create table public.pdv_decision_runs (
  id uuid primary key default gen_random_uuid(), pilot_id uuid not null,
@@ -38,15 +61,37 @@ declare
  sale text;
  ticket uuid;
  source text;
+ budget private.pdv_decision_budget%rowtype;
+ in_scope boolean;
+ existing boolean;
 begin
  select * into c from public.pdv_sale_clips
- where id=p_clip and organization_id=p_org and camera_id=p_camera and content_sha256=p_hash
- and status='ready' and part_index=0 and expires_at>clock_timestamp();
- if not found then return '{"denied":true}'::jsonb; end if;
- if p_run is null and not exists(select 1 from private.pdv_decision_pilots p
-  where p.organization_id=p_org and p.camera_id=p_camera and p.module_id is not distinct from c.local_module_id
-  and p.terminal_id=c.terminal_id and p.branch_code=c.branch_code and p_flow=any(p.flows) and p.enabled)
- then return null; end if;
+ where id=p_clip and organization_id=p_org and camera_id=p_camera;
+ existing:=p_run is not null and exists(select 1 from public.pdv_decision_runs
+  where id=p_run and clip_id=p_clip and flow=p_flow);
+ if p_run is not null and not existing then return null; end if;
+ select * into pilot from private.pdv_decision_pilots
+ where organization_id=p_org and camera_id=p_camera and module_id is not distinct from c.local_module_id
+ and terminal_id=c.terminal_id and branch_code=c.branch_code and p_flow=any(flows)
+ and enabled and account_verified and privacy_verified and starts_at<=c.requested_start_at
+ and c.requested_end_at<=clock_timestamp() and c.estimated_start is false
+ and (mode='compare' or (p_covered and p_flow<>'context')) for update;
+ in_scope:=found and pilot.ends_at>clock_timestamp()+interval '5 seconds';
+ if not in_scope and not existing then return null; end if;
+ if in_scope then
+  select * into budget from private.pdv_decision_budget
+   where starts_at<=c.requested_start_at and ends_at>clock_timestamp()+interval '5 seconds' for update;
+  in_scope:=found and budget.ends_at>clock_timestamp()+interval '5 seconds'
+   and pilot.ends_at>clock_timestamp()+interval '5 seconds';
+  if not existing and (not in_scope or pilot.used>=pilot.max_calls or budget.used>=budget.max_calls
+    or budget.reserved_usd+budget.attempt_usd>budget.max_usd) then return null; end if;
+  -- Conservative envelope: two million input tokens at the most expensive
+  -- configured rate, including the 2x long-context multiplier.
+  if not existing and budget.attempt_usd<4*greatest((pilot.rates->>'input')::numeric,(pilot.rates->>'cached')::numeric,
+    (pilot.rates->>'write')::numeric) then return null; end if;
+ end if;
+ if c.id is null or c.content_sha256 is distinct from p_hash or p_hash is null or c.status<>'ready'
+    or c.part_index<>0 or c.expires_at<=clock_timestamp() then return '{"denied":true}'::jsonb; end if;
  select e.access_source into source from public.resolve_camera_entitlement(p_camera) e
   join public.cameras cam on cam.id=e.camera_id and cam.organization_id=e.organization_id
   join public.agents a on a.id=c.agent_id and a.organization_id=e.organization_id and a.site_id=cam.site_id
@@ -73,19 +118,16 @@ begin
   if p_flow='counter' and (c.part_count<>1 or not exists(select 1 from public.pdv_counter_review_runs r where r.clip_id=p_clip
    and r.organization_id=p_org and r.state='running' and not r.is_test and r.source_video_sha256=p_hash)) then return '{"denied":true}'::jsonb; end if;
  end if;
- select * into pilot from private.pdv_decision_pilots
- where organization_id=p_org and camera_id=p_camera and module_id is not distinct from c.local_module_id
- and terminal_id=c.terminal_id and branch_code=c.branch_code and p_flow=any(flows)
- and enabled and account_verified and privacy_verified and starts_at<=c.requested_start_at
- and c.requested_end_at<=clock_timestamp() and c.estimated_start is false for update;
- if not found or (pilot.mode='route' and (p_covered is not true or p_flow='context')) or pilot.ends_at<=clock_timestamp()+interval '5 seconds' then return null; end if;
+ -- Revoking Decisions alone restores the original flow. Fiscal checks above
+ -- still apply to every linked request already in flight.
+ if not in_scope then return null; end if;
  sale:=encode(sha256(convert_to(jsonb_build_array(p_org,c.local_module_id,c.branch_code,c.terminal_id,c.sale_id)::text,'UTF8')),'hex');
  if p_run is null then
-  if pilot.used>=pilot.max_calls then return null; end if;
   insert into public.pdv_decision_runs(pilot_id,flow,sale_digest,clip_id) values(pilot.id,p_flow,sale,p_clip)
    on conflict do nothing returning id into ticket;
   if ticket is null then return null; end if;
   update private.pdv_decision_pilots set used=used+1 where id=pilot.id;
+  update private.pdv_decision_budget set used=used+1,reserved_usd=reserved_usd+attempt_usd where singleton;
  else
   select id into ticket from public.pdv_decision_runs where id=p_run and pilot_id=pilot.id and flow=p_flow and clip_id=p_clip and sale_digest=sale;
   if not found then return null; end if;

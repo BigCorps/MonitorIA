@@ -115,6 +115,7 @@ async function single(db:SupabaseClient,s:MultipartScope,c:Clip,zone:Zone){
  if(permit.error||!permit.data)return "permit_unavailable";
  const running=await db.from("pdv_local_luna_reviews").update({status:"running"}).eq("clip_id",c.id).eq("agent_id",s.agent).eq("organization_id",org).eq("permit_id",permit.data).eq("status","reserved").gt("expires_at",new Date().toISOString()).select("clip_id").maybeSingle();
  if(running.error||!running.data)return "permit_changed";
+ let recordComparison:((saved:boolean)=>Promise<boolean>)|undefined;
  let diagnostic:Record<string,unknown>={status:"inconclusive",reason:"review_failed",routing:"luna_after_30_minutes"};
  try{
   const started=Date.parse(c.requested_start_at),duration=Math.round(Number(c.actual_duration_seconds)*1000);
@@ -139,16 +140,17 @@ async function single(db:SupabaseClient,s:MultipartScope,c:Clip,zone:Zone){
   const confirmed=trial?.accepted??null;
   const contextualRequired=!confirmed&&needsContext;
   const contextual=contextualRequired?await reviewV4WithReceipt(images,receipt,"primary",s.scopes.some(x=>x.terminalId!==c.terminal_id)):null;
-  await trial?.compare(luna,contextual?.count??null);
   const current=await readV4Receipt(db,receiptScope(c));
   const latest=await db.from("pdv_sale_clips").select(columns).eq("id",c.id).eq("organization_id",org).maybeSingle();
   const latestScope=await loadScope(db,s.agent,s.camera);
   const unchanged=!latest.error&&!!latest.data&&sameSource(latest.data,c)&&!!latestScope&&clipMatchesLocalCheckout(latestScope.scopes,latest.data)&&latestScope.zones.get(c.zone_id)?.zoneHash===zone.zoneHash;
   const final=finalizeV4Sale({fiscal:receipt.fiscal,independentCount:confirmed??(matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna),contextualRequired,contextualCount:contextual?.count??null,observedCount:contextualObservedCount(contextual?.observation,images.length)??luna??qwen,receiptUnchanged:current?.fiscal.revision===receipt.fiscal.revision,completeVideo:unchanged});
   const firstCost=review?.usage?.estimatedCostUsd??null,contextCost=contextual?.usage.estimatedCostUsd??null;
+  if(trial)recordComparison=saved=>trial.compare(luna,contextual?.count??null,saved&&final?.state==="compatible"?final.found:null);
   diagnostic={...(confirmed?{decisionSnapshots:trial?.snapshots}:{}),status:final.state==="unverified"?"inconclusive":"completed",reason:null,routing:"luna_after_30_minutes",qwenCount:qwen,firstCount:luna,secondCount:contextual?.count??null,sameCallSnapshot:snapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualScope:contextual?"primary":null,final,frameOffsets:frames,usage:{providerCalls:confirmed&&!overdue?0:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:confirmed&&!overdue?0:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null},preliminary:final.state==="unverified"};
  }catch{/* One paid permit, never repeat after ambiguous provider transport. */}
  const saved=await db.from("pdv_local_luna_reviews").update({status:diagnostic.status==="completed"?"completed":"inconclusive",report:diagnostic}).eq("clip_id",c.id).eq("organization_id",org).eq("agent_id",s.agent).eq("permit_id",permit.data).eq("status","running").select("clip_id").maybeSingle();
+ await recordComparison?.(!saved.error&&!!saved.data);
  return saved.error||!saved.data?"save_failed":String(diagnostic.status);
 }
 async function multipart(db:SupabaseClient,s:MultipartScope,id:string){

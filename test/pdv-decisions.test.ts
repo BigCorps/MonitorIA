@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import type { SupabaseClient } from "@supabase/supabase-js";
 register(new URL("./support/server-only-conditions.mjs", import.meta.url));
@@ -33,7 +34,7 @@ const scope = {
 const permit = {
   id: "00000000-0000-4000-8000-000000000001",
   mode: "route",
-  rates: { input: 2, output: 8, cached: 1, write: 3 },
+  rates: { input: 0.1, output: 0, cached: 0.01, write: 0.125 },
 };
 const usage = {
   input_tokens: 100,
@@ -163,10 +164,25 @@ test("private pilot, blind choice, corroboration, fallback and accounting", asyn
   assert.equal(hit?.accepted, 3);
   assert.equal(hit?.snapshots.length, 2);
   await hit?.compare(null);
-  assert.equal((writes[0]!.metrics as { estimatedCostUsd: number }).estimatedCostUsd, 0.000275);
-  assert.equal((writes[1]!.comparison as { lunaAvoided: number }).lunaAvoided, 1);
+  const usd = (i: number) => (writes[i]!.metrics as { estimatedCostUsd: number }).estimatedCostUsd;
+  assert.ok(Math.abs(usd(0) - 0.000009225) < 1e-14); // 85 normal + 10 reads + 5 writes, free output
+  assert.equal((writes[1]!.comparison as { lunaAvoided: number }).lunaAvoided, 0);
+  await hit?.compare(null, null, 2);
+  assert.equal((writes[2]!.comparison as { lunaAvoided: number }).lunaAvoided, 0);
+  await hit?.compare(null, null, 3);
+  assert.equal((writes[3]!.comparison as { lunaAvoided: number }).lunaAvoided, 1);
   assert.equal((await tryDecision(db, { ...scope, fiscal: { ...fiscal, registeredUnits: 9 } }))?.accepted, null);
   assert.equal(requests[0], requests[1]);
+  const original = response;
+  for (const input_tokens of [272000, 272001]) {
+    const index = writes.length;
+    response = (b) =>
+      Response.json({ ...reply(b), usage: { ...usage, input_tokens, total_tokens: input_tokens + 10 } });
+    await tryDecision(db, scope);
+    const expected = (((input_tokens - 15) * 0.1 + 0.1 + 0.625) * (input_tokens === 272000 ? 1 : 2)) / 1e6;
+    assert.ok(Math.abs(usd(index) - expected) < 1e-14);
+  }
+  response = original;
   for (const flow of ["counter", "overdue", "joint", "multipart", "multipart_overdue", "context"] as const)
     assert.equal((await tryDecision(db, { ...scope, flow }))?.accepted ?? null, flow === "context" ? null : 3);
   mode = "compare";
@@ -282,8 +298,13 @@ test("multipart V4 uses the real review transition and preserves both paid fallb
   let status = "claimed",
     overdue = false,
     providerCalls: number | null = null;
+  let mode = "route",
+    scoped = true,
+    failSave = false,
+    changed = false;
+  const avoided: number[] = [];
   const db = {
-    rpc: () => ({ abortSignal: async () => ({ data: permit }) }),
+    rpc: () => ({ abortSignal: async () => ({ data: scoped ? { ...permit, mode } : null }) }),
     from: (table: string) => ({
       eq() {
         return this;
@@ -303,7 +324,12 @@ test("multipart V4 uses the real review transition and preserves both paid fallb
       abortSignal() {
         return this;
       },
-      update(patch: { status?: string; review_report?: { providerCalls: number } }) {
+      update(patch: {
+        comparison?: { lunaAvoided: number };
+        status?: string;
+        review_report?: { providerCalls: number };
+      }) {
+        if (patch.comparison) avoided.push(patch.comparison.lunaAvoided);
         if (patch.status) status = patch.status;
         if (patch.review_report) providerCalls = patch.review_report.providerCalls;
         return this;
@@ -312,21 +338,30 @@ test("multipart V4 uses the real review transition and preserves both paid fallb
         data:
           table === "pdv_sale_clips"
             ? rows
-            : [{ line_position: 1, product_name: "private-item", quantity: 3, is_cancelled: false }],
+            : [
+                {
+                  line_position: 1,
+                  product_name: changed && status === "reviewing" ? "changed" : "private-item",
+                  quantity: 3,
+                  is_cancelled: false,
+                },
+              ],
       }),
       maybeSingle: async () => ({
         data:
-          table === "pdv_sale_clips"
-            ? rows[0]
-            : table === "pdv_legal_sale_records"
-              ? { registered_units: 3, cancelled_units: 0, has_payment_record: true, is_reversed: false }
-              : table === "pdv_decision_runs"
-                ? permit
-                : {
-                    status,
-                    zone_id: zone,
-                    qwen_report: overdue ? { routing: "luna_after_30_minutes" } : { count: 1, allPartsSampled: true },
-                  },
+          table === "pdv_v4_multipart_results" && failSave && status === "completed"
+            ? null
+            : table === "pdv_sale_clips"
+              ? rows[0]
+              : table === "pdv_legal_sale_records"
+                ? { registered_units: 3, cancelled_units: 0, has_payment_record: true, is_reversed: false }
+                : table === "pdv_decision_runs"
+                  ? permit
+                  : {
+                      status,
+                      zone_id: zone,
+                      qwen_report: overdue ? { routing: "luna_after_30_minutes" } : { count: 1, allPartsSampled: true },
+                    },
       }),
     }),
   } as unknown as SupabaseClient;
@@ -362,6 +397,24 @@ test("multipart V4 uses the real review transition and preserves both paid fallb
   assert.deepEqual((await review()).body, { ok: true, status: "completed", final: "compatible" });
   assert.deepEqual(calls, ["decisions"]);
   assert.equal(providerCalls, 0);
+  assert.deepEqual(avoided, [1]);
+  failSave = true;
+  assert.notEqual((await review()).status, 200);
+  assert.equal(avoided.at(-1), 0);
+  failSave = false;
+  changed = true;
+  assert.equal((await review()).body.ok, true);
+  assert.equal(avoided.at(-1), 0);
+  changed = false;
+  mode = "compare";
+  await review();
+  assert.deepEqual(calls, ["decisions", "independent", "context"]);
+  assert.equal(avoided.at(-1), 0);
+  scoped = false;
+  await review();
+  assert.deepEqual(calls, ["independent", "context"]);
+  scoped = true;
+  mode = "route";
   clear = false;
   await review();
   assert.deepEqual(calls, ["decisions", "independent", "context"]);
@@ -374,4 +427,15 @@ test("multipart V4 uses the real review transition and preserves both paid fallb
   process.env.PDV_DECISIONS_ENABLED = "false";
   await review();
   assert.deepEqual(calls, ["independent", "context"]);
+});
+
+test("V4 retains the original Qwen permit check and skips the paid review only on an accepted decision", () => {
+  const route = readFileSync("app/api/pdv/local-inference/route.ts", "utf8");
+  assert.match(
+    route,
+    /matchesPaidFiscalCount\(fiscal\?\.fiscal,local\.candidateCount\)\)return reply\(\{ok:true,permitId:null\}/,
+  );
+  assert.match(route, /const firstRequest=trial\?\.accepted\?Promise\.resolve\(null\):analyzePdvTemporalSequence/);
+  assert.match(route, /const contextualRequired=!confirmed&&requiresContextualReview/);
+  assert.doesNotMatch(route, /const resolved=matchesPaidFiscalCount/);
 });

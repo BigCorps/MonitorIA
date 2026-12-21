@@ -46,14 +46,31 @@ test("one private, live, budgeted decision across review paths", async () => {
         )
       ).rows[0]!.r;
     assert.equal(await reserve(), null);
+    await db.exec("update pdv_sale_clips set status='expired'");
+    assert.equal(await reserve(), null, "missing scope cannot deny the original flow");
+    await db.exec("update pdv_sale_clips set status='ready'");
     await db.exec(`insert into private.pdv_decision_pilots(organization_id,camera_id,branch_code,terminal_id,flows,starts_at,ends_at,max_calls,rates,mode)
- values('${org}','${camera}','1','POS','{v4,overdue}',now()-interval '1 hour',now()+interval '1 hour',1,'{}','route');`);
+ values('${org}','${camera}','1','POS','{v4,overdue}',now()-interval '1 hour',now()+interval '1 hour',1,'{"input":0.10,"cached":0.01,"write":0.125,"output":0}','route');`);
     const set = (value: string) => db.exec("update private.pdv_decision_pilots set " + value);
     await assert.rejects(set("ends_at=starts_at+interval '25 hours'"));
+    await assert.rejects(set("rates=jsonb_set(rates,'{input}','0')"));
+    await assert.rejects(set("rates=jsonb_set(rates,'{output}','-1')"));
     await set("enabled=true");
     assert.equal(await reserve(), null);
     await set("privacy_verified=true,account_verified=true");
+    assert.equal(await reserve(), null, "no global budget");
+    await db.exec(`insert into private.pdv_decision_budget(starts_at,ends_at,max_calls,max_usd,attempt_usd)
+      values(now()-interval '1 hour',now()+interval '1 hour',1,0.50,0.49)`);
+    await db.exec("update cameras set allowed=false");
+    assert.equal(await reserve(), null, "insufficient budget cannot deny the original flow");
+    await db.exec("update private.pdv_decision_budget set attempt_usd=0.5");
     assert.equal(await reserve("v4", null, false), null);
+    await db.exec("update cameras set allowed=false");
+    await set("privacy_verified=false");
+    assert.equal(await reserve(), null);
+    await set("privacy_verified=true,ends_at=now()-interval '1 second'");
+    assert.equal(await reserve(), null);
+    await set("ends_at=now()+interval '1 hour'");
     await set("starts_at=now()");
     assert.equal(await reserve(), null);
     await set("starts_at=now()-interval '1 hour',terminal_id='other'");
@@ -69,21 +86,38 @@ test("one private, live, budgeted decision across review paths", async () => {
     const run = permits[0]!.id;
     assert.equal((await reserve("v4", run))?.id, run);
     await assert.rejects(set("enabled=false"));
+    await assert.rejects(db.exec("update private.pdv_decision_budget set max_usd=500"));
     await db.exec("reset role");
     await set("enabled=false");
     assert.equal(await reserve("v4", run), null);
+    await db.exec("update cameras set allowed=false");
+    assert.ok((await reserve("v4", run))?.denied, "a fiscal revocation survives pilot shutdown");
+    await db.exec("update cameras set allowed=true");
     await set("enabled=true,max_calls=2");
+    await db.exec("update private.pdv_decision_budget set max_calls=2,max_usd=1");
     assert.equal(await reserve("overdue"), null);
     await set("max_calls=1");
     await db.exec("delete from pdv_decision_runs");
     assert.equal(await reserve(), null);
-    await set(`used=0,module_id='${module}',flows='{counter,context,joint}'`);
+    await db.exec(`insert into private.pdv_decision_pilots(organization_id,camera_id,module_id,branch_code,terminal_id,flows,
+      starts_at,ends_at,max_calls,rates,mode,enabled,privacy_verified,account_verified)
+      select organization_id,camera_id,'${module}',branch_code,terminal_id,'{counter,context,joint}',
+      starts_at,ends_at,2,rates,mode,true,true,true from private.pdv_decision_pilots`);
     await db.exec(`update pdv_sale_clips set local_module_id='${module}';
  insert into agent_pdv_modules values('${module}','${org}','${agent}',true,true,now()-interval '1 day');
  insert into pdv_counter_review_runs values('${clip}','${org}','running',false,'hash');`);
     assert.ok((await reserve("counter"))?.denied);
     await db.exec("update agent_pdv_modules set paused=false");
+    await db.exec("update private.pdv_decision_budget set max_calls=1");
+    assert.equal(await reserve("counter"), null, "different scope shares global call ceiling");
+    await db.exec("update private.pdv_decision_budget set max_calls=3,max_usd=0.99");
+    assert.equal(await reserve("counter"), null, "money ceiling independent of attempts");
+    await db.exec("update private.pdv_decision_budget set max_usd=1");
     assert.ok((await reserve("counter"))?.id);
+    assert.deepEqual(
+      (await db.query("select used,reserved_usd::float8 as usd from private.pdv_decision_budget")).rows,
+      [{ used: 2, usd: 1 }],
+    );
     await set("max_calls=2");
     assert.equal(await reserve("context"), null);
     await db.exec("set role authenticated");

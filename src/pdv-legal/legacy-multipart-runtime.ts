@@ -96,7 +96,8 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
  if(!claim.data)return "idle";
  const parsedJob=jobSchema.safeParse(claim.data);if(!parsedJob.success){console.warn("legacy_multipart_claim_invalid");return "unavailable";}
  const job=parsedJob.data;
- let outcome:unknown=null,reason="joint_source_unavailable",evidence:unknown=[],providerAttempts=0,phase="receipt";
+ let recordPublication:((count:number)=>Promise<boolean>)|undefined;
+ let outcome:Awaited<ReturnType<typeof runJointReview>>|null=null,reason="joint_source_unavailable",evidence:unknown=[],providerAttempts=0,phase="receipt";
  const started=performance.now();
  try{
   const receipt=await readReceipt(db,config,job);if(!receipt)throw Error("joint_receipt");
@@ -148,7 +149,7 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
      complete:manifest.manifest.every(p=>p.durationMs>=p.endMs-p.startMs&&second.filter(f=>f.partIndex===p.partIndex).length>=2)});
     if(trial&&(!trial.active||!await authorize()))throw Error("joint_source_changed");
     if(trial?.accepted){
-     await trial.compare(null);
+     recordPublication=count=>trial.compare(null,null,count);
      return {count:trial.accepted,observation:trial.snapshots,usage:{providerCalls:0,status:"not_called",source:"decisions_v1"}};
     }
     providerAttempts++;
@@ -169,7 +170,19 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
  // Idempotent result persistence: retry only the database write, never the AI.
  for(let attempt=0;attempt<2;attempt++){
   const saved=await db.rpc("finish_legacy_pdv_multipart_v1",{p_org:org,p_permit:job.permit,p_metadata:metadata}).abortSignal(AbortSignal.timeout(12000));
-  if(!saved.error&&saved.data===true)return reason;
+  if(!saved.error&&saved.data===true){
+   if(recordPublication&&outcome?.stage===2&&outcome.final.state==="compatible"&&outcome.final.found!==null){
+    // The idempotent finish also acknowledges a previously saved result for this permit.
+    const published=await db.from("audit_logs").select("id").eq("organization_id",org).eq("entity_type","pdv_sale")
+     .eq("entity_id",job.key).eq("action","pdv_legacy_multipart_result_v1").is("actor_user_id",null)
+     .contains("metadata",{permit:job.permit,revision:job.revision,reason:"completed",outcome:{stage:2,
+      final:{state:"compatible",found:outcome.final.found,fiscal:{revision:outcome.final.fiscal.revision}}}})
+     .eq("metadata->outcome->reports->1->usage->>source","decisions_v1")
+     .abortSignal(AbortSignal.timeout(1200)).maybeSingle().then(r=>!r.error&&!!r.data,()=>false);
+    if(published)await recordPublication(outcome.final.found);
+   }
+   return reason;
+  }
   if(!saved.error)break;
  }
  console.warn("legacy_multipart_result_unavailable");

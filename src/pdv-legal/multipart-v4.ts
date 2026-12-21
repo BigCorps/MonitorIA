@@ -143,7 +143,6 @@ export async function runMultipartV4(db:SupabaseClient,s:MultipartScope,input:In
   const confirmed=trial?.accepted??null;
   const contextualRequired=!confirmed&&needsContext;
   const contextual=contextualRequired?await reviewV4WithReceipt(images,receipt,"primary",s.scopes.some(x=>x.terminalId!==m.a.terminal_id),true):null;
-  await trial?.compare(luna,contextual?.count??null);
   const fresh=await readV4Receipt(db,receiptScope),latest=await loadMultipartV4Manifest(db,s,m.anchorId);
   if(!latest||latest.manifestSha256!==m.manifestSha256||latest.zone.zoneHash!==m.zone.zoneHash){await update("reviewing",{status:"failed"});return fail("source_changed");}
   const independentCount=confirmed??(matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna);
@@ -151,6 +150,7 @@ export async function runMultipartV4(db:SupabaseClient,s:MultipartScope,input:In
    observedCount:contextualObservedCount(contextual?.observation,images.length)??luna??qwen,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:true});
   const written=await update("reviewing",{status:"completed",final,review_report:{...(confirmed?{decisionSnapshots:trial?.snapshots}:{}),luna,snapshot,contextualRequired,independentObservation:observation,contextualObservation:contextual?.observation??null,
    samples:accepted,providerCalls:confirmed&&!overdue?0:1+(contextual?.usage.providerCalls??0),independentUsage:independent?.usage??null,contextualUsage:contextual?.usage??null}});
+  await trial?.compare(luna,contextual?.count??null,!written.error&&written.data&&final.state==="compatible"?final.found:null);
   return written.error||!written.data?fail("state_changed"):ok({status:"completed",final:final.state});
  }catch{
   await update("reviewing",{status:"failed"});return fail("review_failed",503);
