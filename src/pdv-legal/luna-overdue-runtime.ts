@@ -1,3 +1,4 @@
+import {tryDecision} from "./decisions";
 import "server-only";
 import {createHash,randomUUID} from "node:crypto";
 import {createAdminClient} from "../lib/supabase/admin";
@@ -114,6 +115,7 @@ async function single(db:SupabaseClient,s:MultipartScope,c:Clip,zone:Zone){
  if(permit.error||!permit.data)return "permit_unavailable";
  const running=await db.from("pdv_local_luna_reviews").update({status:"running"}).eq("clip_id",c.id).eq("agent_id",s.agent).eq("organization_id",org).eq("permit_id",permit.data).eq("status","reserved").gt("expires_at",new Date().toISOString()).select("clip_id").maybeSingle();
  if(running.error||!running.data)return "permit_changed";
+ let recordComparison:((saved:boolean)=>Promise<boolean>)|undefined;
  let diagnostic:Record<string,unknown>={status:"inconclusive",reason:"review_failed",routing:"luna_after_30_minutes"};
  try{
   const started=Date.parse(c.requested_start_at),duration=Math.round(Number(c.actual_duration_seconds)*1000);
@@ -121,22 +123,34 @@ async function single(db:SupabaseClient,s:MultipartScope,c:Clip,zone:Zone){
   const images=samples.map((f,i)=>({evidenceId:frames[i]!.evidenceId,dataUrl:"data:image/jpeg;base64,"+f.jpeg}));
   const gap=Math.max(1,frames[0]!.offsetMs,duration-frames.at(-1)!.offsetMs,...frames.slice(1).map((f,i)=>f.offsetMs-frames[i]!.offsetMs));
   const coverage={sessionComplete:false,maximumGapMs:gap};
-  const review=await analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:s.camera,sessionId:c.id,zoneId:c.zone_id,branchId:c.branch_code,terminalId:c.terminal_id,startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:40000,maxOutputTokens:4096}).catch(()=>null);
+  const overdue=!["candidate","inconclusive"].includes(prior.data?.report?.tracks?.status);
+  const decide=()=>tryDecision(db,{org,camera:s.camera,clip:c.id,hash:c.content_sha256!,flow:"overdue",prior:qwen,
+   fiscal:receipt.fiscal,images,frames,duration,complete:duration>=Date.parse(c.requested_end_at)-started});
+  let trial=overdue?null:await decide();
+  if(trial&&!trial.active)throw Error("review_revoked");
+  const review=trial?.accepted?null:await analyzePdvTemporalSequence({version:1,organizationId:org,cameraId:s.camera,sessionId:c.id,zoneId:c.zone_id,branchId:c.branch_code,terminalId:c.terminal_id,startedAt:new Date(started).toISOString(),endedAt:new Date(started+duration).toISOString(),clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:40000,maxOutputTokens:4096}).catch(()=>null);
   const observation=review?.result??null;
   const first=observation?countProbablePdvItems(observation,coverage):null;
   const snapshot=observation?estimateSimultaneouslyVisibleItems(observation,frames.map(f=>f.evidenceId)):null;
   const luna=first&&first.possibleItems>0?first.possibleItems:null;
-  const contextualRequired=requiresContextualReview({fiscal:receipt.fiscal,qwen,qwenLimited,luna,lunaLimited:review?.status!=="completed"||first?.uncertainTracks!==0||!observation||observation.uncertainties.length>0,simultaneous:snapshot});
+  const needsContext=requiresContextualReview({fiscal:receipt.fiscal,qwen,qwenLimited,luna,lunaLimited:review?.status!=="completed"||first?.uncertainTracks!==0||!observation||observation.uncertainties.length>0,simultaneous:snapshot});
+  // Without a Qwen pass the original temporal analysis remains mandatory.
+  if(overdue&&needsContext)trial=await decide();
+  if(trial&&!trial.active)throw Error("review_revoked");
+  const confirmed=trial?.accepted??null;
+  const contextualRequired=!confirmed&&needsContext;
   const contextual=contextualRequired?await reviewV4WithReceipt(images,receipt,"primary",s.scopes.some(x=>x.terminalId!==c.terminal_id)):null;
   const current=await readV4Receipt(db,receiptScope(c));
   const latest=await db.from("pdv_sale_clips").select(columns).eq("id",c.id).eq("organization_id",org).maybeSingle();
   const latestScope=await loadScope(db,s.agent,s.camera);
   const unchanged=!latest.error&&!!latest.data&&sameSource(latest.data,c)&&!!latestScope&&clipMatchesLocalCheckout(latestScope.scopes,latest.data)&&latestScope.zones.get(c.zone_id)?.zoneHash===zone.zoneHash;
-  const final=finalizeV4Sale({fiscal:receipt.fiscal,independentCount:matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna,contextualRequired,contextualCount:contextual?.count??null,observedCount:contextualObservedCount(contextual?.observation,images.length)??luna??qwen,receiptUnchanged:current?.fiscal.revision===receipt.fiscal.revision,completeVideo:unchanged});
+  const final=finalizeV4Sale({fiscal:receipt.fiscal,independentCount:confirmed??(matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna),contextualRequired,contextualCount:contextual?.count??null,observedCount:contextualObservedCount(contextual?.observation,images.length)??luna??qwen,receiptUnchanged:current?.fiscal.revision===receipt.fiscal.revision,completeVideo:unchanged});
   const firstCost=review?.usage?.estimatedCostUsd??null,contextCost=contextual?.usage.estimatedCostUsd??null;
-  diagnostic={status:final.state==="unverified"?"inconclusive":"completed",reason:null,routing:"luna_after_30_minutes",qwenCount:qwen,firstCount:luna,secondCount:contextual?.count??null,sameCallSnapshot:snapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualScope:contextual?"primary":null,final,frameOffsets:frames,usage:{providerCalls:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null},preliminary:final.state==="unverified"};
+  if(trial)recordComparison=saved=>trial.compare(luna,contextual?.count??null,saved&&final?.state==="compatible"?final.found:null);
+  diagnostic={...(confirmed?{decisionSnapshots:trial?.snapshots}:{}),status:final.state==="unverified"?"inconclusive":"completed",reason:null,routing:"luna_after_30_minutes",qwenCount:qwen,firstCount:luna,secondCount:contextual?.count??null,sameCallSnapshot:snapshot,independentObservation:observation,contextualRequired,contextualObservation:contextual?.observation??null,contextualScope:contextual?"primary":null,final,frameOffsets:frames,usage:{providerCalls:confirmed&&!overdue?0:1+(contextual?.usage.providerCalls??0),estimatedCostUsd:confirmed&&!overdue?0:firstCost===null||(contextual&&contextCost===null)?null:firstCost+(contextCost??0),independent:review?.usage??null,contextual:contextual?.usage??null},preliminary:final.state==="unverified"};
  }catch{/* One paid permit, never repeat after ambiguous provider transport. */}
  const saved=await db.from("pdv_local_luna_reviews").update({status:diagnostic.status==="completed"?"completed":"inconclusive",report:diagnostic}).eq("clip_id",c.id).eq("organization_id",org).eq("agent_id",s.agent).eq("permit_id",permit.data).eq("status","running").select("clip_id").maybeSingle();
+ await recordComparison?.(!saved.error&&!!saved.data);
  return saved.error||!saved.data?"save_failed":String(diagnostic.status);
 }
 async function multipart(db:SupabaseClient,s:MultipartScope,id:string){

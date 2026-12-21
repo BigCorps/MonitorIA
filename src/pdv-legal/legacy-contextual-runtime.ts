@@ -1,3 +1,4 @@
+import {tryDecision} from "./decisions";
 import "server-only";
 import {createHash} from "node:crypto";
 import {z} from "zod";
@@ -90,7 +91,15 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
   if(!await authorized()||(await readReceipt(db,config,job))?.fiscal.revision!==receipt.fiscal.revision)throw Error("changed");
   const decision=await loadSequentialVisualResolution(db,org,config.moduleId,job.terminalId,job.saleId);
   if(decision?.matched){reason="quantity_already_matched";throw Error(reason);}
+  // Contextual JSON and citations remain mandatory. A prior counter reservation
+  // for this sale prevents a second Decisions request.
+  const first=sources[0]!,start=Date.parse(first.seq.startedAt);
+  const trial=decision?await tryDecision(db,{org,camera:config.cameraId,clip:first.clip.id,hash:first.clip.hash,flow:"context",
+   prior:decision.possibleItems,fiscal:receipt.fiscal,images,complete:false,duration:Date.parse(sources.at(-1)!.seq.endedAt)-start,
+   frames:images.map(f=>({offsetMs:f.offsetMs+Date.parse(sources.find(s=>s.clip.id===f.clipId)!.seq.startedAt)-start}))}):null;
+  if(trial&&(!trial.active||!await authorized()||(await readReceipt(db,config,job))?.fiscal.revision!==receipt.fiscal.revision))throw Error("changed");
   const result=await reviewV4WithReceipt(images,receipt,"attended_legacy");
+  await trial?.compare(null,result.count);
   usage=result.usage;
   if(!await authorized()||(await readReceipt(db,config,job))?.fiscal.revision!==receipt.fiscal.revision){reason="scope_or_receipt_changed";}
   else{count=result.count;observation=result.observation;observed=contextualObservedCount(result.observation,images.length,24);reason=result.reason;}
