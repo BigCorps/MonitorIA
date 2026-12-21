@@ -37,6 +37,15 @@ export default function MonitoriaMcpPage() {
           no ChatGPT, Claude e outros clientes compatíveis com Model Context
           Protocol (MCP), usando login e autorização por organização.
         </p>
+        <a className={styles.claudeConnect} href="https://claude.ai/directory/monitoria"
+          target="_blank" rel="noreferrer">
+          Conectar ao Claude
+        </a>
+        <p>
+          Abra a MonitorIA no diretório oficial do Claude, escolha Conectar ou
+          Instalar, entre na sua conta da MonitorIA e autorize as empresas que
+          deseja consultar. Não é necessário copiar a URL.
+        </p>
         <code>https://monitoria.cam/mcp</code>
       </section>
 
