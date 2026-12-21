@@ -1,3 +1,4 @@
+import {tryDecision} from "./decisions";
 import "server-only";
 import {createHash,randomUUID} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
@@ -123,22 +124,33 @@ export async function runMultipartV4(db:SupabaseClient,s:MultipartScope,input:In
   const duration=Date.parse(m.endedAt)-Date.parse(m.startedAt);
   const gap=Math.max(1,frames[0]!.offsetMs,duration-frames.at(-1)!.offsetMs,...frames.slice(1).map((f,i)=>f.offsetMs-frames[i]!.offsetMs));
   const coverage={sessionComplete:false,maximumGapMs:gap};
-  const independent=await analyzePdvTemporalSequence({version:1,organizationId:s.org,cameraId:s.camera,sessionId:m.anchorId,zoneId:m.a.zone_id,branchId:m.a.branch_code,terminalId:m.a.terminal_id,
+  const qwen=row.data.qwen_report?.allPartsSampled===true?row.data.qwen_report.count??null:null;
+  const overdue=row.data.qwen_report?.routing==="luna_after_30_minutes";
+  const decide=()=>tryDecision(db,{org:s.org,camera:s.camera,clip:m.anchorId,hash:m.a.content_sha256!,flow:overdue?"multipart_overdue":"multipart",
+   prior:qwen,fiscal:receipt.fiscal,images,frames,duration,complete:m.manifest.every(p=>p.durationMs>=p.endMs-p.startMs&&accepted.filter(f=>f.partIndex===p.partIndex).length>=2)});
+  let trial=overdue?null:await decide();
+  if(trial&&!trial.active)throw Error("review_revoked");
+  const independent=trial?.accepted?null:await analyzePdvTemporalSequence({version:1,organizationId:s.org,cameraId:s.camera,sessionId:m.anchorId,zoneId:m.a.zone_id,branchId:m.a.branch_code,terminalId:m.a.terminal_id,
    startedAt:m.startedAt,endedAt:m.endedAt,clock:{status:"unverified",offsetSeconds:0,uncertaintyMs:null},coverage,frames},images,{timeoutMs:40000,maxOutputTokens:4096}).catch(()=>null);
   const observation=independent?.result??null;
   const first=observation?countProbablePdvItems(observation,coverage):null;
   const luna=first&&first.possibleItems>0?first.possibleItems:null;
   const snapshot=observation?estimateSimultaneouslyVisibleItems(observation,frames.map(f=>f.evidenceId)):null;
-  const qwen=row.data.qwen_report?.allPartsSampled===true?row.data.qwen_report.count??null:null;
-  const contextualRequired=requiresContextualReview({fiscal:receipt.fiscal,qwen,qwenLimited:row.data.qwen_report?.limited!==false,luna,lunaLimited:independent?.status!=="completed"||first?.uncertainTracks!==0,simultaneous:snapshot});
+  const needsContext=requiresContextualReview({fiscal:receipt.fiscal,qwen,qwenLimited:row.data.qwen_report?.limited!==false,luna,lunaLimited:independent?.status!=="completed"||first?.uncertainTracks!==0,simultaneous:snapshot});
+  // Without a Qwen pass the original temporal analysis remains mandatory.
+  if(overdue&&needsContext)trial=await decide();
+  if(trial&&!trial.active)throw Error("review_revoked");
+  const confirmed=trial?.accepted??null;
+  const contextualRequired=!confirmed&&needsContext;
   const contextual=contextualRequired?await reviewV4WithReceipt(images,receipt,"primary",s.scopes.some(x=>x.terminalId!==m.a.terminal_id),true):null;
+  await trial?.compare(luna,contextual?.count??null);
   const fresh=await readV4Receipt(db,receiptScope),latest=await loadMultipartV4Manifest(db,s,m.anchorId);
   if(!latest||latest.manifestSha256!==m.manifestSha256||latest.zone.zoneHash!==m.zone.zoneHash){await update("reviewing",{status:"failed"});return fail("source_changed");}
-  const independentCount=matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna;
+  const independentCount=confirmed??(matchesPaidFiscalCount(receipt.fiscal,qwen)?qwen:matchesPaidFiscalCount(receipt.fiscal,luna)?luna:matchesPaidFiscalCount(receipt.fiscal,snapshot)?snapshot:luna);
   const final=finalizeV4Sale({fiscal:receipt.fiscal,independentCount,contextualRequired,contextualCount:contextual?.count??null,
    observedCount:contextualObservedCount(contextual?.observation,images.length)??luna??qwen,receiptUnchanged:fresh?.fiscal.revision===receipt.fiscal.revision,completeVideo:true});
-  const written=await update("reviewing",{status:"completed",final,review_report:{luna,snapshot,contextualRequired,independentObservation:observation,contextualObservation:contextual?.observation??null,
-   samples:accepted,providerCalls:1+(contextual?.usage.providerCalls??0),independentUsage:independent?.usage??null,contextualUsage:contextual?.usage??null}});
+  const written=await update("reviewing",{status:"completed",final,review_report:{...(confirmed?{decisionSnapshots:trial?.snapshots}:{}),luna,snapshot,contextualRequired,independentObservation:observation,contextualObservation:contextual?.observation??null,
+   samples:accepted,providerCalls:confirmed&&!overdue?0:1+(contextual?.usage.providerCalls??0),independentUsage:independent?.usage??null,contextualUsage:contextual?.usage??null}});
   return written.error||!written.data?fail("state_changed"):ok({status:"completed",final:final.state});
  }catch{
   await update("reviewing",{status:"failed"});return fail("review_failed",503);

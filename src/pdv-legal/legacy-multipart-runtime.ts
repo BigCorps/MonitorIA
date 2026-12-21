@@ -1,3 +1,4 @@
+import {tryDecision} from "./decisions";
 import "server-only";
 import {createHash} from "node:crypto";
 import {z} from "zod";
@@ -141,7 +142,20 @@ async function runOne(db:SupabaseClient,org:string,config:LegacyContextConfig){
     const simultaneous=v.result?estimateSimultaneouslyVisibleItems(v.result,frames.map(f=>f.evidenceId)):null;
     return {count:count&&count.possibleItems>0?count.possibleItems:null,observed:simultaneous,observation:v.result,usage:v.usage};
    },
-   second:async()=>{const second=await prepare(selectJointFrames(selected,manifest.manifest,32),false);stageEvidence.second=provenance(second);providerAttempts++;return reviewContinuousSaleCounter(second);},
+   second:async()=>{const second=await prepare(selectJointFrames(selected,manifest.manifest,32),false);stageEvidence.second=provenance(second);
+    const trial=await tryDecision(db,{org,camera:config.cameraId,clip:manifest.anchorId,hash:manifest.manifest[0]!.sha256,
+     flow:"joint",prior:null,fiscal:receipt.fiscal,images:second,frames:second,duration,
+     complete:manifest.manifest.every(p=>p.durationMs>=p.endMs-p.startMs&&second.filter(f=>f.partIndex===p.partIndex).length>=2)});
+    if(trial&&(!trial.active||!await authorize()))throw Error("joint_source_changed");
+    if(trial?.accepted){
+     await trial.compare(null);
+     return {count:trial.accepted,observation:trial.snapshots,usage:{providerCalls:0,status:"not_called",source:"decisions_v1"}};
+    }
+    providerAttempts++;
+    const result=await reviewContinuousSaleCounter(second);
+    await trial?.compare(result.count);
+    return result;
+   },
    third:async()=>{
     const contextual=selectJointFrames(images,manifest.manifest,24,true);
     stageEvidence.third=provenance(contextual);

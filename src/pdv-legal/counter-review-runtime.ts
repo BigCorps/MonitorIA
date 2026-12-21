@@ -1,3 +1,5 @@
+import {decisionsEnabled,tryDecision} from "./decisions";
+import {legacyContextReceipt} from "./legacy-contextual-policy";
 import OpenAI from "openai";
 import {z} from "zod";
 import {zodResponseFormat} from "openai/helpers/zod";
@@ -71,7 +73,7 @@ async function runCounterReviewForOrganization(org:string|undefined){
  try{
   const [t,c]=await Promise.all([
    admin.from("pdv_temporal_sessions").select("sequence,frames,digest,visual,expires_at,state").eq("organization_id",org).eq("session_id",job.clip_id).eq("state","done").gt("expires_at",now()).abortSignal(AbortSignal.timeout(12000)).maybeSingle(),
-   admin.from("pdv_sale_clips").select("id,camera_id,zone_id,branch_code,terminal_id,content_sha256,local_module_id,agent_id,sale_id").eq("organization_id",org).eq("id",job.clip_id).eq("status","ready").gt("expires_at",now()).abortSignal(AbortSignal.timeout(12000)).maybeSingle(),
+   admin.from("pdv_sale_clips").select("id,camera_id,zone_id,branch_code,terminal_id,content_sha256,local_module_id,agent_id,sale_id,part_count,actual_duration_seconds").eq("organization_id",org).eq("id",job.clip_id).eq("status","ready").gt("expires_at",now()).abortSignal(AbortSignal.timeout(12000)).maybeSingle(),
   ]);
   if(t.error||c.error||!t.data||!c.data||t.data.digest!==job.source_digest||c.data.content_sha256!==job.source_video_sha256)throw new Error("counter_source_unavailable");
   const seq=pdvTemporalSequenceSchema.parse(t.data.sequence),visual=parseStoredTemporalVisual(t.data.visual);
@@ -136,9 +138,34 @@ async function runCounterReviewForOrganization(org:string|undefined){
   const scored=crops.map((f,i)=>({...f,score:diff(f.pixels,crops[0]!.pixels)-0.7*Math.min(diff(f.pixels,crops[Math.max(0,i-1)]!.pixels),diff(f.pixels,crops[Math.min(crops.length-1,i+1)]!.pixels))}));
   const selected=(continuous?selectContinuousCounterReviewIndices(scored,32):selectCounterReviewIndices(scored,12)).map(i=>scored[i]!);
   if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
+  let trial:Awaited<ReturnType<typeof tryDecision>>=null;
   if(!job.is_test&&c.data.local_module_id){
    const decision=await loadSequentialVisualResolution(admin,org,c.data.local_module_id,c.data.terminal_id,c.data.sale_id);
    if(decision?.matched){usage={providerCalls:0,status:"not_called"};await finish(null,[],"quantity_already_matched");return {status:"done"};}
+   if(decisionsEnabled()&&decision&&!decision.matched&&continuous&&c.data.part_count===1&&seq.localReceipt?.saleId===c.data.sale_id){
+    const scope={branchCode:seq.branchId,terminalId:seq.terminalId,saleId:c.data.sale_id};
+    const moduleId=c.data.local_module_id;
+    const receipt=async()=>{
+     try{
+      const r=await admin.from("agent_pdv_receipts").select("receipt,revision").eq("module_id",moduleId).eq("terminal_id",scope.terminalId)
+       .eq("sale_id",scope.saleId).abortSignal(AbortSignal.timeout(1500)).maybeSingle();
+      return r.error||!r.data?null:legacyContextReceipt(r.data.receipt,scope,createHash("sha256").update(JSON.stringify(r.data)).digest("hex"));
+     }catch{return null;}
+    };
+    const before=await receipt();
+    const duration=Date.parse(seq.endedAt)-Date.parse(seq.startedAt);
+    if(before)trial=await tryDecision(admin,{org,camera:seq.cameraId,clip:job.clip_id,hash:job.source_video_sha256,flow:"counter",
+     fiscal:before.fiscal,prior:decision.possibleItems,images:selected,frames:selected,duration,complete:Number(c.data.actual_duration_seconds)*1000>=duration});
+    if(trial){
+     if(!trial.active||!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw Error("counter_zone_changed");
+     if(trial.accepted){
+      if((await receipt())?.fiscal.revision!==before?.fiscal.revision)throw Error("counter_receipt_changed");
+      usage={providerCalls:0,status:"not_called",source:"decisions_v1"};
+      await trial.compare(null);
+      return {status:await finish(trial.accepted,trial.snapshots,null)?"done":"unavailable"};
+     }
+    }
+   }
   }
   const client=new OpenAI({apiKey:process.env.OPENAI_API_KEY,maxRetries:0,timeout:45000});
   const parts:OpenAI.Chat.Completions.ChatCompletionContentPart[]=selected.flatMap((f,i)=>[{type:"text" as const,text:"Quadro "+(i+1)},{type:"image_url" as const,image_url:{url:f.dataUrl,detail:"high" as const}}]);
@@ -149,9 +176,10 @@ async function runCounterReviewForOrganization(org:string|undefined){
   usage={...usage,status:u?"known":"unknown",inputTokens:u?.prompt_tokens??null,outputTokens:u?.completion_tokens??null,cachedInputTokens:u?.prompt_tokens_details?.cached_tokens??null,estimatedCostUsd:u?estimatePdvOpenAiCostUsd(u.prompt_tokens,u.prompt_tokens_details?.cached_tokens??0,u.completion_tokens):null,latencyMs:Math.round(performance.now()-started),sampledFrames:selected.length};
   const answer=result.choices[0];let wire:unknown=null;try{if(answer?.finish_reason==="stop"&&answer.message.content)wire=JSON.parse(answer.message.content);}catch{}
   const checked=(continuous?continuousOutput:output).safeParse(wire);
-  if(!checked.success){await finish(null,[],"provider_inconclusive");return {status:"inconclusive"};}
+  if(!checked.success){await trial?.compare(null);await finish(null,[],"provider_inconclusive");return {status:"inconclusive"};}
   const verified=corroborateCounterReview(checked.data.snapshots,selected,continuous);
   if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
+  await trial?.compare(verified.count);
   const saved=await finish(verified.count,verified.snapshots,verified.count===null?"no_corroboration":null);
   return {status:saved?(verified.count===null?"inconclusive":"done"):"unavailable"};
  }catch{
