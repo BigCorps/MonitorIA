@@ -65,7 +65,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
  // The fiscal receipt is identified from an authorized bounded snapshot,
  // never by directly trusting organization or sale ID in the query string.
  const snapshot=await loadPdvMonitoringSales({
-  organizationId:org.id,fromIso:new Date(timestamp-120000).toISOString(),
+  organizationId:org.id,historicalEvidence:true,fromIso:new Date(timestamp-120000).toISOString(),
   toIso:new Date(timestamp+120001).toISOString(),
  });
  const localKey=/^(?:syndata:[a-f0-9-]{36}:\d{1,120}|onii:[a-f0-9-]{36}:[a-f0-9]{24})$/i.test(key);
