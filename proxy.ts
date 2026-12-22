@@ -122,5 +122,10 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/:path*"],
+  // Only audited, independently authenticated machine endpoints on the canonical
+  // host skip session middleware. Keep all host checks on preview/Protect/VIP.
+  matcher: [
+    "/((?!api/(?:agent/(?:config|v2/clips/pending|pdv/sale-clips/pending)|cron/(?:event-recovery|billing|trials|camera-health|processes|staff-profiles|operations|routines|ai-usage|assistant-credits|retention|media-retention|avisos|protect|pdv-monitoring|pdv-additional-official|pdv-local-evidence|pdv-sale-gallery|customer-service|cloud-assisted-email|daily-reports|pdv-legacy-contextual|pdv-luna-overdue))/?$).*)",
+    { source: "/api/:path*", missing: [{ type: "host", value: "monitoria\\.cam" }] },
+  ],
 };
