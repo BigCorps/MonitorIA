@@ -1,3 +1,4 @@
+import { conditionalConfigHeaders } from "@/src/lib/agent-config-validator";
 import { NextResponse, type NextRequest } from "next/server";
 import { loadIntegrationAssignmentGroups } from "@/src/pdv-legal/integration-assignment";
 import { loadIntegrationCaptureSlots } from "@/src/pdv-legal/integration-capture-zones";
@@ -523,8 +524,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json(
-    {
+  const payload = {
       ok: true,
       configVersion: 4,
       ...(agent.androidMode ? {maximumCameras: agent.androidAuthorization?.maximumCameras ?? ANDROID_CONVENTIONAL_MAX_CAMERAS} : {}),
@@ -544,8 +544,17 @@ export async function GET(request: NextRequest) {
       discovery: discovery.pending,
       ...(!agent.androidMode && agent.platform === "win32" && ["1.0.8", "1.0.9"].includes(agent.version) ? { rtmpSetup, rtmpRevoke, rtmpSetupAvailable } : {}),
       pollSeconds: discovery.active || rtmpSetup || rtmpRevoke.length ? ACTIVE_POLL_SECONDS : IDLE_POLL_SECONDS,
-      serverTime: new Date().toISOString(),
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
+  };
+  const serverTime = new Date().toISOString();
+  const conditional = !agent.androidMode && !discovery.active && !discovery.pending &&
+    !rtmpSetup && !rtmpRevoke.length && request.headers.get("x-monitoria-config-validator") === "1";
+  if (conditional) {
+    // Authentication, authorization and command delivery are evaluated on every request.
+    const headers = conditionalConfigHeaders(payload, serverTime);
+    if (request.headers.get("if-none-match") === headers.ETag) {
+      return new NextResponse(null, { status: 304, headers });
+    }
+    return NextResponse.json({ ...payload, serverTime }, { headers });
+  }
+  return NextResponse.json({ ...payload, serverTime }, { headers: { "Cache-Control": "private, no-store" } });
 }
