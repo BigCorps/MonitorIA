@@ -41,6 +41,13 @@ async function claimDiscoveryRequest(
   supabase: ReturnType<typeof createAdminClient>,
   agentId: string,
 ): Promise<{ pending: PendingDiscovery | null; active: boolean }> {
+  // Indexed probe, scoped by the authenticated Agent. No credentials or cache.
+  // A new request after this read is delivered on the next ordinary poll.
+  const probe = await supabase.from("discovery_runs").select("status")
+    .eq("agent_id",agentId).in("status",["pending","running"]).limit(1);
+  if (!probe.error && Array.isArray(probe.data) && probe.data.length===0) {
+    return { pending:null, active:false };
+  }
   const nowIso = new Date().toISOString();
 
   await supabase

@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import { after } from "next/server";
 import { createAdminClient } from "./supabase/admin";
 
@@ -16,7 +17,17 @@ function bytes(headers:Headers){
  headers.forEach((value,key)=>{total+=Buffer.byteLength(key)+Buffer.byteLength(value)+4;});
  return total;
 }
-type Row={b:number;r:number;s:number;k:number;n:number;i:number;h:number;o:number;a:number;y:number;d:number;e:number};
+const station=new WeakMap<Request,string>();
+const result=new WeakMap<Request,number>();
+export function identifyStation(req:Request,id:string){
+ if(active&&Date.now()<stop&&typeof id==="string"&&/^[0-9a-f-]{36}$/i.test(id))
+  station.set(req,createHash("sha256").update("meter-20261222:"+id.toLowerCase()).digest("hex").slice(0,20));
+}
+export function outcome<T extends Response>(req:Request,code:number,response:T):T{
+ if(active&&Date.now()<stop)result.set(req,code);
+ return response;
+}
+type Row={t:string|null;v:number;b:number;r:number;s:number;k:number;n:number;i:number;h:number;o:number;a:number;y:number;d:number;e:number};
 let started=Date.now(),count=0;
 const groups=new Map<string,Row>();
 async function send(rows:Row[]){
@@ -28,8 +39,9 @@ function record(route:number,req:Request,res:Response|undefined,start:number){
  const now=Date.now(),b=Math.floor(now/300000),s=res?.status??500;
  const i=inputSize(req),h=bytes(req.headers),o=res?bytes(res.headers):0;
  const k=i<=0?i:1+Math.ceil(Math.log2(i));
- const key=[b,route,s,k].join("/");
- const row=groups.get(key)??{b,r:route,s,k,n:0,i:0,h:0,o:0,a:0,y:0,d:0,e:0};
+ const t=station.get(req)??null,v=result.get(req)??(s>=400?1:0);
+ const key=[b,route,s,k,t,v].join("/");
+ const row=groups.get(key)??{t,v,b,r:route,s,k,n:0,i:0,h:0,o:0,a:0,y:0,d:0,e:0};
  groups.set(key,row);
  row.n++; row.i+=Math.max(0,i); row.h+=h; row.o+=o;
  row.d+=Math.max(0,now-start); if(empty.has(req))row.e++;
