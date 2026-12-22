@@ -22,3 +22,20 @@ Não criar schema/migration especulativa: Supabase CLI/instância local não dis
 Dois testes novos e focados passaram (perfil/vínculo exato, inclusive bloqueio em falha de consulta), executados com Node local 24 usando type stripping e extensão .ts somente na cópia temporária. Sem build completo ou suíte antiga; não declarar produção homologada. O caminho de recebimento e repetição precisa de revisão coordenada com a mudança do registro, antes do merge.
 
 Para economia de VM, ver branch MonitorIA-Inference `codex/phase-3b-adaptive-motion-lab`: reuso de detecções idênticas, candidato de região e cobertura preservada; não criar novo decoder. Checar custos de Fast Origin Transfer desde os horários de 2C/2D, sem tomar gasto de ciclo acumulado como economia atual. Nenhuma economia adicional prometida sem medição.
+
+## Conferência somente leitura — cobrança em 22/12/2026
+
+Consulta FOCUS diária da conta Vercel (todos os projetos, intervalos 08:00 UTC–08:00 UTC, custo efetivo antes de créditos; não atribuir ao projeto MonitorIA isoladamente):
+
+| Início UTC (dia) | Fast Origin Transfer (US$) | Build CPU Minutes (US$) |
+| --- | ---: | ---: |
+| 16/12 | 10,77 | 1,764 |
+| 17/12 | 9,72 | 1,148 |
+| 18/12 | 10,61 | 0,924 |
+| 19/12 | 11,06 | 0,196 |
+| 20/12 | 10,03 | 0,182 |
+| 21/12 | 11,36 | 0,224 |
+
+Médias 16–18 vs. 19–21: builds US$ 1,279 → US$ 0,201 (-84,3%); Fast Origin Transfer US$ 10,368 → US$ 10,819 (+4,35%). Períodos não são controle causal por câmera, incluem os outros projetos e mudança de ciclo; usar custo efetivo e não custo líquido após crédito. Consulta de métricas por rota retornou 404; sem atribuição por endpoint. Não repetir testes de builds e não declarar economia FOT a partir de grants.
+
+Configuração de produção `MONITORIA_EVENT_DIRECT_PRODUCTION_ENABLED=1` verificada. Contagem apenas dos grants ainda retidos em 22/12: 116 ACK, 0 abortos, 352 quadros, 7 câmeras, 45,17 MiB de bytes declarados; intervalo retido 06:21–10:44 BRT. Cleanup impede usar esse número como volume total diário. Confirma uso real da fase 2C, não redução líquida faturada. Não expor segredos. Fonte FOT: https://vercel.com/docs/manage-cdn-usage (entrada e saída de compute). C/D continuam homologadas no escopo anterior; não reabrir testes. Priorizar atribuição de tráfego restante (mídia em rotas legadas ainda ativas, PDV/galeria/dispositivos não migrados, demais projetos) e evitar duplicar mídia. Sem mudança na conta, domínio, custo ou VMs.
