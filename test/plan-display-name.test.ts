@@ -11,7 +11,8 @@ test("customer screens show 'Detalhado', never the technical code 'intensive'", 
   assert.equal(analysisPlanDisplayName("vip_custom"), "Personalizado");
   assert.equal(analysisPlanDisplayName(null), "Personalizado");
   const profile = readFileSync("app/dashboard/profile/page.tsx", "utf8");
-  assert.match(profile, /Plano \{analysisPlanDisplayName\(profile\.organization\.planCode\)\}/);
+  assert.match(profile, /getManagedBilling\(profile\.organization\.id\)/);
+  assert.match(profile, /Plano \{managed \? "Personalizado" : analysisPlanDisplayName\(profile\.organization\.planCode\)\}/);
   assert.doesNotMatch(profile, /Plano \{profile\.organization\.planCode\}/);
   const event = readFileSync("app/dashboard/events/[eventId]/page.tsx", "utf8");
   assert.match(event, /if \(key === "planCode"\) return analysisPlanDisplayName\(value\);/);
