@@ -1,0 +1,7 @@
+# 5C.3 — consultas RTMP ociosas
+
+22/12. Cinco Agents Windows 1.0.9 cadastrados, zero comandos ativos ou de revogação na consulta. O número de instalações comprovadas online pode ser menor. A configuração mantém autenticação, descoberta, autorização, horários e cadência. Apenas no escopo Windows já autorizado, sondar estado por Agent sem chaves, sem cache e sem excluir expirados. Vazio confirmado substitui uma atualização e duas leituras por uma leitura. Com trabalho ou erro, há uma consulta adicional e todo o caminho anterior, incluindo revogação e limpeza. Comando criado depois da leitura chega no próximo poll.
+
+Até o encerramento de 5A, rota 3 resultado 11 mede respostas com caminho ocioso. Estimar consultas evitadas por 2 vezes a quantidade de resultados 11, descontando sondagens adicionais não vazias. Sem economia direta garantida no Fast Origin ou nas invocações. Não antecipar 304 por updated_at sem versão de todas as permissões, expirações e comandos. Se houver regressão, reverter pelo coordenador.
+
+5C.1: de 16h40 a 17h00 BRT houve 51 recusas motivo 6 (118,3 MB). De 17h10 a 17h30 nenhum registro desse motivo. Ainda houve 12,05 MB motivo 9 e 5,20 MB motivo 8. Medidor de entrada parcial, não equivale à fatura. 5C.2 depende de Agent atualizado (#419). Próximos passos incluem consolidar polling sem aumentar espera, expandir upload direto (5D), validar movimento e capacidade (5E–F), confirmar Decisions e preparar versão 1.1.0 (5G).

@@ -1,3 +1,4 @@
+import { rtmpQueueEmpty } from "@/src/lib/agent-rtmp-poll";
 import { measured, markOutcome } from "@/src/lib/origin-meter-5a";
 import { conditionalConfigHeaders } from "@/src/lib/agent-config-validator";
 import { NextResponse, type NextRequest } from "next/server";
@@ -523,18 +524,27 @@ async function handleMeasured(request: NextRequest) {
   if (agent.installationProved && !agent.androidMode && agent.platform === "win32" && ["1.0.8", "1.0.9"].includes(agent.version)) {
     const now = new Date().toISOString();
     const active = ["pending", "waiting", "ready", "confirm"];
-    await supabase.from("agent_rtmp_setups").update({ state: "failed", browser_key: null, agent_key: null, envelope: null })
-      .eq("agent_id", agent.id).in("state", active).lte("expires_at", now);
-    const [setup, revocations] = await Promise.all([
-      supabase.from("agent_rtmp_setups").select("id,camera_id,browser_key,state,expires_at")
-        .eq("agent_id", agent.id).in("state", active).gt("expires_at", now).maybeSingle(),
-      supabase.from("agent_rtmp_setups").select("id,camera_id")
-        .eq("agent_id", agent.id).eq("state", "revoke").limit(32),
-    ]);
-    if (!setup.error && !revocations.error) {
-      rtmpSetup = setup.data;
-      rtmpRevoke = revocations.data ?? [];
+    // Include expired rows for key cleanup and revoke for immediate delivery.
+    const idle = await rtmpQueueEmpty(() => supabase.from("agent_rtmp_setups")
+      .select("state").eq("agent_id", agent.id).in("state", [...active, "revoke"])
+      .limit(1).abortSignal(AbortSignal.timeout(1200)));
+    if (idle) {
       rtmpSetupAvailable = true;
+      markOutcome(request, 11);
+    } else {
+      await supabase.from("agent_rtmp_setups").update({ state: "failed", browser_key: null, agent_key: null, envelope: null })
+        .eq("agent_id", agent.id).in("state", active).lte("expires_at", now);
+      const [setup, revocations] = await Promise.all([
+        supabase.from("agent_rtmp_setups").select("id,camera_id,browser_key,state,expires_at")
+          .eq("agent_id", agent.id).in("state", active).gt("expires_at", now).maybeSingle(),
+        supabase.from("agent_rtmp_setups").select("id,camera_id")
+          .eq("agent_id", agent.id).eq("state", "revoke").limit(32),
+      ]);
+      if (!setup.error && !revocations.error) {
+        rtmpSetup = setup.data;
+        rtmpRevoke = revocations.data ?? [];
+        rtmpSetupAvailable = true;
+      }
     }
   }
 
