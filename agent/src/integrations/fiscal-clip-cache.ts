@@ -11,7 +11,8 @@ const MAX_BYTES=100*1024*1024;
 const MAX_FILES=4;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const cacheName=/^pdv-fiscal-[a-f0-9-]{36}\.mp4$/i;
-const identity=(j:PdvSaleClipRequest)=>JSON.stringify([j.requestId,j.cameraId,j.zoneId,j.branchCode,j.terminalId,j.partIndex,j.partCount,j.clipStartsAt,j.clipEndsAt,j.durationSeconds]);
+const identity=(j:PdvSaleClipRequest)=>JSON.stringify([j.requestId,j.cameraId,j.zoneId,j.branchCode,j.terminalId,j.partIndex,j.partCount,j.clipStartsAt,j.clipEndsAt,j.durationSeconds,
+ ...(j.localReceipt?[createHash("sha256").update(JSON.stringify([j.organizationId,j.localReceipt.provider,j.localReceipt.moduleId,j.localReceipt.saleId])).digest("hex")]:[])]);
 async function digest(file:string){
  const h=createHash("sha256");
  for await(const bytes of createReadStream(file))h.update(bytes);
