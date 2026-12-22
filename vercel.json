@@ -107,5 +107,6 @@
       "**": false,
       "staging": true
     }
-  }
+  },
+  "skipMiddlewareRequestBody": true
 }

@@ -23,3 +23,8 @@
 - TypeScript: sintaxe dos 6 arquivos alterados verificada com TypeScript transpileModule; não equivale a typecheck de todo o repo. Python: sintaxe e teste local de chave/câmera. Revisão independente identificou e corrigiu restrição por câmera/GET/DELETE, revogação e substituição de lease, proteção de caminhos. Sem deploy/teste de ponta a ponta.
 - Limite de manifest 20 é limite de segurança do protocolo, não capacidade de CPU/RAM.
 - Rollback: desligar registro auto, desligar configuração ordinaryAuto na VM, preservar os escopos antigos e fila. A recuperação normal reprocessa ingestões sem dono local a tempo; não apagar evidência nem ativar câmera de venda.
+
+## Publicação — 22/12/2026
+- Autorização explícita do proprietário para integração da main, começando pelo Fast Origin Transfer (PR #405). Inference PR #16 integrado em `8afa2c4d73a0d51dfe743e4268b55e983569992d`; ativação operacional nas VMs ainda pendente. O candidato de ROI permanece desligado.
+- Migration canônica `20261222142900_ordinary_market_auto_registry.sql` aplicada via ferramenta oficial Supabase ao projeto MonitorIA. Confirmado RLS ativo, registro vazio, acesso de anon/authenticated negado e execute somente service role. Não alteradas câmeras/escopos, nem ligado o auto-registro. O arquivo em changes permanece fixture do teste PGlite já aprovado.
+- Manter flags automáticas e ordinaryAuto desligadas até componentes locais prontos; verificar capacidade e caminho do provisionador. Não retestar 2C/2D.
