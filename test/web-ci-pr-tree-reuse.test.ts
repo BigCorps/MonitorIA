@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { fullWebSteps, isReusablePresentationChange, verifyReusablePRTree } from "../scripts/ci/reuse-pr-qualification.mjs";
+import { fastVisualSteps, fullWebSteps, isReusablePresentationChange, verifyReusablePRTree } from "../scripts/ci/reuse-pr-qualification.mjs";
 import { verifyProductionQualification } from "../scripts/ci/verify-web-qualification.mjs";
 
 const sha = "a".repeat(40), base = "b".repeat(40), head = "c".repeat(40), tree = "d".repeat(40);
@@ -65,6 +65,7 @@ test("PR substitution, stale base, mismatched tree, skipped steps, forks and rer
     [f=>{f.runs[0].head_sha=base}, "wrong head"],
     [f=>{f.runs[0].pull_requests[0].base.sha=head}, "stale PR base"],
     [f=>{f.runs[0].pull_requests=[]}, "unbound PR"],
+    [f=>{f.runs[0].pull_requests.push({...f.runs[0].pull_requests[0],number:99})}, "ambiguous run PR association"],
     [f=>{f.runs[0].workflow_id=42}, "other workflow"],
     [f=>{f.runs[0].head_repository={id:42}}, "other repo"],
     [f=>{f.runs[0].updated_at="2026-12-19T21:21:00Z"}, "post-merge rerun"],
@@ -81,6 +82,30 @@ test("PR substitution, stale base, mismatched tree, skipped steps, forks and rer
     const f=fixture();mutate(f);
     await assert.rejects(verifyReusablePRTree(sha,github(f)),/No reusable/,label);
   }
+});
+test("squash reuses only a narrowly scoped, content-qualified fast visual PR", async () => {
+  const f=fixture();
+  f.commit.parents.pop();
+  Object.assign(f.diff.files[0], {filename:"src/components/landing/hero.tsx",additions:1,deletions:1});
+  f.jobs[0].steps=makeSteps(fastVisualSteps);
+  assert.deepEqual(await verifyReusablePRTree(sha,github(f)),{base,head,tree,pr:11,runId:12});
+  for (const name of fastVisualSteps) {
+    const prior=f.jobs[0].steps;
+    f.jobs[0].steps=prior.map(s=>s.name===name?{...s,conclusion:"skipped"}:s);
+    await assert.rejects(verifyReusablePRTree(sha,github(f)),/No reusable/,name);
+    f.jobs[0].steps=prior;
+  }
+  f.jobs[0].steps=makeSteps(fullWebSteps);
+  await assert.rejects(verifyReusablePRTree(sha,github(f)),/No reusable/);
+  f.jobs[0].steps=makeSteps(fastVisualSteps);
+  f.diff.files.push({status:"modified",filename:"scripts/ci/visual-fast-track.mjs"});
+  await assert.rejects(verifyReusablePRTree(sha,github(f)),/No reusable/);
+  f.diff.files.pop();
+  f.source.tree.sha=base;
+  await assert.rejects(verifyReusablePRTree(sha,github(f)),/No reusable/);
+  f.source.tree.sha=tree;
+  f.runs.unshift({...f.runs[0],pull_requests:[],status:"in_progress"});
+  await assert.rejects(verifyReusablePRTree(sha,github(f)),/No reusable/);
 });
 test("protected main proof and exact current reporter remain mandatory for reused qualification", async () => {
   const f = fixture();
@@ -104,6 +129,15 @@ test("protected main proof and exact current reporter remain mandatory for reuse
     return Response.json(await github(f)(path));
   };
   assert.equal(await verifyProductionQualification(sha,request,23),23);
+  // Same independent Vercel/coordinator verification for an exact squash visual tree.
+  const legacyFile={...f.diff.files[0]}, legacySteps=f.jobs[0].steps;
+  f.commit.parents.pop();
+  Object.assign(f.diff.files[0],{filename:"src/components/landing/hero.tsx",additions:1,deletions:1});
+  f.jobs[0].steps=makeSteps(fastVisualSteps);
+  assert.equal(await verifyProductionQualification(sha,request,23),23);
+  f.jobs[0].steps=makeSteps(fastVisualSteps.filter(step=>step!=="Run focused visual regressions"));
+  await assert.rejects(verifyProductionQualification(sha,request,23),/No reusable/);
+  f.commit.parents.push({sha:head}); f.diff.files=[legacyFile]; f.jobs[0].steps=legacySteps;
   approved=false;
   await assert.rejects(verifyProductionQualification(sha,request,23),/withdrawn/);
   approved=true;
