@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {activityPeriod,orderedActivitySites,activityBucketIndex} from "../src/daily-reports/rolling-period";
+import {activityPeriod,orderedActivitySites,activityBucketIndex,fixedDailySalesModules} from "../src/daily-reports/rolling-period";
 
 test("day is default; monthly view is scoped to connected integrations",()=>{
  assert.equal(activityPeriod("",true),"day");
@@ -38,4 +38,14 @@ test("only terminal comparisons render thumbs; mobile uses three columns with ev
  const page=readFileSync("app/dashboard/events/page.tsx","utf8");
  assert.match(page,/activity_period:"month",range:"custom",from:h.date,to:h.date/);
  assert.match(page,/period=activityPeriod\(scalar\(rawParams.activity_period\),integratedLayout\)/);
+});
+
+test("daily file sales anchor only the selected sales day; mixed, live, events and all remain rolling",()=>{
+ const daily=[{moduleId:"daily-a",dailyFile:true},{moduleId:"daily-a",dailyFile:true},{moduleId:"daily-b",dailyFile:true}];
+ assert.deepEqual(fixedDailySalesModules(daily,"sales","day",true),["daily-a","daily-b"]);
+ for(const mode of ["events","all"] as const)assert.equal(fixedDailySalesModules(daily,mode,"day",true),null);
+ assert.equal(fixedDailySalesModules(daily,"sales","month",true),null);
+ assert.equal(fixedDailySalesModules(daily,"sales","day",false),null);
+ assert.equal(fixedDailySalesModules([...daily,{moduleId:"live",dailyFile:false}],"sales","day",true),null);
+ assert.equal(fixedDailySalesModules([],"sales","day",true),null);
 });

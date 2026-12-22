@@ -12,3 +12,11 @@ export function activityBucketIndex(starts:readonly number[],end:number,at:numbe
  for(let i=starts.length-1;i>=0;i--)if(at>=starts[i]!)return i;
  return -1;
 }
+
+/** Freeze only the day sales chart when the selected local fiscal bindings
+ * all receive complete daily files. Mixed/realtime, events, all, and month
+ * keep their existing window. A report from a new module remains scoped. */
+export function fixedDailySalesModules(bindings:readonly {moduleId:string;dailyFile:boolean}[],mode:"sales"|"events"|"all",period:ActivityPeriod,localConnected:boolean):string[]|null{
+ if(!localConnected||mode!=="sales"||period!=="day"||!bindings.length||bindings.some(b=>!b.dailyFile))return null;
+ return [...new Set(bindings.map(b=>b.moduleId))];
+}
