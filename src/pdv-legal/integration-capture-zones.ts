@@ -1,3 +1,4 @@
+import {isAuthorizedPdvTerminal} from "./authorized-terminals";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import type {IntegrationCaptureAssignment} from "./integration-assignment";
 import {resolveTemporalZone} from "./temporal-zone";
@@ -40,4 +41,21 @@ export async function loadIntegrationCaptureSlots(
   if(slots.length===assignments.length)result[cameraId]=slots;
  }
  return result;
+}
+
+/** Only for legacy JPEG hints in /agent/config. The signed MP4 claim uses
+ * the unfiltered assignment groups. Never split a multi-register camera. */
+export function legacyJpegHints(
+ platform:string|null|undefined,organizationId:string,
+ groups:Record<string,IntegrationCaptureAssignment[]>,
+ verified=process.env.PDV_LEGAL_VERIFIED_TERMINALS_JSON,
+){
+ if(platform!=="linux")return groups;
+ const hints={...groups};
+ for(const [camera,entries] of Object.entries(groups)){
+  const a=entries[0];
+  if(entries.length!==1||!a||a.cameraId!==camera||a.organizationId!==organizationId)continue;
+  if(!isAuthorizedPdvTerminal(verified,organizationId,a.branchId,a.terminalId))delete hints[camera];
+ }
+ return hints;
 }
