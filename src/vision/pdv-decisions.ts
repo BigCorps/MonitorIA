@@ -80,30 +80,34 @@ function decode(raw: unknown, n: number) {
       answers: z.array(answer).length(questions(n).length),
     })
     .safeParse(raw);
-  if (!result.success) return null;
+  if (!result.success) return "invalid_response";
   const answers = result.data.answers;
   for (const q of questions(n)) {
     const a = answers.find((x) => x.name === q.name);
-    if (!a || a.confidence < 0.98 || a.choice === "inconclusive" || a.probabilities.length !== q.choices.length)
-      return null;
+    if (!a || a.probabilities.length !== q.choices.length) return "invalid_distribution";
     const ps = new Map(a.probabilities.map((p) => [p.value, p.probability]));
     if (
       !q.choices.every((c) => ps.has(c.value)) ||
       Math.abs(a.probabilities.reduce((s, p) => s + p.probability, 0) - 1) > 0.001 ||
       !ps.has(a.choice) ||
-      Math.abs(ps.get(a.choice)! - a.confidence) > 0.001
+      a.probabilities.some((p) => p.value !== a.choice && p.probability >= ps.get(a.choice)!)
     )
-      return null;
+      return "invalid_distribution";
+    // Decisions reports confidence independently of the selected class probability.
+    if (a.choice === "inconclusive") return "abstained:" + q.name;
+    if (a.confidence < 0.98) return "low_confidence:" + q.name;
   }
   const get = (name: string) => answers.find((x) => x.name === name)!.choice;
-  if (get("visibility") !== "clear" || Number(get("first")) >= Number(get("last"))) return null;
+  if (get("visibility") !== "clear") return "unclear_visibility";
+  if (Number(get("first")) >= Number(get("last"))) return "frame_order";
   const views = ["first", "last"].map((view) => ({
     frameNumber: Number(get(view)),
     visibleItems: Number(get(view + "_count")),
     confidence: Math.min(...answers.filter((a) => a.name.startsWith(view)).map((a) => a.confidence)),
     groups: [{ kind: get(view + "_kind"), count: Number(get(view + "_count")) }],
   }));
-  if (views.some((v) => v.visibleItems !== Number(get("count"))) || get("first_kind") !== get("last_kind")) return null;
+  if (views.some((v) => v.visibleItems !== Number(get("count"))) || get("first_kind") !== get("last_kind"))
+    return "view_disagreement";
   return { views, confidence: Math.min(...answers.map((a) => a.confidence)) };
 }
 export async function decideProducts(images: readonly string[], signal: AbortSignal) {
@@ -153,5 +157,10 @@ export async function decideProducts(images: readonly string[], signal: AbortSig
   }
   const raw = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   const usage = usageSchema.safeParse(raw?.usage);
-  return { usage: usage.success ? usage.data : null, visual: usage.success ? decode(raw, images.length) : null };
+  const decoded = usage.success ? decode(raw, images.length) : null;
+  return {
+    usage: usage.success ? usage.data : null,
+    visual: typeof decoded === "string" ? null : decoded,
+    rejection: typeof decoded === "string" ? decoded : null,
+  };
 }
