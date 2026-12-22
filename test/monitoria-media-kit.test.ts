@@ -20,6 +20,17 @@ test("media catalog contains exactly 20 original variants and is immediately aft
   assert.equal(settings[settings.findIndex(item => item.id === "team") + 1]?.id, "media");
 });
 
+test("Configurações: Conexões fica depois de Mídia e possui rota ativa própria", () => {
+  const settings = dashboardNavigationGroups.settings.items;
+  const connections = settings[settings.findIndex(item => item.id === "media") + 1];
+  const path = "/dashboard/profile/mcp-connections";
+  assert.equal(connections?.label, "Conexões");
+  assert.equal(connections?.href, path);
+  assert.ok(connections?.exactPaths?.includes(path));
+  assert.ok(settings.find(item => item.id === "company")?.excludePrefixes?.includes(path));
+  assert.match(readFileSync("app/dashboard/profile/mcp-connections/page.tsx", "utf8"), /<DashboardSectionTabs group="settings"\s*\/>/);
+});
+
 test("media SQL: private originals, paid-current membership only, no role bypass", async () => {
   const db = new PGlite();
   const user = "00000000-0000-4000-8000-000000000001";
