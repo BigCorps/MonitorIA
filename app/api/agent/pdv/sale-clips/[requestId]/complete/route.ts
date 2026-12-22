@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import {NextResponse,type NextRequest} from "next/server";
 import {z} from "zod";
 import {authenticateAgent} from "@/src/lib/agent-auth";
@@ -26,6 +27,10 @@ const response=(v:unknown,status=200)=>NextResponse.json(v,{status,headers:{"Cac
 /** Completion cannot attach an arbitrary file to an arbitrary receipt.
  * It must match a live lease and the Agent's current camera/zone permission. */
 export async function POST(request:NextRequest,{params}:{params:Promise<{requestId:string}>}){
+  return measured(12,request,()=>handleMeasured(request,{params}));
+}
+
+async function handleMeasured(request:NextRequest,{params}:{params:Promise<{requestId:string}>}){
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true")return response({ok:false,error:"unavailable"},404);
  const agent=await authenticateAgent(request);if(!agent)return response({ok:false,error:"unauthorized"},401);
  const {requestId}=await params;if(!z.string().uuid().safeParse(requestId).success)return response({ok:false,error:"invalid_request"},400);

@@ -1,3 +1,4 @@
+import { measured, markIdle } from "@/src/lib/origin-meter-5a";
 import {randomUUID} from "node:crypto";
 import {after,NextResponse,type NextRequest} from "next/server";
 import {authenticateAgent} from "@/src/lib/agent-auth";
@@ -22,6 +23,10 @@ type Binding=Readonly<{cameraId:string;zoneId:string;branchCode:string;terminalI
  * The database is private and only the authenticated Agent can see its jobs.
  */
 export async function GET(request:NextRequest){
+  return measured(4,request,()=>handleMeasured(request));
+}
+
+async function handleMeasured(request:NextRequest){
  const pollStartedAt=Date.now();
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true")return unavailable();
  const agent=await authenticateAgent(request);if(!agent)return response({ok:false,error:"unauthorized"},401);
@@ -34,16 +39,16 @@ export async function GET(request:NextRequest){
   const links=await admin.from("agent_cameras").select("camera_id").eq("agent_id",agent.id)
     .eq("enabled",true).limit(33);
   if(links.error||!links.data||links.data.length>32)return unavailable();
-  if(!links.data.length)return response({ok:true,request:null});
+  if(!links.data.length){markIdle(request);return response({ok:true,request:null});}
   const ids=links.data.map(link=>String(link.camera_id)).filter(id=>uuid.test(id));
   if(ids.length!==links.data.length)return unavailable();
   const scopedIds=agent.androidAuthorization ? ids.filter(id=>agent.androidAuthorization!.cameraIds.includes(id)) : ids;
-  if(!scopedIds.length)return response({ok:true,request:null});
+  if(!scopedIds.length){markIdle(request);return response({ok:true,request:null});}
   const cameraRows=await admin.from("cameras").select("id").eq("organization_id",agent.organizationId)
     .eq("site_id",agent.siteId).in("id",scopedIds).limit(33);
   if(cameraRows.error||!cameraRows.data)return unavailable();
   const validIds=cameraRows.data.map(c=>String(c.id));
-  if(!validIds.length)return response({ok:true,request:null});
+  if(!validIds.length){markIdle(request);return response({ok:true,request:null});}
   const groups=await loadIntegrationAssignmentGroups(admin,agent.organizationId,validIds);
   const authorized:Binding[]=[];
   for(const [cameraId,assignments] of Object.entries(groups))for(const a of assignments){
@@ -54,7 +59,7 @@ export async function GET(request:NextRequest){
   // The old Agent and all Android/PDV Legal behavior remain unchanged.
   const local=agent.androidMode||request.headers.get("x-monitoria-pdv-local-receipts")!=="1"?[]:
     await loadLocalPdvCaptureGrants(admin,{organizationId:agent.organizationId,agentId:agent.id,cameraIds:validIds},now);
-  if(!authorized.length&&!local.length)return response({ok:true,request:null});
+  if(!authorized.length&&!local.length){markIdle(request);return response({ok:true,request:null});}
   const cloudWorker=agent.platform==="linux"?await admin.from("pdv_local_inference_workers").select("camera_id").eq("agent_id",agent.id).eq("organization_id",agent.organizationId).eq("enabled",true).maybeSingle():null;
   if(cloudWorker?.error)return response({ok:false,error:"unavailable"},503);
   const cloudCamera=cloudWorker?.data&&validIds.includes(cloudWorker.data.camera_id)?cloudWorker.data.camera_id:null;
@@ -252,6 +257,6 @@ export async function GET(request:NextRequest){
       clipStartsAt:item.requested_start_at,clipEndsAt:item.requested_end_at,durationSeconds,
       signedUrl:signed.data.signedUrl,previewSignedUrl:preview.data.signedUrl}});
   }
-  return response({ok:true,request:null});
+  {markIdle(request);return response({ok:true,request:null});}
  }catch{return response({ok:false,error:"pdv_clip_unavailable"},503);}
 }

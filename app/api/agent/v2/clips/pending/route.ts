@@ -1,3 +1,4 @@
+import { measured, markIdle } from "@/src/lib/origin-meter-5a";
 import { NextResponse, type NextRequest } from "next/server";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -11,6 +12,10 @@ function retryDelayMs(attemptCount: unknown) {
 }
 
 export async function GET(request: NextRequest) {
+  return measured(0,request,()=>handleMeasured(request));
+}
+
+async function handleMeasured(request: NextRequest) {
   const agent = await authenticateAgent(request);
   if (!agent) {
     return NextResponse.json({ ok: false, error: "invalid_agent_token" }, { status: 401 });
@@ -39,6 +44,7 @@ export async function GET(request: NextRequest) {
 
   const row = Array.isArray(data) ? data[0] : data;
   if (!row?.request_id) {
+    markIdle(request);
     return NextResponse.json({ ok: true, request: null }, {
       headers: { "Cache-Control": "no-store" },
     });
@@ -54,6 +60,7 @@ export async function GET(request: NextRequest) {
       next_attempt_at: new Date(Date.now() + 60 * 60_000).toISOString(),
       updated_at: new Date().toISOString(),
     }).eq("id", row.request_id).eq("claim_token", row.claim_token);
+    markIdle(request);
     return NextResponse.json({ ok: true, request: null }, { headers: { "Cache-Control": "no-store" } });
   }
   const { data: signed, error: signedError } = await supabase.storage

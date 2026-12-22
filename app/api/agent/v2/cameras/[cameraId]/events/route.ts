@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { after, NextResponse, type NextRequest } from "next/server";
@@ -167,6 +168,10 @@ async function rollbackIncompleteIngestion(
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
+  return measured(8,request,()=>handleMeasured(request,context));
+}
+
+async function handleMeasured(request: NextRequest, context: RouteContext) {
   const { cameraId } = await context.params;
   if (!z.string().uuid().safeParse(cameraId).success) {
     return NextResponse.json({ ok: false, error: "invalid_camera_id" }, { status: 400 });

@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -35,6 +36,10 @@ function isJpeg(buffer: Buffer) {
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
+  return measured(10,request,()=>handleMeasured(request,context));
+}
+
+async function handleMeasured(request: NextRequest, context: RouteContext) {
   const { cameraId } = await context.params;
   if (!z.string().uuid().safeParse(cameraId).success) {
     return NextResponse.json({ ok: false, error: "invalid_camera_id" }, { status: 400 });

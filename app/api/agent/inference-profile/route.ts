@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
@@ -15,6 +16,10 @@ function reply(body: unknown, status = 200) {
 }
 
 export async function GET(request: NextRequest) {
+  return measured(5,request,()=>handleMeasured(request));
+}
+
+async function handleMeasured(request: NextRequest) {
   if (process.env.MONITORIA_ORDINARY_PROFILE_SYNC !== "1") {
     return reply({ ok: false, error: "profile_sync_disabled" }, 404);
   }

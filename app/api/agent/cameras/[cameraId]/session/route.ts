@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgentCamera } from "@/src/lib/agent-camera";
@@ -36,6 +37,10 @@ function safeIso(value: string | undefined) {
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
+  return measured(11,request,()=>handleMeasured(request,context));
+}
+
+async function handleMeasured(request: NextRequest, context: RouteContext) {
   const { cameraId } = await context.params;
 
   if (!z.string().uuid().safeParse(cameraId).success) {

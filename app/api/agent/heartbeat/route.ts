@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
@@ -40,6 +41,10 @@ function fingerprintFromMetadata(
 }
 
 export async function POST(request: NextRequest) {
+  return measured(6,request,()=>handleMeasured(request));
+}
+
+async function handleMeasured(request: NextRequest) {
   const agent = await authenticateAgent(request);
   if (!agent) {
     return NextResponse.json(

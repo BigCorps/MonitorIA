@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import {createHash} from 'node:crypto';
 import {z} from "zod";
 import {parseAndroidTemporalEnvelope} from '@/src/pdv-legal/android-temporal-upload';
@@ -32,6 +33,10 @@ async function boundedJson(request:Request){
 }
 /** Separate PDV ingress: ordinary event frame limits remain unchanged. */
 export async function POST(request:NextRequest){
+  return measured(7,request,()=>handleMeasured(request));
+}
+
+async function handleMeasured(request:NextRequest){
  if(process.env.PDV_TEMPORAL_API_ENABLED!=="true")return reply({error:"pdv_unavailable"},404);
  const agent=await authenticateAgent(request);if(!agent)return reply({error:"unauthorized"},401);
  try{
