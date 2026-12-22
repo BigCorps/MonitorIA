@@ -174,6 +174,32 @@ test("private pilot, blind choice, corroboration, fallback and accounting", asyn
   assert.equal((await tryDecision(db, { ...scope, fiscal: { ...fiscal, registeredUnits: 9 } }))?.accepted, null);
   assert.equal(requests[0], requests[1]);
   const original = response;
+  // A choice distribution is not a confidence score. Zero output tokens are valid.
+  const scored = (body: string, confidence: number, selected: number) => {
+    const sample = reply(body);
+    const a = sample.answers[0]!;
+    a.confidence = confidence;
+    a.probabilities[0]!.probability = selected;
+    a.probabilities[1]!.probability = 1 - selected;
+    return Response.json({ ...sample, usage: { ...usage, output_tokens: 0, total_tokens: 100 } });
+  };
+  mode = "compare";
+  response = (b) => scored(b, 0.99, 0.95);
+  const compared = await tryDecision(db, scope);
+  assert.equal(compared?.accepted, null);
+  assert.equal((writes.at(-1)!.metrics as { reason: string }).reason, "compare");
+  await compared?.compare(3);
+  assert.equal((writes.at(-1)!.comparison as { agrees: boolean }).agrees, true);
+  for (const [confidence, selected, rejection] of [
+    [0.97, 0.99, "low_confidence:visibility"],
+    [0.99, 0.4, "invalid_distribution"],
+    [0.99, 0.5, "invalid_distribution"],
+  ] as const) {
+    response = (b) => scored(b, confidence, selected);
+    assert.equal((await tryDecision(db, scope))?.accepted, null);
+    assert.equal((writes.at(-1)!.metrics as { rejection: string }).rejection, rejection);
+  }
+  mode = "route";
   for (const input_tokens of [272000, 272001]) {
     const index = writes.length;
     response = (b) =>

@@ -153,6 +153,7 @@ export async function tryDecision(db: SupabaseClient, s: Scope) {
       estimatedCostUsd,
       inputMultiplier: u ? inputMultiplier : null,
       reason,
+      rejection: result?.rejection ?? null,
       count,
       prior: s.prior,
       covered,
