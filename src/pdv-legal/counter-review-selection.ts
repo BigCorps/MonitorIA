@@ -79,3 +79,25 @@ export function selectLegacyContextIndices(frames:readonly CounterReviewSample[]
  }
  return [...chosen].sort((a,b)=>a-b);
 }
+
+/** Only schema-validated provider output. No image, identity or free text is persisted.
+ * Counts overlap: a low-confidence group can also have a mismatched sum. */
+export function describeUncorroborated(raw:readonly CounterWireSnapshot[], accepted:number){
+ const duplicateFrame=new Set(raw.map(s=>s.frameNumber)).size!==raw.length;
+ const lowConfidence=raw.filter(s=>s.confidence<0.8).length;
+ const inconsistentSum=raw.filter(s=>s.groups.reduce((n,g)=>n+g.count,0)!==s.visibleItems).length;
+ return {returned:raw.length,accepted,duplicateFrame,lowConfidence,inconsistentSum};
+}
+
+const safeCounterFailures=new Set([
+ "counter_source_unavailable","counter_scope_mismatch","counter_syndata_scope_mismatch",
+ "counter_onii_scope_mismatch","counter_denied","counter_zone_unavailable","counter_zone_changed",
+ "counter_manifest_invalid","counter_storage_unavailable","counter_storage_scope","counter_download_failed",
+ "counter_frame_size","counter_frame_digest","counter_crop_size","counter_crop_invalid","counter_review_frames_invalid"
+]);
+export function counterFailureReason(error:unknown,stage:string){
+ if(error instanceof Error && safeCounterFailures.has(error.message))return error.message;
+ const phase=["source","zone","frames","selection","decision","provider","result"].includes(stage)?stage:"unknown";
+ const timeout=error instanceof Error && (error.name==="TimeoutError"||error.name==="AbortError");
+ return "counter_review_failed_"+phase+(timeout?"_aborted":"");
+}

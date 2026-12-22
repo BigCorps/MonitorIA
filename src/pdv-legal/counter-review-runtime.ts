@@ -15,7 +15,7 @@ import {resolveTemporalZone,sameTemporalZone,maskTemporalZoneImage} from "./temp
 import {mapTemporalFramesBounded} from "./temporal-bounded-frames";
 import {loadContinuousCountingProfile,loadPdvMediaGeometry} from "./continuous-counting-profile";
 import {loadSequentialVisualResolution} from "./sequential-visual-review";
-import {selectCounterReviewIndices,selectContinuousCounterReviewIndices,corroborateCounterReview,type CounterReviewSample} from "./counter-review-selection";
+import {describeUncorroborated,counterFailureReason,selectCounterReviewIndices,selectContinuousCounterReviewIndices,corroborateCounterReview,type CounterReviewSample} from "./counter-review-selection";
 
 const uuid=z.string().uuid(),hash=z.string().regex(/^[a-f0-9]{64}$/);
 const jobSchema=z.object({clip_id:uuid,is_test:z.boolean(),source_digest:hash,source_video_sha256:hash,test_previous_zone_hash:hash});
@@ -49,6 +49,7 @@ async function runCounterReviewForOrganization(org:string|undefined){
  if(claim.error){console.warn("pdv_counter_claim_unavailable");return {status:"unavailable"};}
  if(!Array.isArray(claim.data)||!claim.data.length)return {status:"idle"};
  const parsedJob=jobSchema.safeParse(claim.data[0]);if(!parsedJob.success)return {status:"unavailable"};
+ let stage="source";
  const job=parsedJob.data;let zoneHash:string|null=null,usage:Record<string,unknown>|null=null;
  const finish=async(count:number|null,snapshots:unknown[],reason:string|null)=>{
   const args={p_org:org,p_clip:job.clip_id,p_digest:job.source_digest,p_zone_hash:zoneHash,p_count:count,p_snapshots:snapshots,p_usage:usage,p_reason:reason};
@@ -86,9 +87,11 @@ async function runCounterReviewForOrganization(org:string|undefined){
   if(!await authorizeTemporalIngestion(admin,seq))throw new Error("counter_denied");
   const continuous=await loadContinuousCountingProfile(admin,seq);
   const mediaGeometry=continuous?await loadPdvMediaGeometry(admin,seq):undefined;
+  stage="zone";
   const zone=await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext});if(!zone)throw new Error("counter_zone_unavailable");
   zoneHash=zone.context.polygonHash;
   if(!sameTemporalZone(visual.zoneContext,zone.context)&&!(org!==BOM_PRECO_COUNTER_SCOPE.organizationId&&org!==ONII_COUNTER_SCOPE.organizationId&&job.is_test&&visual.zoneContext?.polygonHash===job.test_previous_zone_hash&&visual.zoneContext.profileId===zone.context.profileId&&visual.zoneContext.zoneId===zone.context.zoneId))throw new Error("counter_zone_changed");
+  stage="frames";
   const manifest=z.array(frameSchema).min(2).max(64).parse(t.data.frames);
   if(manifest.length!==seq.frames.length||manifest.some((f,i)=>f.evidenceId!==seq.frames[i]!.evidenceId||f.storagePath!==org+"/"+job.clip_id+"/"+f.evidenceId+"/"+f.sha256+".jpg")||manifest.reduce((n,f)=>n+f.byteSize,0)>2500*1024)throw new Error("counter_manifest_invalid");
   const sharp=(await import("sharp")).default;
@@ -127,10 +130,12 @@ async function runCounterReviewForOrganization(org:string|undefined){
   });
   // The score only selects evidence, never estimates merchandise. Prefer
   // changes from the opening view that remain stable in a neighboring frame.
+  stage="selection";
   const diff=(a:Buffer,b:Buffer)=>{let n=0;for(let i=0;i<a.length;i+=3){const d=Math.max(Math.abs(a[i]!-b[i]!),Math.abs(a[i+1]!-b[i+1]!),Math.abs(a[i+2]!-b[i+2]!));if(d>24)n+=Math.min(d,100);}return n;};
   const scored=crops.map((f,i)=>({...f,score:diff(f.pixels,crops[0]!.pixels)-0.7*Math.min(diff(f.pixels,crops[Math.max(0,i-1)]!.pixels),diff(f.pixels,crops[Math.min(crops.length-1,i+1)]!.pixels))}));
   const selected=(continuous?selectContinuousCounterReviewIndices(scored,32):selectCounterReviewIndices(scored,12)).map(i=>scored[i]!);
   if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
+  stage="decision";
   let trial:Awaited<ReturnType<typeof tryDecision>>=null;
   if(!job.is_test&&c.data.local_module_id){
    const decision=await loadSequentialVisualResolution(admin,org,c.data.local_module_id,c.data.terminal_id,c.data.sale_id);
@@ -168,11 +173,13 @@ async function runCounterReviewForOrganization(org:string|undefined){
     }
    }
   }
+  stage="provider";
   const client=new OpenAI({apiKey:process.env.OPENAI_API_KEY,maxRetries:0,timeout:45000});
   const parts:OpenAI.Chat.Completions.ChatCompletionContentPart[]=selected.flatMap((f,i)=>[{type:"text" as const,text:"Quadro "+(i+1)},{type:"image_url" as const,image_url:{url:f.dataUrl,detail:"high" as const}}]);
   usage={provider:"openai",model:PDV_OPENAI_VISION_MODEL,providerCalls:1,status:"unknown"};
   const started=performance.now();
   const result=await client.chat.completions.create({model:PDV_OPENAI_VISION_MODEL,reasoning_effort:"low",max_completion_tokens:4096,stream:false,response_format:zodResponseFormat(continuous?continuousOutput:output,"pdv_independent_counter_review"),messages:[{role:"system",content:COUNTER_REVIEW_PROMPT+(continuous?" Em atendimento de passagem contínua, procure primeiro volumes separados pela posição, base, contorno e tampa, inclusive recipientes transparentes no balcão branco. Não confunda reflexos com mercadoria adicional. Conte um volume fechado ou conjunto embalado como um, e produtos parados já apresentados mesmo que não haja movimento entre quadros. Não inclua objetos preexistentes sem vínculo com atendimento. Não exija marca legível nem trajetória para contar o volume simultaneamente visível. Examine também os breves momentos em que cada mercadoria aparece antes de sair do balcão. Procure utensílios, copos, canecas, bacias, brinquedos, roupas e demais volumes comerciais sem embalagem, classificados como other_merchandise somente quando claramente vinculados à compra e sobre o balcão. Diferencie mercadorias de equipamentos fixos e objetos pessoais. Procure pares próximos de quadros distintos em que a mesma quantidade esteja claramente visível. Priorize até 12 quadros mais claros, incluindo pares; não force concordância. Não some produtos em momentos diferentes; esta conferência continua sendo apenas simultânea.":"")},{role:"user",content:parts}]},{timeout:45000,maxRetries:0});
+  stage="result";
   const u=result.usage;
   usage={...usage,status:u?"known":"unknown",inputTokens:u?.prompt_tokens??null,outputTokens:u?.completion_tokens??null,cachedInputTokens:u?.prompt_tokens_details?.cached_tokens??null,estimatedCostUsd:u?estimatePdvOpenAiCostUsd(u.prompt_tokens,u.prompt_tokens_details?.cached_tokens??0,u.completion_tokens):null,latencyMs:Math.round(performance.now()-started),sampledFrames:selected.length};
   const answer=result.choices[0];let wire:unknown=null;try{if(answer?.finish_reason==="stop"&&answer.message.content)wire=JSON.parse(answer.message.content);}catch{}
@@ -180,11 +187,12 @@ async function runCounterReviewForOrganization(org:string|undefined){
   if(!checked.success){await trial?.compare(null);await finish(null,[],"provider_inconclusive");return {status:"inconclusive"};}
   const verified=corroborateCounterReview(checked.data.snapshots,selected,continuous);
   if(!await authorizeTemporalIngestion(admin,seq)||!sameTemporalZone((await resolveTemporalZone(admin,seq,{expectedContext:visual.zoneContext}))?.context,zone.context))throw new Error("counter_zone_changed");
+  if(verified.count===null)usage={...usage,diagnosticsV1:describeUncorroborated(checked.data.snapshots,verified.snapshots.length)};
   await trial?.compare(verified.count);
   const saved=await finish(verified.count,verified.snapshots,verified.count===null?"no_corroboration":null);
   return {status:saved?(verified.count===null?"inconclusive":"done"):"unavailable"};
- }catch{
-  await finish(null,[],"counter_review_failed").catch(()=>false);
+ }catch(error){
+  await finish(null,[],counterFailureReason(error,stage)).catch(()=>false);
   return {status:"unavailable"};
  }
 }
