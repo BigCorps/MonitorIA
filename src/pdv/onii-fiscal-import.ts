@@ -1,4 +1,4 @@
-import {normalizeOniiDailyRows,type OniiDailyScope,type OniiDailySnapshot} from "./onii-daily-snapshot";
+import {isOniiDailyHeader,normalizeOniiDailyRows,type OniiDailyScope,type OniiDailySnapshot} from "./onii-daily-snapshot";
 import {parseSalesCsvRows,MAX_CSV_BYTES} from "./csv-sales-diagnostic";
 import {readSalesXlsxRows} from "./xlsx-sales-diagnostic";
 import {parseLocalFiscalDetails} from "./local-fiscal-details";
@@ -12,12 +12,14 @@ export function parseOniiDailyFile(bytes:Uint8Array,filename:string,scope:OniiDa
  if(!/\.csv$/i.test(filename))throw Error("onii_invalid_file");
  let text:string;
  try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);}catch{text=new TextDecoder("windows-1252").decode(bytes);}
+ const candidates:string[][][]=[];
  for(const delimiter of [";",",","\t","|"]){
   let rows:string[][];
   try{rows=parseSalesCsvRows(text.replace(/^\uFEFF/,""),delimiter);}catch{continue;}
-  if(JSON.stringify(rows[0])===JSON.stringify(scope.headers))return normalizeOniiDailyRows(rows,scope);
+  if(isOniiDailyHeader(rows[0],scope.headers))candidates.push(rows);
  }
- throw Error("onii_invalid_layout");
+ if(candidates.length!==1)throw Error("onii_invalid_layout");
+ return normalizeOniiDailyRows(candidates[0],scope);
 }
 /** No identifiers of consumers or payment instruments survive normalization.
  * sourceTransactionAt is an ERP report anchor, NOT a known payment completion. */
