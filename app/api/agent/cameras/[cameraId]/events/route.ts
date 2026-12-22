@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
@@ -268,6 +269,10 @@ async function recordAuxiliaryUsage(
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
+  return measured(9,request,()=>handleMeasured(request,context));
+}
+
+async function handleMeasured(request: NextRequest, context: RouteContext) {
   const { cameraId } = await context.params;
 
   if (!z.string().uuid().safeParse(cameraId).success) {

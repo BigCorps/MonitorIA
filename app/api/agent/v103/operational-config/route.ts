@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import {
   NextResponse,
   type NextRequest,
@@ -53,6 +54,12 @@ function polygonValue(value: unknown) {
 }
 
 export async function GET(
+  request: NextRequest,
+) {
+  return measured(2,request,()=>handleMeasured(request));
+}
+
+async function handleMeasured(
   request: NextRequest,
 ) {
   const agent =

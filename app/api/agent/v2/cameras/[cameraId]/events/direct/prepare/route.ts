@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import { NextResponse,type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgentCamera } from "@/src/lib/agent-camera";
@@ -9,6 +10,10 @@ export const dynamic="force-dynamic";
 export const maxDuration=60;
 const reply=(body:unknown,status:number)=>NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
 export async function POST(request:NextRequest,context:{params:Promise<{cameraId:string}>}){
+  return measured(13,request,()=>handleMeasured(request,context));
+}
+
+async function handleMeasured(request:NextRequest,context:{params:Promise<{cameraId:string}>}){
  if(!directUploadEnabled())return reply({ok:false,error:"direct_upload_fallback"},409);
  const {cameraId}=await context.params;
  if(!z.string().uuid().safeParse(cameraId).success)return reply({ok:false,error:"invalid_camera_id"},400);

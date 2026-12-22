@@ -1,3 +1,4 @@
+import { measured } from "@/src/lib/origin-meter-5a";
 import { conditionalConfigHeaders } from "@/src/lib/agent-config-validator";
 import { NextResponse, type NextRequest } from "next/server";
 import { loadIntegrationAssignmentGroups } from "@/src/pdv-legal/integration-assignment";
@@ -229,6 +230,10 @@ type EntitlementRow = {
 };
 
 export async function GET(request: NextRequest) {
+  return measured(3,request,()=>handleMeasured(request));
+}
+
+async function handleMeasured(request: NextRequest) {
   const agent = await authenticateAgent(request);
   if (!agent) {
     return NextResponse.json(

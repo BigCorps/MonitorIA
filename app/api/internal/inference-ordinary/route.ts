@@ -1,3 +1,4 @@
+import { measured, markIdle } from "@/src/lib/origin-meter-5a";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { ordinaryPublication, prepareOrdinaryCheckpoint, resolveStationScope } from "@/src/lib/ordinary-event-bridge";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
@@ -13,6 +14,10 @@ const reply = (body: unknown, status = 200) =>
 const defer = z.object({ action: z.literal("defer"), ingestionId: z.string().uuid(), lease: z.string().uuid() }).strict();
 
 export async function POST(request: NextRequest) {
+  return measured(1,request,()=>handleMeasured(request));
+}
+
+async function handleMeasured(request: NextRequest) {
   if (process.env.MONITORIA_ORDINARY_EVENTS_ENABLED !== "1") return reply({ code: "disabled" }, 404);
   const scope = await resolveStationScope(request.headers.get("authorization"));
   if (!scope) return reply({ code: "unauthorized" }, 401);
@@ -47,7 +52,7 @@ export async function POST(request: NextRequest) {
     const { data, error } = await db.rpc("claim_ordinary_event", filter);
     if (error) return reply({ code: "bridge_unavailable" }, 503);
     if (!data) return reply({ code: "scope_revoked" }, 403);
-    if (!data.ingestionId) return reply({ empty: true });
+    if (!data.ingestionId) { markIdle(request); return reply({ empty: true }); }
     const frames = await db.from("event_ingestion_frames").select("timeline")
       .eq("ingestion_id", data.ingestionId).order("captured_at");
     if (frames.error) return reply({ code: "bridge_unavailable" }, 503);
