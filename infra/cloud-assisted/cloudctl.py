@@ -24,6 +24,10 @@ MEDIA = '/opt/monitoria-cloud/mediamtx-1.21.1/mediamtx'
 # cloud-link-782dd740: private pilot v2 (PR #154) with manualRtspUrl honored by
 # the v1.0.2 runtime override; same build installed for the Potengi pilot.
 AGENT_RUNTIMES = {
+    'cloud-ordinary-976ec26b': {
+        'directory': '/opt/monitoria-cloud/agent-cloud-ordinary-976ec26b',
+        'sha256': '976ec26b8add8b7f2d2738525c8fc94075499a420752ca8b5bc45fe26bd6865d',
+    },
     'cloud-link-782dd740': {
         'directory': '/opt/monitoria-cloud/agent-cloud-link-782dd740',
         'sha256': '782dd74064a8c6f92bc49f87e9f35b6acd0d2b867d45ba3e5f6c80fe4f147eab',
@@ -254,7 +258,7 @@ Environment=MONITORIA_FFMPEG_PATH={BIN}/ffmpeg/ffmpeg
 Environment=MONITORIA_FFPROBE_PATH={BIN}/ffmpeg/ffprobe
 Environment=LD_LIBRARY_PATH={BIN}/ffmpeg/lib
 Environment=MONITORIA_LOG_LEVEL=error
-MemoryMax=1024M
+{('Environment=MONITORIA_ORDINARY_PROFILE_SYNC=1' + chr(10)) if row.get('agentRuntime')=='cloud-ordinary-976ec26b' else ''}MemoryMax=1024M
 CPUQuota=100%
 ''') if kind=='agent' else f'''LoadCredential=relay.json:{config}/relay.json
 ExecStart={MEDIA} ${{CREDENTIALS_DIRECTORY}}/relay.json
@@ -564,3 +568,4 @@ if __name__=='__main__':
         # Never include subprocess stderr, URLs, source file contents or secrets.
         print('Operation rejected; verify target, manifest, prerequisites and local service state.',file=sys.stderr)
         sys.exit(1)
+

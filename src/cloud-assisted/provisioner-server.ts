@@ -1,3 +1,4 @@
+import { autoRegistryEnabled } from "@/src/lib/ordinary-auto-registry";
 import { randomUUID } from "node:crypto";
 import { sealRtspSource } from "@/src/cloud-assisted/rtsp-source-seal";
 import { z } from "zod";
@@ -208,4 +209,33 @@ export async function enqueueOperatorJob(
     return { error: "provisioner_unavailable" } as const;
   }
   return { jobId: String(data?.jobId ?? envelope.jobId) } as const;
+}
+
+
+// Same root-only VM HMAC boundary and nonce protection as provisioning.
+// No raw broker key, media, paths or external credentials accepted.
+const ordinaryReady = z.object({
+  installationId: z.string().uuid(), organizationId: z.string().uuid(),
+  agentId: z.string().uuid(), cameraId: z.string().uuid(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+const ordinaryReport = z.object({ ready: z.array(ordinaryReady).max(20) }).strict()
+  .refine(v => new Set(v.ready.map(x => x.cameraId)).size === v.ready.length);
+
+export async function handleOrdinaryReconcile(request: Request, deps: ProvisionerDeps = defaultDeps) {
+  if (!autoRegistryEnabled()) return failure("provisioner_disabled", 404);
+  try {
+    const vm = await authenticateVm(request, "/api/internal/cloud-provisioner/ordinary", deps);
+    if (vm.response) return vm.response;
+    let raw: unknown;
+    try { raw = JSON.parse(Buffer.from(vm.body).toString("utf8")); }
+    catch { return failure("invalid_request", 400); }
+    const report = ordinaryReport.safeParse(raw);
+    if (!report.success) return failure("invalid_request", 400);
+    const { data, error } = await deps.admin().rpc("ordinary_auto_reconcile", {
+      p_vm: vm.config.vmId, p_nonce: vm.auth.nonce, p_ready: report.data.ready,
+    });
+    if (error) return rpcCode(error.message);
+    return reply({ candidates: data ?? [] });
+  } catch { return failure("provisioner_unavailable", 503); }
 }

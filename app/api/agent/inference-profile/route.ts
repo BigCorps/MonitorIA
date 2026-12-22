@@ -3,6 +3,8 @@ import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { buildOrdinaryProfile, ordinaryProfileAgentAllowed } from "@/src/lib/ordinary-profile";
+import { eligibleProfileSync } from "@/src/lib/ordinary-auto-registry";
+import { eligibleAutoMarketProfile } from "@/src/lib/ordinary-auto-market";
 import { autoMarketStationConfigured } from "@/src/lib/ordinary-event-bridge";
 
 export const runtime = "nodejs";
@@ -25,8 +27,9 @@ export async function GET(request: NextRequest) {
   const known = z.string().regex(/^[a-f0-9]{64}$/).optional().safeParse(url.searchParams.get("knownRevision") ?? undefined);
   if (!cameraId.success || !known.success) return reply({ ok: false, error: "invalid_request" }, 400);
 
-  if (!ordinaryProfileAgentAllowed(agent.id, process.env.MONITORIA_ORDINARY_PROFILE_AGENT_IDS) &&
-      !autoMarketStationConfigured(agent.organizationId, agent.id, cameraId.data))
+  const configured = ordinaryProfileAgentAllowed(agent.id, process.env.MONITORIA_ORDINARY_PROFILE_AGENT_IDS) ||
+    autoMarketStationConfigured(agent.organizationId, agent.id, cameraId.data);
+  if (!configured && !await eligibleProfileSync({ organizationId: agent.organizationId, agentId: agent.id, cameraId: cameraId.data }))
     return reply({ ok: false, error: "scope_changed" }, 403);
   const db = createAdminClient();
   const org = agent.organizationId;
@@ -58,9 +61,14 @@ export async function GET(request: NextRequest) {
       timezone: String(site.data.timezone), intelligenceMode: row.data.intelligence_mode,
       sceneDensity: row.data.scene_density,
     });
+    if (!configured && !eligibleAutoMarketProfile({
+      cameraId: camera, monitoringGoals: result.profile.monitoringGoals,
+      zones: result.profile.zones.map(z => ({ type: z.zone_type, personRoleHint: z.personRoleHint, description: z.description })),
+    }, camera)) return reply({ ok: false, error: "scope_changed" }, 403);
     if (known.data === result.revision) return reply({ ok: true, unchanged: true, revision: result.revision });
     return reply({ ok: true, unchanged: false, ...result });
   } catch {
     return reply({ ok: false, error: "profile_contract_invalid" }, 409);
   }
 }
+

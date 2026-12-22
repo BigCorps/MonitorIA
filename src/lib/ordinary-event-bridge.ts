@@ -7,6 +7,7 @@ import { normalizeAnalyzedEventZones } from "./event-analysis";
 import { qualifyLocalMarketEvent } from "./dreams-market-visual-pilot";
 import type { FrozenEventAnalysisContext } from "./event-ingestion-context";
 import type { VisionPlanOutcome } from "../vision/types";
+import { lookupAutoScope } from "./ordinary-auto-registry";
 import { hasNoFiscalBinding } from "./ordinary-auto-market";
 
 const id = z.string().uuid();
@@ -51,7 +52,7 @@ export async function resolveOrdinaryEventAdmission(input: AuthenticatedAgentCam
   const legacy = ordinaryEventAdmission(input, cameraId);
   if (legacy) return legacy;
   if (input.agent.platform !== "linux" || input.agent.androidMode ||
-      !autoMarketStationConfigured(input.camera.organizationId, input.agent.id, cameraId) ||
+      !await resolveAutoMarketStationConfigured(input.camera.organizationId, input.agent.id, cameraId) ||
       !await hasNoFiscalBinding(input, cameraId)) return undefined;
   return { mode: "live", autoMarket: true };
 }
@@ -59,6 +60,20 @@ export async function resolveOrdinaryEventAdmission(input: AuthenticatedAgentCam
 export function autoMarketStationConfigured(organizationId: string, agentId: string, cameraId: string) {
   return process.env.MONITORIA_ORDINARY_AUTO_MARKET_ENABLED === "1" && stations().some(s => s.mode === "market_auto" && s.organizationId === organizationId &&
     s.agentId === agentId && s.cameraId === cameraId);
+}
+
+export async function resolveAutoMarketStationConfigured(organizationId: string, agentId: string, cameraId: string) {
+  // Explicit configuration, including drain, always overrides auto.
+  if (stations().some(s => s.cameraId === cameraId))
+    return autoMarketStationConfigured(organizationId, agentId, cameraId);
+  return Boolean(await lookupAutoScope({ organizationId, agentId, cameraId }));
+}
+
+export async function resolveStationScope(authorization: string | null) {
+  const configured = stationScope(authorization);
+  if (configured) return configured;
+  const dynamic = await lookupAutoScope(null, authorization);
+  return dynamic && !stations().some(s => s.cameraId === dynamic.cameraId) ? dynamic : null;
 }
 
 export function stationScope(authorization: string | null) {
@@ -150,3 +165,4 @@ export function prepareOrdinaryCheckpoint(input: OrdinaryPublication, context: F
   };
   return { event, checkpoint };
 }
+
