@@ -1,3 +1,4 @@
+import {BOM_PRECO_COUNTER_SCOPE,attendedSyndata} from "./syndata-counter-scope";
 import {ONII_SHARED_CONTEXT_CODE,ONII_SHARED_CONTEXT_SUMMARY} from "../pdv/onii-archive-plan";
 import {legacyCustomerFinal} from "./legacy-multipart-policy";
 import {fiscalUnitsComparable} from "./fiscal-quantity";
@@ -148,16 +149,26 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
     }
     // The local attended pilot has an independent second review even when
     // its published count is null. Read its state, not the presence of a count.
-    const localReviewStates=new Map<string,{state:string;hash:string;finished:string|null}>();
+    const localReviewStates=new Map<string,{state:string;hash:string;started:string;finished:string|null}>();
     const localReviewIds=[...new Set(receiptClips.filter(p=>p.status==="ready"&&p.analysis_state==="analyzed"&&p.visual_submitted&&p.content_sha256).map(p=>p.id))];
     const control=localReviewIds.length?await admin.from("pdv_counter_review_controls").select("auto_enabled_at").eq("organization_id",input.organizationId).abortSignal(AbortSignal.timeout(3000)).maybeSingle():null;
+    const scopedReview=input.organizationId===BOM_PRECO_COUNTER_SCOPE.organizationId;
+    const queued=new Set<string>();
+    const uncertain=new Set<string>();
     const reviewSessions=new Map<string,{state:string;expires_at:string}>();
     let reviewReadFailed=!!control?.error;
     for(let i=0;i<localReviewIds.length;i+=60){
-      const rows=await admin.from("pdv_counter_review_runs").select("clip_id,state,source_video_sha256,finished_at").eq("organization_id",input.organizationId).eq("is_test",false).in("clip_id",localReviewIds.slice(i,i+60)).abortSignal(AbortSignal.timeout(3000));
+      const rows=await admin.from("pdv_counter_review_runs").select("clip_id,state,source_video_sha256,created_at,finished_at").eq("organization_id",input.organizationId).eq("is_test",false).in("clip_id",localReviewIds.slice(i,i+60)).abortSignal(AbortSignal.timeout(3000));
       if(rows.error)reviewReadFailed=true;
-      else for(const row of rows.data??[])localReviewStates.set(row.clip_id,{state:row.state,hash:row.source_video_sha256,finished:row.finished_at});
+      else for(const row of rows.data??[])localReviewStates.set(row.clip_id,{state:row.state,hash:row.source_video_sha256,started:row.created_at,finished:row.finished_at});
       if(control?.data?.auto_enabled_at){
+        if(scopedReview){
+          const ids=localReviewIds.slice(i,i+60);
+          const eligible=await admin.rpc("pdv_counter_pending_v2",{p_org:input.organizationId,p_ids:ids}).abortSignal(AbortSignal.timeout(4000));
+          if(eligible.error||!Array.isArray(eligible.data))ids.forEach(id=>uncertain.add(id));
+          else for(const row of eligible.data)queued.add(row.clip_id);
+          continue;
+        }
         const sessions=await admin.from("pdv_temporal_sessions").select("session_id,state,expires_at").eq("organization_id",input.organizationId).in("session_id",localReviewIds.slice(i,i+60)).abortSignal(AbortSignal.timeout(3000));
         if(sessions.error)reviewReadFailed=true;
         else for(const row of sessions.data??[])reviewSessions.set(row.session_id,{state:row.state,expires_at:row.expires_at});
@@ -307,7 +318,7 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const preferred=displays.find(c=>c.status==="analyzed")??displays[0];
       const persisted=parts.find(p=>p.analysis_state==="analyzed"&&p.analysis_summary) ??
         parts.find(p=>p.analysis_state==="inconclusive"&&p.analysis_summary);
-      const bomPrecoPilot=input.organizationId==="f7f8a517-9101-48c6-a352-f1c9144c2d15"&&sale.localReceipt?.moduleId==="0d785477-2698-4916-b5f1-b1c5ff0a4853"&&sale.cameraId==="ae08e44e-537d-43bd-bf12-650744401047";
+      const bomPrecoPilot=!!sale.localReceipt&&parts.length>0&&parts.every(p=>attendedSyndata(input.organizationId,p));
       const localDescriptions=sale.localReceipt?parts.flatMap(p=>{
         const observation=bySession.get(p.id);
         let description=bomPrecoPilot?(p.analysis_summary??(observation?.status==="analyzed"?observation.description:null)):
@@ -333,12 +344,16 @@ export async function loadPdvSaleVisualEvidence(input:Readonly<{
       const recoveryScope=receiptRecoveryScope(pdvModulePolicy(geometryMetadata,sale.localReceipt?.moduleId,sale.cameraId));
       const decision=sharedContext?undefined:sequential.get(sale.key);
       const reviewPending=!sharedContext&&(!decision?.joint&&!decision?.matched&&(parts.some(p=>localPreviews.get(p.id)?.status==="pending"||receiptPartProcessing(p,recoveryScope,now,recent)||
+        (scopedReview?bomPrecoPilot&&Date.parse(p.expires_at)>now&&(
+          queued.has(p.id)||(localReviewStates.get(p.id)?.state==="running"&&localReviewStates.get(p.id)?.hash===p.content_sha256&&!localReviewStates.get(p.id)?.finished&&
+          (recent||Date.parse(localReviewStates.get(p.id)?.started??"")>now-360000))||
+          (recent&&(uncertain.has(p.id)||reviewReadFailed)&&!localReviewStates.has(p.id))):
         receiptReviewPending(p,localReviewStates.get(p.id),reviewSessions.get(p.id),{
           expected:!!control?.data?.auto_enabled_at&&Date.parse(p.requested_start_at)>=Date.parse(control.data.auto_enabled_at)&&
             (!p.local_module_id||sale.hasPaymentRecord===true&&!sale.isReversed),
           readFailed:reviewReadFailed&&(!!control?.error||!!control?.data?.auto_enabled_at),
           recent,now,
-        }))||decision?.thirdPending===true));
+        })))||decision?.thirdPending===true));
       const savedMovements=Array.isArray(persisted?.analysis_movements)?
         persisted.analysis_movements.filter((m:unknown):m is string=>
           typeof m==="string"&&m.length<=150).slice(0,8):null;
