@@ -73,6 +73,31 @@ jobs:
       - name: Confirm reused web qualification
         if: steps.reuse.outputs.reuse == 'true'
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Check visual candidate scope
+        id: visual_scope
+        if: >-
+          steps.scope.outputs.qualify == 'true' &&
+          github.repository == 'BigCorps/MonitorIA' && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.base.ref == 'main'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          candidate=false
+          if [[ "$PR_BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
+             git diff --no-renames --name-only -z "$PR_BASE_SHA" "$GITHUB_SHA" -- > "$RUNNER_TEMP/monitoria-visual-paths"; then
+            mapfile -d '' -t paths < "$RUNNER_TEMP/monitoria-visual-paths"
+            if (( ${#paths[@]} > 0 && ${#paths[@]} <= 8 )); then
+              candidate=true
+              for path in "${paths[@]}"; do
+                case "$path" in
+                  src/components/landing/landing.module.css|src/components/landing/play-store.module.css|src/components/landing/hero.tsx|app/dashboard/dashboard-section-tabs.module.css|app/dashboard/dashboard-section-tabs.tsx|app/dashboard/dashboard-navigation.ts|app/dashboard/profile/profile.module.css|app/dashboard/profile/page.tsx|app/dashboard/profile/mcp-connections/mcp-connections.module.css|app/dashboard/profile/mcp-connections/mcp-connection-guide.tsx) ;;
+                  *) candidate=false; break ;;
+                esac
+              done
+            fi
+          fi
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
       - name: Setup Node.js 22
         if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -98,13 +123,27 @@ jobs:
       - name: Install and audit cached package integrity
         if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
         run: npm ci
+      - name: Classify small visual changes
+        id: visual
+        if: steps.visual_scope.outputs.candidate == 'true'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          result="visual=false"
+          if [[ "$PR_BASE_SHA" =~ ^[a-f0-9]{40}$ ]] &&
+             git diff --quiet "$PR_BASE_SHA" "$GITHUB_SHA" -- .github scripts package.json package-lock.json test tests; then
+            if ! result="$(node scripts/ci/visual-fast-track.mjs)"; then result="visual=false"; fi
+          fi
+          [[ "$result" = 'visual=true' || "$result" = 'visual=false' ]] || result="visual=false"
+          echo "$result" >> "$GITHUB_OUTPUT"
       - name: Setup Python for the ONNX test
-        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true' && steps.visual.outputs.visual != 'true'
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Install real-media test dependencies
-        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true' && steps.visual.outputs.visual != 'true'
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
@@ -112,7 +151,7 @@ jobs:
           ffprobe -version
           python3 -m pip install --require-hashes --only-binary=:all: -r scripts/ci/web-test-requirements.txt
       - name: Restore pinned decoder and media fixtures
-        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true' && steps.visual.outputs.visual != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -121,31 +160,37 @@ jobs:
             .cache/monitoria-web/test-assets/yolox_nano.onnx
           key: monitoria-web-media-${{ runner.os }}-${{ runner.arch }}-${{ steps.runtime.outputs.node }}-${{ hashFiles('package-lock.json', 'scripts/vendor-pdv-decoder.mjs', 'scripts/ci/web-test-assets.sh') }}
       - name: Verify and prepare web components and all test profiles
-        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true' && steps.visual.outputs.visual != 'true'
         run: |
           time npm run prepare:web
           time bash scripts/ci/web-test-assets.sh
       - name: TypeScript check
         if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
         run: time npm run check
+      - name: Run focused visual regressions
+        if: steps.visual.outputs.visual == 'true'
+        run: |
+          set -o pipefail
+          node --import tsx --test test/web-ci-visual-fast-track.test.ts test/web-ci-pr-tree-reuse.test.ts test/landing-sales-conversion.test.ts test/vip-landing-premium.test.ts test/plan-display-name.test.ts test/mcp-directory-frontend.test.ts test/assistant-mcp-guidance.test.ts test/team-invitations.test.ts | tee "$RUNNER_TEMP/monitoria-visual.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/monitoria-visual.tap"
       - name: Full suite with all real-media and Docker profiles
-        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true' && steps.visual.outputs.visual != 'true'
         run: |
           set -o pipefail
           time npm test | tee "$RUNNER_TEMP/monitoria-web.tap"
           grep -Fx '# skipped 0' "$RUNNER_TEMP/monitoria-web.tap"
       - name: Python private audit client
-        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true' && steps.visual.outputs.visual != 'true'
         run: |
           set -o pipefail
           python3 -m unittest discover -s test -p 'video_audit*_test.py' -v 2>&1 | tee "$RUNNER_TEMP/monitoria-video-audit-python.log"
           grep -E '^Ran 12 tests in ' "$RUNNER_TEMP/monitoria-video-audit-python.log"
           grep -Fx 'OK' "$RUNNER_TEMP/monitoria-video-audit-python.log"
       - name: Native PostgreSQL 17.6 Avisos financial and security regressions
-        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true' && steps.visual.outputs.visual != 'true'
         run: time bash tests/avisos-postgres/run.sh
       - name: Production build with the verified components
-        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true'
+        if: steps.scope.outputs.qualify == 'true' && steps.reuse.outputs.reuse != 'true' && steps.visual.outputs.visual != 'true'
         run: time npm run build:from-prepared
       - name: Record the qualified source
         if: steps.scope.outputs.qualify == 'true'
