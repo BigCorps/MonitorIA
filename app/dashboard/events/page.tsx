@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { loadRollingActivity } from "@/src/daily-reports/data";
-import {activityPeriod,orderedActivitySites,type ActivityPeriod} from "@/src/daily-reports/rolling-period";
+import {activityPeriod,orderedActivitySites,fixedDailySalesModules,type ActivityPeriod} from "@/src/daily-reports/rolling-period";
 import reportStyles from "../avisos/relatorios/reports.module.css";
 import reportCardStyles from "../avisos/avisos.module.css";
 import { redirect } from "next/navigation";
@@ -37,7 +37,7 @@ import {loadCheckoutActivityLabels} from "@/src/pdv-legal/checkout-activity-labe
 import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 import { PdvSaleThumbnail } from "./pdv-sale-thumbnail";
 import { formatMonitoringDateTime } from "@/src/lib/monitoring-display";
-import {loadModuleSalesPage,loadLocalPdvHourlySales,loadLocalPdvBindings} from "@/src/lib/pdv-module-sales-data";
+import {loadModuleSalesPage,loadLocalPdvHourlySales,loadLocalPdvBindings,loadLatestDailySalesDate} from "@/src/lib/pdv-module-sales-data";
 import { loadPdvMonitoringSales, decodePdvSalesCursor, encodePdvSalesCursor, type PdvMonitoringSnapshot } from "@/src/pdv-legal/monitoring-sales";
 import {loadPdvSaleVisualEvidence} from "@/src/pdv-legal/sale-visual-evidence";
 import {type PdvReviewFilter} from "@/src/pdv-legal/sales-review-filter";
@@ -97,17 +97,20 @@ type StarterFrame = {
 
 type ActivityMode="sales"|"events"|"all";
 
-async function RollingActivityCard({organizationId,siteId,cameraIds,selectedCameraIds,timeZone,mode,localConnected,integrated,period,toggleParams}:{organizationId:string;siteId:string;cameraIds:string[];selectedCameraIds:string[];timeZone:string;mode:ActivityMode;localConnected:boolean;integrated:boolean;period:ActivityPeriod;toggleParams:Record<string,string>}) {
+async function RollingActivityCard({organizationId,siteId,cameraIds,selectedCameraIds,timeZone,mode,localConnected,integrated,period,toggleParams,dailyModuleIds}:{organizationId:string;siteId:string;cameraIds:string[];selectedCameraIds:string[];timeZone:string;mode:ActivityMode;localConnected:boolean;integrated:boolean;period:ActivityPeriod;toggleParams:Record<string,string>;dailyModuleIds:readonly string[]|null}) {
   if(!cameraIds.length)return null;
   const monthly=period==="month";
-  const activity=await loadRollingActivity(organizationId,siteId||undefined,cameraIds,period,mode,localConnected).catch(()=>null);
+  const fixedDaily=dailyModuleIds!==null;
+  const fixedDay=fixedDaily?await loadLatestDailySalesDate(dailyModuleIds):undefined;
+  const activity=fixedDaily&&!fixedDay?null:await loadRollingActivity(organizationId,siteId||undefined,cameraIds,period,mode,localConnected,fixedDay??undefined).catch(()=>null);
   const now=Date.now();
   const minute=Number(new Intl.DateTimeFormat("en-US",{timeZone,minute:"numeric"}).format(new Date(now)));
   const fallbackStart=monthly?Date.parse(dateOnlyToIso(addDaysToDateOnly(todayInZone(timeZone),-29),timeZone)!):Math.floor(now/60000)*60000-minute*60000-23*3600_000;
   const from=activity?.from??new Date(fallbackStart).toISOString(),to=activity?.to??new Date(now).toISOString();
   // Match the provider selected by the existing timeline. Never add local
   // receipts to a legacy PDV series that the list does not display.
-  const local=!monthly&&localConnected&&mode!=="events"?await loadLocalPdvHourlySales({organizationId,cameraIds,from,to}):null;
+  const hourlyCameraIds=fixedDaily?activity?.fixedCameraIds??[]:cameraIds;
+  const local=!monthly&&localConnected&&mode!=="events"&&hourlyCameraIds.length>0?await loadLocalPdvHourlySales({organizationId,cameraIds:hourlyCameraIds,from,to}):null;
   const clock=new Intl.DateTimeFormat("pt-BR",{timeZone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
   const dateTime=new Intl.DateTimeFormat("pt-BR",{timeZone,day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
   const hours=(activity?.hours??(monthly?[]:Array.from({length:24},(_,i)=>{
@@ -126,7 +129,7 @@ async function RollingActivityCard({organizationId,siteId,cameraIds,selectedCame
       <div className={styles.chartHeader} data-integrated={integrated?"true":undefined}>
         <div className={styles.chartHeading}>
           <h2 style={{fontSize:16,margin:"0 0 4px"}}>{monthly?"Últimos 30 dias":"Últimas 24 horas"}</h2>
-          <p style={{fontSize:12,margin:0,color:"var(--dashboard-muted,#526a7d)"}}>{activity?.period??dateTime.format(Date.parse(from))+" – "+dateTime.format(Date.parse(to))}</p>
+          <p style={{fontSize:12,margin:0,color:"var(--dashboard-muted,#526a7d)"}}>{fixedDaily?(activity?activity.period+" · último relatório diário":fixedDay?"Relatório diário indisponível":"Aguardando relatório diário"):activity?.period??dateTime.format(Date.parse(from))+" – "+dateTime.format(Date.parse(to))}</p>
         </div>
         <div className={styles.chartControls} data-integrated={integrated?"true":undefined}>
           {integrated?<nav className={styles.chartPeriod} aria-label="Período do gráfico">{(["day","month"] as const).map(p=><Link key={p} href={"/dashboard/events?"+new URLSearchParams({...toggleParams,activity_period:p})} prefetch={false} scroll={false} aria-current={period===p?"page":undefined} aria-label={p==="day"?"Dia":"Mês"} title={p==="day"?"Dia":"Mês"}><span className={styles.chartFullLabel}>{p==="day"?"Dia":"Mês"}</span><span className={styles.chartShortLabel} aria-hidden="true">{p==="day"?"D":"M"}</span></Link>)}</nav>:null}
@@ -135,13 +138,13 @@ async function RollingActivityCard({organizationId,siteId,cameraIds,selectedCame
       </div>
       <h3 style={{fontSize:13,margin:"6px 0 2px"}}>{label}</h3>
       {available?<div className={reportStyles.chart} style={{gridTemplateColumns:monthly?"repeat(30,minmax(42px,1fr))":"repeat(24,minmax(30px,1fr))",padding:"4px 0 6px"}} aria-label={label} tabIndex={0}>
-        {counts.map((h,i)=><Link key={h.startIso} href={"/dashboard/events?"+new URLSearchParams({...(monthly?{activity_period:"month",range:"custom",from:h.date,to:h.date}:{chart_hour:h.startIso}),...(siteId?{site:siteId}:{}),...(selectedCameraIds.length?{cameras:cameraSelectionCsv(selectedCameraIds)}:{}),...(integrated?{stream:mode}:{stream:"events"})})} prefetch={false} scroll={false} className={reportStyles.hour} aria-current={i===0?"time":undefined} style={{color:"inherit",textDecoration:"none",cursor:"pointer",borderRadius:3}} title={"Filtrar: "+h.range+" · "+h.count+" registros"} aria-label={"Filtrar "+label+": "+h.range+" · "+h.count+" registros"+(i===0?(monthly?" · dia atual":" · hora atual"):"")}>
+        {counts.map((h,i)=><Link key={h.startIso} href={"/dashboard/events?"+new URLSearchParams({...(monthly?{activity_period:"month",range:"custom",from:h.date,to:h.date}:{chart_hour:h.startIso}),...(siteId?{site:siteId}:{}),...(selectedCameraIds.length?{cameras:cameraSelectionCsv(selectedCameraIds)}:{}),...(integrated?{stream:mode}:{stream:"events"})})} prefetch={false} scroll={false} className={reportStyles.hour} aria-current={i===0&&!fixedDaily?"time":undefined} style={{color:"inherit",textDecoration:"none",cursor:"pointer",borderRadius:3}} title={"Filtrar: "+h.range+" · "+h.count+" registros"} aria-label={"Filtrar "+label+": "+h.range+" · "+h.count+" registros"+(i===0&&!fixedDaily?(monthly?" · dia atual":" · hora atual"):"")}>
           <span>{monthly&&partial&&h.count===0?"—":h.count}</span>
           <div className={reportStyles.track} style={{height:56}}><div className={reportStyles.bar} style={{height:(h.count/peak*100)+"%"}}/></div>
           <small>{monthly?h.label:h.label.slice(0,2)+"h"}</small>
         </Link>)}
       </div>:<p style={{fontSize:12,margin:"4px 0"}}>Registros temporariamente indisponíveis para esta visualização.</p>}
-      {available?<p style={{fontSize:11,margin:"2px 0",color:"var(--dashboard-muted,#526a7d)"}}>{mode==="sales"?"Vendas registradas":mode==="events"?"Acontecimentos analisados":"Vendas registradas + acontecimentos analisados"} · {monthly?"do dia atual ao mais antigo.":"do horário atual ao mais antigo."}{partial?" Cobertura fiscal não verificada integralmente.":""}{monthly?" Somente registros disponíveis no período.":""}</p>:null}
+      {available?<p style={{fontSize:11,margin:"2px 0",color:"var(--dashboard-muted,#526a7d)"}}>{mode==="sales"?"Vendas registradas":mode==="events"?"Acontecimentos analisados":"Vendas registradas + acontecimentos analisados"} · {monthly?"do dia atual ao mais antigo.":fixedDaily?"do último relatório, do horário mais recente ao mais antigo.":"do horário atual ao mais antigo."}{partial?" Cobertura fiscal não verificada integralmente.":""}{monthly?" Somente registros disponíveis no período.":""}</p>:null}
     </section>
   );
 }
@@ -445,7 +448,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Searc
           {[{id:"",name:"Todos os locais"},...displaySites].map(site=><Link key={site.id||"all"} href={unitHref(site.id)} prefetch={false} scroll={false} aria-current={siteId===site.id?"page":undefined} data-all-sites={!site.id?"true":undefined} className={integratedLayout?undefined:siteId===site.id?"panel-primary-action":"panel-secondary-action"} style={integratedLayout?undefined:{padding:"8px 14px",borderRadius:10}}>{site.name}</Link>)}
         </nav>:null}
         <Suspense key={siteId+":"+activeStream+":"+cameraSelectionCsv(cameraIds)+":"+period} fallback={null}>
-          <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={eligibleCameras.map(c=>c.id)} selectedCameraIds={cameraIds} timeZone={timeZone} mode={pdv.connected?activeStream:"events"} localConnected={localConnected} integrated={integratedLayout} period={period} toggleParams={chartToggleParams}/>
+          <RollingActivityCard organizationId={organization.id} siteId={siteId} cameraIds={eligibleCameras.map(c=>c.id)} selectedCameraIds={cameraIds} timeZone={timeZone} mode={pdv.connected?activeStream:"events"} localConnected={localConnected} integrated={integratedLayout} period={period} toggleParams={chartToggleParams} dailyModuleIds={fixedDailySalesModules(localBindings,activeStream,period,localConnected)}/>
         </Suspense>
 
         {pdv.connected?<nav className={styles.streamSelector} aria-label="Exibir registros">
