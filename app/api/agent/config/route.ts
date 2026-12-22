@@ -1,8 +1,8 @@
-import { measured } from "@/src/lib/origin-meter-5a";
+import { measured, markOutcome } from "@/src/lib/origin-meter-5a";
 import { conditionalConfigHeaders } from "@/src/lib/agent-config-validator";
 import { NextResponse, type NextRequest } from "next/server";
 import { loadIntegrationAssignmentGroups } from "@/src/pdv-legal/integration-assignment";
-import { loadIntegrationCaptureSlots } from "@/src/pdv-legal/integration-capture-zones";
+import { legacyJpegHints, loadIntegrationCaptureSlots } from "@/src/pdv-legal/integration-capture-zones";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { ANDROID_CONVENTIONAL_MAX_CAMERAS } from "@/src/lib/android-agent-policy";
 import { openCredentials } from "@/src/lib/discovery-crypto";
@@ -510,9 +510,11 @@ async function handleMeasured(request: NextRequest) {
   const integrationAssignments=agent.androidMode
     ? ({} as Awaited<ReturnType<typeof loadIntegrationAssignmentGroups>>)
     : await loadIntegrationAssignmentGroups(supabase,agent.organizationId,cameras.map(camera=>camera.id));
+  const hints=legacyJpegHints(agent.platform,agent.organizationId,integrationAssignments);
+  if(Object.keys(hints).length<Object.keys(integrationAssignments).length)markOutcome(request,10);
   const integrationSlots=agent.androidMode
     ? ({} as Awaited<ReturnType<typeof loadIntegrationCaptureSlots>>)
-    : await loadIntegrationCaptureSlots(supabase,agent.organizationId,integrationAssignments);
+    : await loadIntegrationCaptureSlots(supabase,agent.organizationId,hints);
   const discovery = agent.androidMode ? {pending:null,active:false} : await claimDiscoveryRequest(supabase, agent.id);
 
   let rtmpSetup = null;

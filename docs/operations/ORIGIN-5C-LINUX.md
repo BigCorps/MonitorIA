@@ -1,0 +1,7 @@
+# 5C.1 — permissão de envio JPEG Linux
+
+A primeira amostra após #415/#416 registrou recusas de autorização v1 em Potengi, Manhattan e Green Plaza. O contrato de captura de MP4 admite filiais oficiais adicionais. A entrada de sequências v1 exige também isAuthorizedPdvTerminal. Na configuração do Agent Linux com um único terminal por câmera, omitir a capacidade JPEG que não passa por essa mesma condição. Não alterar as atribuições usadas no pending, o MP4, a assinatura, o ciclo V4, a confirmação de vídeo ou a recuperação. Android, Windows e câmeras com múltiplos caixas permanecem iguais. Sem consulta extra. A mudança afeta também a oferta de JPEG de activity/common_clip quando a entrada v1 era vedada.
+
+Verificar após publicação com o medidor 5A. O resultado 10 na rota 3 indica config com oferta removida. Verificar renovações e aguardar expiração dos grants antigos (até 5 minutos). Comparar bytes recusados da rota 7 e novas vendas com vídeo pronto e processamento local. Resultado 6 pode ter causas adicionais. Em caso de regressão reverter o PR pelo coordenador. Não forçar ACK nem reprocessamento. Ver origin-5c-watch.sql e ORIGIN-5B-20261222.md.
+
+Pendências: separar Windows server_sampling_required no produtor antes da amostragem, deduplicação apenas quando demonstrada, polling com latência comprovada, fases 5D a 5G. Não atualizar instaladores nesta mudança.

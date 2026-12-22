@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {loadIntegrationCaptureZones,loadIntegrationCaptureSlots} from "../src/pdv-legal/integration-capture-zones";
+import {legacyJpegHints,loadIntegrationCaptureZones,loadIntegrationCaptureSlots} from "../src/pdv-legal/integration-capture-zones";
 import type {IntegrationCaptureAssignment} from "../src/pdv-legal/integration-assignment";
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const assignment:IntegrationCaptureAssignment={contractVersion:1,integrationId:id(8),organizationId:id(1),cameraId:id(2),zoneId:id(3),branchId:"37766",terminalId:"8CFE728B0857",enabled:true,validFrom:new Date().toISOString(),expiresAt:new Date(Date.now()+300000).toISOString(),capabilities:["pdv_temporal_v1"],consentReference:id(8),maxGapMs:500};
@@ -27,4 +27,17 @@ test("multi-zone payload carries two distinct zone capabilities without changing
  assert.deepEqual(slots[id(2)]?.map(s=>s.assignment.zoneId),[id(3),otherId]);
  assert.deepEqual(slots[id(2)]?.map(s=>s.assignment.terminalId),["8CFE728B0857",otherTerminal]);
  assert.equal(slots[id(2)]?.length,2);
+});
+
+test("5C: Linux capture-only terminal keeps MP4 grant, omits unusable JPEG hint",()=>{
+ const grants={[id(2)]:[assignment]};
+ const verified=JSON.stringify([{organizationId:id(1),branchId:assignment.branchId,terminalIds:[assignment.terminalId]}]);
+ assert.deepEqual(legacyJpegHints("linux",id(1),grants,"[]"),{});
+ assert.deepEqual(legacyJpegHints("linux",id(1),grants,verified),grants);
+ assert.deepEqual(legacyJpegHints("linux",id(1),grants,verified.replace(id(1),id(7))),{});
+ assert.equal(legacyJpegHints("win32",id(1),grants,"[]"),grants);
+ assert.equal(legacyJpegHints("android",id(1),grants,"[]"),grants);
+ const multi={[id(2)]:[assignment,{...assignment,zoneId:id(9),terminalId:"FC77706E2048"}]};
+ assert.deepEqual(legacyJpegHints("linux",id(1),multi,verified),multi);
+ assert.equal(grants[id(2)]?.length,1);
 });
