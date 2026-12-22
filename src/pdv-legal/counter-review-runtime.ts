@@ -1,3 +1,4 @@
+import {BOM_PRECO_COUNTER_SCOPE,attendedSyndata} from "./syndata-counter-scope";
 import {decisionsEnabled,tryDecision} from "./decisions";
 import {legacyContextReceipt} from "./legacy-contextual-policy";
 import OpenAI from "openai";
@@ -24,12 +25,6 @@ const output=makeOutput(12),continuousOutput=makeOutput(32);
 export const COUNTER_REVIEW_PROMPT="Você é um contador visual de mercadorias. Cada imagem é um RECORTE INDEPENDENTE da superfície autorizada de um balcão. As áreas pretas mascaradas não são parte do balcão. Examine cada imagem separadamente em detalhe. Conte individualmente cada produto físico visível, inclusive produtos idênticos encostados. Para latas vistas de cima, conte UMA unidade para cada tampa de uma lata distinta; separe grupos por posição/aparência, por exemplo tampas de cores diferentes. Não agrupe objetos só porque são iguais. Conte também embalagens, garrafas e hortifrúti distintos visíveis. Não conte mãos, pessoas, celulares, cartões, chaves, sacolas vazias, recibos, terminais, equipamento fixo, sombras, reflexos, produto oculto ou fora do balcão. Não deduza quantidade da venda; você não recebe cupom. Não acompanhe trajetórias e não some imagens. Para cada quadro com mercadorias nítidas, informe frameNumber, grupos de unidades físicas que NÃO se sobrepõem (kind e count), total visibleItems igual à soma dos grupos e confiança. Prefira quadros com muitos produtos totalmente visíveis, conte da esquerda para direita e de cima para baixo, verificando cada tampa/embalagem; informe as contagens de todos os quadros claros, incluindo dois ou mais quadros que corroboram a maior quantidade, se realmente mostrarem essa quantidade. Não force concordância; omita quadros ambíguos. Não confunda contagem visível com produtos pagos/entregues. Retorne apenas o objeto estruturado.";
 type Crop=CounterReviewSample&{dataUrl:string;pixels:Buffer};
 const now=()=>new Date().toISOString();
-const BOM_PRECO_COUNTER_SCOPE={
- organizationId:"f7f8a517-9101-48c6-a352-f1c9144c2d15",
- moduleId:"0d785477-2698-4916-b5f1-b1c5ff0a4853",
- cameraId:"ae08e44e-537d-43bd-bf12-650744401047",
- agentId:"f17b478f-5284-409c-b751-3a7899e256da",
-} as const;
 const ONII_COUNTER_SCOPE={
  organizationId:"cfb8a0b6-795b-4e52-a655-e3650a0ac1be",
  moduleId:"c37e71aa-8dcb-4755-addf-34ca22230a9a",
@@ -79,10 +74,8 @@ async function runCounterReviewForOrganization(org:string|undefined){
   const seq=pdvTemporalSequenceSchema.parse(t.data.sequence),visual=parseStoredTemporalVisual(t.data.visual);
   if(seq.sessionId!==job.clip_id||seq.organizationId!==org||seq.cameraId!==c.data.camera_id||seq.zoneId!==c.data.zone_id||seq.branchId!==c.data.branch_code||seq.terminalId!==String(c.data.terminal_id).toUpperCase()||temporalVisualDigest(seq)!==job.source_digest||visual.digest!==job.source_digest)throw new Error("counter_scope_mismatch");
   if(org===BOM_PRECO_COUNTER_SCOPE.organizationId&&(
-   c.data.camera_id!==BOM_PRECO_COUNTER_SCOPE.cameraId||
-   c.data.agent_id!==BOM_PRECO_COUNTER_SCOPE.agentId||
-   c.data.local_module_id!==BOM_PRECO_COUNTER_SCOPE.moduleId||
-   seq.localReceipt?.moduleId!==BOM_PRECO_COUNTER_SCOPE.moduleId
+   !attendedSyndata(org,c.data)||seq.localReceipt?.provider!=="syndata"||
+   seq.localReceipt.moduleId!==c.data.local_module_id||seq.localReceipt.saleId!==c.data.sale_id
   ))throw new Error("counter_syndata_scope_mismatch");
   if(org===ONII_COUNTER_SCOPE.organizationId&&(
    c.data.camera_id!==ONII_COUNTER_SCOPE.cameraId||
