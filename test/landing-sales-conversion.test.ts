@@ -74,19 +74,16 @@ test("Gate Comercial não altera os contratos de trial ou backend", async () => 
   assert.match(vip, /<VipClosing query=\{query\} \/>/);
 });
 
-test("somente landings: atalho VIP dourado ao lado de Entrar no Standard", async () => {
+test("landing Standard não exibe atalho VIP e mantém a entrada normal", async () => {
   const [hero, css, vipConfig] = await Promise.all([
     read("src/components/landing/hero.tsx"),
     read("src/components/landing/play-store.module.css"),
     read("src/vip/config.ts"),
   ]);
-  assert.match(hero, /href="\/dashboard"[\s\S]*?Entrar[\s\S]*?href=\{vipConfig\.url\}/);
-  assert.match(hero, /className=\{playStoreStyles\.vipShortcut\}/);
-  assert.match(hero, /Conhecer a MonitorIA VIP/);
+  assert.match(hero, /href="\/dashboard"[\s\S]*?Entrar/);
+  assert.doesNotMatch(hero, /vipShortcut|vipConfig|Conhecer a MonitorIA VIP/);
+  assert.doesNotMatch(css, /\.vipShortcut/);
   assert.match(vipConfig, /url: "https:\/\/vip\.monitoria\.cam"/);
-  assert.match(css, /\.vipShortcut\s*\{[\s\S]*?width: 52px;[\s\S]*?height: 52px;/);
-  assert.match(css, /\.vipShortcut\s*\{[\s\S]*?linear-gradient/);
-  assert.match(css, /\.vipShortcut \{ flex-basis: 44px; width: 44px; height: 44px; \}/);
 });
 
 test("landing VIP mostra Sou VIP só no celular e mantém acesso existente", async () => {

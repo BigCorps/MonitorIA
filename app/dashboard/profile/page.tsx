@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { analysisPlanDisplayName } from "@/src/lib/analysis-plans";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
+import { getManagedBilling } from "@/src/lib/managed-billing";
 import { getProfileData } from "@/src/lib/profile-data";
 import { getStandardOnboardingState } from "@/src/lib/standard-onboarding-state";
 import { DashboardSidebar } from "../dashboard-sidebar";
@@ -87,7 +88,10 @@ export default async function ProfilePage({
   // Durante a demonstração a navegação comercial do topo já oferece
   // preparação, teste, resultados e contratação. Não duplicar as seis
   // seções administrativas, que distraem do valor do teste.
-  const onboarding = await getStandardOnboardingState(profile.organization.id);
+  const [onboarding, managed] = await Promise.all([
+    getStandardOnboardingState(profile.organization.id),
+    getManagedBilling(profile.organization.id),
+  ]);
   const focusedTrial = onboarding.required && [
     "ready", "running", "capture_completed", "exploration",
   ].includes(onboarding.trialStatus ?? "");
@@ -127,7 +131,7 @@ export default async function ProfilePage({
                 profile.organization.role}
             </span>
             <strong>
-              Plano {analysisPlanDisplayName(profile.organization.planCode)}
+              Plano {managed ? "Personalizado" : analysisPlanDisplayName(profile.organization.planCode)}
             </strong>
           </div>
         </header>

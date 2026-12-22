@@ -141,6 +141,13 @@ export const dashboardNavigationGroups: Record<
         exactPaths: ["/dashboard/media"],
       },
       {
+        id: "mcp-connections",
+        label: "Conexões",
+        href: "/dashboard/profile/mcp-connections",
+        exactPaths: ["/dashboard/profile/mcp-connections"],
+        activePrefixes: ["/dashboard/profile/mcp-connections/"],
+      },
+      {
         id: "entregas",
         label: "Acompanhamento",
         href: "/dashboard/entregas",
