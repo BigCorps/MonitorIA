@@ -42,11 +42,11 @@ export async function loadLocalPdvHourlySales(input:{organizationId:string;camer
  * presence or date filters. Camera IDs must come from the authenticated org.
  * Preserve the existing PDV Legal path; no provider-specific UI routing.
  */
-export async function loadLocalPdvBindings(input:{organizationId:string;cameraIds:string[]}):Promise<{cameraId:string;terminalId:string;moduleId:string}[]>{
+export async function loadLocalPdvBindings(input:{organizationId:string;cameraIds:string[]}):Promise<{cameraId:string;terminalId:string;moduleId:string;dailyFile:boolean}[]>{
   if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||!input.cameraIds.length||input.cameraIds.length>500)return [];
   try{
     const admin=createAdminClient();
-    const modules=await admin.from("agent_pdv_modules").select("id,site_id").eq("organization_id",input.organizationId)
+    const modules=await admin.from("agent_pdv_modules").select("id,site_id,provider,kind:config->>kind").eq("organization_id",input.organizationId)
       .eq("enabled",true).not("activated_at","is",null).limit(501);
     if(modules.error||!modules.data?.length||modules.data.length>500)return [];
     const [bindings,cameras]=await Promise.all([
@@ -55,9 +55,10 @@ export async function loadLocalPdvBindings(input:{organizationId:string;cameraId
     ]);
     if(bindings.error||cameras.error||!bindings.data||!cameras.data||bindings.data.length>1000||cameras.data.length>500)return [];
     const sites=new Map(modules.data.map(m=>[m.id,m.site_id]));
+    const dailyModules=new Set(modules.data.filter(m=>m.provider==="onii"&&m.kind==="onii_daily_file_v1").map(m=>String(m.id)));
     const cameraSites=new Map(cameras.data.map(c=>[c.id,c.site_id]));
     return bindings.data.filter(b=>sites.has(b.module_id)&&cameraSites.has(b.camera_id)&&
-      sites.get(b.module_id)===cameraSites.get(b.camera_id)).map(b=>({cameraId:String(b.camera_id),terminalId:String(b.terminal_id),moduleId:String(b.module_id)}));
+      sites.get(b.module_id)===cameraSites.get(b.camera_id)).map(b=>({cameraId:String(b.camera_id),terminalId:String(b.terminal_id),moduleId:String(b.module_id),dailyFile:dailyModules.has(String(b.module_id))}));
   }catch{return [];}
 }
 
@@ -151,5 +152,17 @@ export async function loadLocalPdvMonthlySales(input:{organizationId:string;came
    if(read!==total)return null;
   }
   return {connected:true,receivedAt};
+ }catch{return null;}
+}
+
+/** Latest accepted daily report, not the upload time or last sale hour.
+ * Module IDs originate in the authenticated, site-matched binding lookup.
+ * Future daily-file providers register their report-day source here. */
+export async function loadLatestDailySalesDate(moduleIds:readonly string[]):Promise<string|null>{
+ if(!moduleIds.length||moduleIds.length>32)return null;
+ try{
+  const {data,error}=await createAdminClient().from("onii_daily_facts").select("local_date")
+   .in("module_id",[...moduleIds]).order("local_date",{ascending:false}).limit(1).maybeSingle();
+  return !error&&typeof data?.local_date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(data.local_date)?data.local_date:null;
  }catch{return null;}
 }
