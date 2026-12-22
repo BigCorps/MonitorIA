@@ -7,12 +7,13 @@ import { normalizeAnalyzedEventZones } from "./event-analysis";
 import { qualifyLocalMarketEvent } from "./dreams-market-visual-pilot";
 import type { FrozenEventAnalysisContext } from "./event-ingestion-context";
 import type { VisionPlanOutcome } from "../vision/types";
+import { hasNoFiscalBinding } from "./ordinary-auto-market";
 
 const id = z.string().uuid();
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const stationSchema = z.object({
   organizationId: id, cameraId: id, agentId: id, digest: revision,
-  mode: z.enum(["shadow", "canary", "live", "drain"]), canaryId: id.optional(),
+  mode: z.enum(["shadow", "canary", "live", "drain", "market_auto"]), canaryId: id.optional(),
 }).strict().refine(s => (s.mode === "canary") === Boolean(s.canaryId));
 
 function stations() {
@@ -30,15 +31,34 @@ function stations() {
   }
 }
 
-export function ordinaryEventAdmission(input: AuthenticatedAgentCamera, cameraId: string) {
+type Admission = { mode: "live" | "shadow"; canaryId?: string; autoMarket?: true };
+
+export function ordinaryEventAdmission(input: AuthenticatedAgentCamera, cameraId: string): Admission | undefined {
   if (input.agent.platform !== "linux" || input.agent.androidMode) return undefined;
   const station = stations().find(s => s.agentId === input.agent.id &&
     s.organizationId === input.camera.organizationId && s.cameraId === cameraId);
   // Legacy bearer Auth remains the same for the installed pilot Agents.
-  return station && station.mode !== "drain" ? {
-    mode: station.mode === "live" ? "live" as const : "shadow" as const,
+  // The new mode MUST pass the asynchronous fiscal-exclusion check.
+  return station && station.mode !== "drain" && station.mode !== "market_auto" ? {
+    mode: station.mode === "live" ? "live" : "shadow",
     canaryId: station.canaryId,
   } : undefined;
+}
+
+/** Auto activation applies only to already authenticated/provisioned stations.
+ * No change to the explicitly configured legacy modes. */
+export async function resolveOrdinaryEventAdmission(input: AuthenticatedAgentCamera, cameraId: string): Promise<Admission | undefined> {
+  const legacy = ordinaryEventAdmission(input, cameraId);
+  if (legacy) return legacy;
+  if (input.agent.platform !== "linux" || input.agent.androidMode ||
+      !autoMarketStationConfigured(input.camera.organizationId, input.agent.id, cameraId) ||
+      !await hasNoFiscalBinding(input, cameraId)) return undefined;
+  return { mode: "live", autoMarket: true };
+}
+
+export function autoMarketStationConfigured(organizationId: string, agentId: string, cameraId: string) {
+  return process.env.MONITORIA_ORDINARY_AUTO_MARKET_ENABLED === "1" && stations().some(s => s.mode === "market_auto" && s.organizationId === organizationId &&
+    s.agentId === agentId && s.cameraId === cameraId);
 }
 
 export function stationScope(authorization: string | null) {

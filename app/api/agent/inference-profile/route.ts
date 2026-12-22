@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { buildOrdinaryProfile, ordinaryProfileAgentAllowed } from "@/src/lib/ordinary-profile";
+import { autoMarketStationConfigured } from "@/src/lib/ordinary-event-bridge";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,12 +19,15 @@ export async function GET(request: NextRequest) {
   const agent = await authenticateAgent(request);
   if (!agent) return reply({ ok: false, error: "invalid_agent_token" }, 401);
   // Initial consumer is the Linux ordinary-event pilot, not a fiscal or Android worker.
-  if (agent.platform !== "linux" || agent.androidMode || !ordinaryProfileAgentAllowed(agent.id, process.env.MONITORIA_ORDINARY_PROFILE_AGENT_IDS)) return reply({ ok: false, error: "scope_changed" }, 403);
+  if (agent.platform !== "linux" || agent.androidMode) return reply({ ok: false, error: "scope_changed" }, 403);
   const url = new URL(request.url);
   const cameraId = z.string().uuid().safeParse(url.searchParams.get("cameraId"));
   const known = z.string().regex(/^[a-f0-9]{64}$/).optional().safeParse(url.searchParams.get("knownRevision") ?? undefined);
   if (!cameraId.success || !known.success) return reply({ ok: false, error: "invalid_request" }, 400);
 
+  if (!ordinaryProfileAgentAllowed(agent.id, process.env.MONITORIA_ORDINARY_PROFILE_AGENT_IDS) &&
+      !autoMarketStationConfigured(agent.organizationId, agent.id, cameraId.data))
+    return reply({ ok: false, error: "scope_changed" }, 403);
   const db = createAdminClient();
   const org = agent.organizationId;
   const camera = cameraId.data;
