@@ -1,3 +1,5 @@
+import {clipSamplingHint} from "@/src/pdv-legal/clip-sampling-hint";
+import {loadAdaptiveVideoBounds} from "@/src/pdv-legal/adaptive-video-profile";
 import { measured, markIdle } from "@/src/lib/origin-meter-5a";
 import {randomUUID} from "node:crypto";
 import {after,NextResponse,type NextRequest} from "next/server";
@@ -249,7 +251,22 @@ async function handleMeasured(request:NextRequest){
       return response({ok:false,error:"storage_unavailable"},503);
     }
     const durationSeconds=(Date.parse(item.requested_end_at)-Date.parse(item.requested_start_at))/1000;
-    return response({ok:true,request:{requestId:item.id,claimToken,cameraId:item.camera_id,
+    const sampling=await clipSamplingHint(agent.androidMode?null:request.headers.get("x-monitoria-mp4-sampling"),
+      isCloud(item),localWindows,item.attempts,async()=>{
+       if(!item.local_module_id)return false;
+       const scope={organizationId:agent.organizationId,cameraId:item.camera_id,sessionId:item.id,
+        zoneId:item.zone_id,branchId:item.branch_code,terminalId:item.terminal_id,
+        startedAt:item.requested_start_at,endedAt:item.requested_end_at,
+        localReceipt:{provider:"syndata" as const,moduleId:item.local_module_id,saleId:item.sale_id}};
+       const signal=AbortSignal.timeout(430);
+       const [bounds,prior,reservation]=await Promise.all([
+        loadAdaptiveVideoBounds(admin,scope),
+        admin.from("pdv_temporal_sessions").select("session_id").eq("organization_id",scope.organizationId).eq("session_id",item.id).abortSignal(signal).maybeSingle(),
+        admin.from("pdv_temporal_upload_reservations").select("session_id").eq("organization_id",scope.organizationId).eq("session_id",item.id).abortSignal(signal).maybeSingle()
+       ]);
+       return !!bounds&&!prior.error&&!prior.data&&!reservation.error&&!reservation.data;
+      },11000-(Date.now()-pollStartedAt));
+    return response({ok:true,request:{...sampling,requestId:item.id,claimToken,cameraId:item.camera_id,
       organizationId:agent.organizationId,
       branchCode:item.branch_code,terminalId:item.terminal_id,zoneId:item.zone_id,
       ...(item.local_module_id?{localReceipt:{provider:"syndata",moduleId:item.local_module_id,saleId:item.sale_id}}:{}),
