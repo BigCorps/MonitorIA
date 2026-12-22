@@ -1,4 +1,4 @@
-import { measured } from "@/src/lib/origin-meter-5a";
+import { measured, identifyStation, outcome } from "@/src/lib/origin-meter-5a";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { after, NextResponse, type NextRequest } from "next/server";
@@ -183,6 +183,7 @@ async function handleMeasured(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: false, error: "invalid_agent_camera" }, { status: authRejection.status });
   }
 
+  identifyStation(request,authenticated.agent.id);
   const declaredLength = Number(request.headers.get("content-length") ?? "0");
   if (declaredLength > MAX_REQUEST_BYTES) {
     return NextResponse.json({ ok: false, error: "event_payload_too_large" }, { status: 413 });
@@ -309,7 +310,10 @@ async function handleMeasured(request: NextRequest, context: RouteContext) {
       try { reclaimed=await recoverStaleDirectJob(authenticated,input.eventId,String(existing.id)); }
       catch { /* Preserve legacy idempotency if recovery is unavailable. */ }
     }
-    if (!reclaimed) return existingResponse(supabase, existing, ordinary);
+    if (!reclaimed) {
+      const replay=await existingResponse(supabase, existing, ordinary);
+      return outcome(request,replay.ok?2:3,replay);
+    }
   }
   const ordinaryMode = ordinary?.mode;
   let localOwner = ordinaryMode === "live";
@@ -374,7 +378,10 @@ async function handleMeasured(request: NextRequest, context: RouteContext) {
       .eq("camera_id", cameraId)
       .eq("agent_event_id", input.eventId)
       .maybeSingle();
-    if (raced) return existingResponse(supabase, raced, ordinary);
+    if (raced) {
+      const replay=await existingResponse(supabase, raced, ordinary);
+      return outcome(request,replay.ok?2:3,replay);
+    }
 
     // O trigger de entitlement é também a autoridade para o fim do trial.
     // Devolver 4xx evita tratar uma regra comercial definitiva como outage do
