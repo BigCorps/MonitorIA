@@ -1,3 +1,4 @@
+import { cleanupExpiredDirectGrants } from "@/src/lib/event-direct-upload";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { cleanupOrphanMedia, cleanupUnpaidMedia } from "@/src/lib/media-retention";
@@ -20,9 +21,18 @@ export async function GET(request: NextRequest) {
   const now = new Date().toISOString();
   const orphanCleanup = await cleanupOrphanMedia(admin);
   const unpaidMediaCleanup = await cleanupUnpaidMedia(admin, now);
-  const ok = !orphanCleanup.failure && !unpaidMediaCleanup.failure;
+  // Keep the original physical quota and cleanup_after. Never release an
+  // unexpired grant just because the client already received an ACK.
+  const directUploadRetention = await cleanupExpiredDirectGrants(admin)
+    .catch(() => ({status:"unavailable",deleted:0}));
+  const missing = directUploadRetention.status === "not_installed" &&
+    (process.env.MONITORIA_EVENT_DIRECT_PILOT_ENABLED === "1" ||
+     process.env.MONITORIA_EVENT_DIRECT_PRODUCTION_ENABLED === "1");
+  const ok = !orphanCleanup.failure && !unpaidMediaCleanup.failure &&
+    directUploadRetention.status !== "unavailable" && !missing;
   if (!ok) {
     console.error("media-retention-cleanup-partial", {
+      directStatus: directUploadRetention.status,
       orphanError: orphanCleanup.failure,
       unpaidError: unpaidMediaCleanup.failure,
     });
@@ -31,6 +41,7 @@ export async function GET(request: NextRequest) {
     ok,
     orphanCleanup,
     unpaidMediaCleanup,
+    directUploadRetention,
     executedAt: now,
   }, { status: ok ? 200 : 207, headers: { "Cache-Control": "no-store" } });
 }

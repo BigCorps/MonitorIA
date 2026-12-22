@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cleanupCurrentPdvTemporalFrames } from "@/src/pdv-legal/temporal-retention";
 import {cleanupPdvSaleClips} from "@/src/pdv-legal/sale-clip-retention";
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import {cleanupExpiredDirectGrants} from "@/src/lib/event-direct-upload";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -196,14 +195,8 @@ export async function GET(request: NextRequest) {
       (process.env.MONITORIA_VIP_MOSAIC_EVIDENCE_ENABLED === "true" || !["PGRST202", "42883"].includes(mosaicRetentionError.code))) {
     failures.push({ bucket: "vip-mosaic-results", message: "cleanup_unavailable" });
   }
-  // Existing protected retention schedule, no additional cron. This only
-  // removes expired pilot staging grants, never canonical ready evidence.
-  const directUploadRetention=await cleanupExpiredDirectGrants(supabase).catch(()=>({status:"unavailable",deleted:0}));
-  if(directUploadRetention.status==="unavailable" || (directUploadRetention.status==="not_installed" && process.env.MONITORIA_EVENT_DIRECT_PILOT_ENABLED==="1")) {
-    failures.push({bucket:"event-keyframe-staging",message:"cleanup_unavailable"});
-  }
+  // Direct staging cleanup belongs to the existing 15-minute media-retention job.
   return NextResponse.json({
-    directUploadRetention,
     vipMosaicEvidenceRetention: vipMosaicEvidenceRetention ?? undefined,
     ok: failures.length === 0,
     partial: failures.length > 0,
