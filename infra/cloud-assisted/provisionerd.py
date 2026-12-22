@@ -203,7 +203,7 @@ def find_row(spec, installation_id):
     return next((r for r in spec['installations'] if r['installationId'] == installation_id), None)
 
 
-def build_link_row(spec, installation_id, organization_id, backends=None):
+def build_link_row(spec, installation_id, organization_id, backends=None, runtime=CLOUD_AGENT_RUNTIME):
     """Same shape prepare-inventory.py creates for push_rtmp_link, no camera IP."""
     used_slots = {r['networkSlot'] for r in spec['installations']}
     used_ports = {s.get('ingressPort') for r in spec['installations'] for s in r['sources']}
@@ -219,7 +219,7 @@ def build_link_row(spec, installation_id, organization_id, backends=None):
     return {
         'installationId': installation_id,
         'organizationId': organization_id,
-        'agentRuntime': CLOUD_AGENT_RUNTIME,
+        'agentRuntime': runtime,
         'networkSlot': slot,
         # O Agent v1.0.6 reserva 4 GiB para acontecimentos e precisa de
         # ~6 GiB livres para preservar segmentos de vídeo. Com 4 GiB
@@ -392,11 +392,12 @@ def op_provision_rtsp(envelope, context, settings):
     spec = current_inventory()
     if find_row(spec, installation_id) is not None:
         raise JobError('installation_mismatch')
-    if not cloudctl.verify_agent_runtime(CLOUD_AGENT_RUNTIME):
+    runtime = 'cloud-ordinary-976ec26b' if settings.get('ordinaryAuto') else CLOUD_AGENT_RUNTIME
+    if not cloudctl.verify_agent_runtime(runtime):
         raise JobError('agent_artifact_unavailable')
     capacity_check(spec)
     source, pinned_url = decode_rtsp_source(envelope, settings['secret'])
-    new_row = build_link_row(spec, installation_id, envelope['organizationId'])
+    new_row = build_link_row(spec, installation_id, envelope['organizationId'], runtime=runtime)
     new_row['sources'] = [source]
     revised = copy.deepcopy(spec)
     revised['installations'].append(new_row)
@@ -446,11 +447,12 @@ def op_provision(envelope, context, settings):
         raise JobError('job_rejected')
     spec = current_inventory()
     row = find_row(spec, installation_id)
-    if not cloudctl.verify_agent_runtime(CLOUD_AGENT_RUNTIME):
+    runtime = 'cloud-ordinary-976ec26b' if settings.get('ordinaryAuto') else CLOUD_AGENT_RUNTIME
+    if not cloudctl.verify_agent_runtime(runtime):
         raise JobError('agent_artifact_unavailable')  # Before any inventory/volume change.
     if row is None:
         capacity_check(spec)
-        row = build_link_row(spec, installation_id, envelope['organizationId'])
+        row = build_link_row(spec, installation_id, envelope['organizationId'], runtime=runtime)
         revised = copy.deepcopy(spec)
         revised['installations'].append(row)
         try:
@@ -459,7 +461,7 @@ def op_provision(envelope, context, settings):
         except (ValueError, OSError, subprocess.CalledProcessError):
             raise JobError('apply_failed')
     elif (row['organizationId'] != envelope['organizationId'] or row['sources'][0].get('ingestMode') != 'push_rtmp_link'
-          or row.get('agentRuntime') != CLOUD_AGENT_RUNTIME):
+          or row.get('agentRuntime') not in (CLOUD_AGENT_RUNTIME, 'cloud-ordinary-976ec26b')):
         raise JobError('installation_mismatch')
     ensure_link_relay(row)
     result = {'installationId': installation_id, 'linkReady': True}
@@ -592,7 +594,7 @@ def load_settings():
         if path.is_symlink() or stat.st_uid != 0 or stat.st_mode & 0o077:
             raise ValueError('insecure_provisioner_files')
     config = json.loads(CONFIG.read_text())
-    if not isinstance(config, dict) or not {'vmId', 'protectedInstallations'} <= set(config) <= {'vmId', 'apiBase', 'publicHost', 'protectedInstallations'}:
+    if not isinstance(config, dict) or not {'vmId', 'protectedInstallations'} <= set(config) <= {'vmId', 'apiBase', 'publicHost', 'protectedInstallations', 'ordinaryAuto'}:
         raise ValueError('invalid_config')
     vm_id, api_base = config.get('vmId'), config.get('apiBase', API_BASE)
     preview = isinstance(api_base, str) and bool(PREVIEW_RE.fullmatch(api_base))
@@ -617,7 +619,12 @@ def load_settings():
     secret = base64.urlsafe_b64decode(raw + '=' * (-len(raw) % 4))
     if len(secret) < 32:
         raise ValueError('invalid_key')
-    return {'vmId': vm_id, 'apiBase': api_base, 'secret': secret, 'protected': set(protected), 'publicHost': public_host,
+    auto=config.get('ordinaryAuto')
+    if auto is not None and (not isinstance(auto,dict) or set(auto)!={'maxCameras','detectorGid'}
+        or type(auto['maxCameras']) is not int or not 1<=auto['maxCameras']<=20
+        or type(auto['detectorGid']) is not int or auto['detectorGid']<=0):
+        raise ValueError('invalid_auto_config')
+    return {'ordinaryAuto': auto, 'vmId': vm_id, 'apiBase': api_base, 'secret': secret, 'protected': set(protected), 'publicHost': public_host,
             'previewBypass': preview_bypass}
 
 
@@ -669,7 +676,15 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise ValueError('already_running')
+        last_auto=0.
         while True:
+            if settings.get('ordinaryAuto') and time.monotonic()-last_auto>=60:
+                last_auto=time.monotonic()
+                try:
+                    from ordinary_reconcile import reconcile
+                    reconcile(settings,post,current_inventory())
+                except Exception:
+                    print('{"ordinaryAuto":"pending"}',flush=True)
             try:
                 outcome = run_once(settings)
                 if outcome is not None:
@@ -688,3 +703,4 @@ if __name__ == '__main__':
     except (ValueError, OSError, KeyError):
         print('Provisioner refused to start; verify host, root-owned 0600 config/key and approved API base.', file=sys.stderr)
         sys.exit(1)
+

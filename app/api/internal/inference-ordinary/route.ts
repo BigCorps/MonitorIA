@@ -1,5 +1,5 @@
 import { after, NextResponse, type NextRequest } from "next/server";
-import { ordinaryPublication, prepareOrdinaryCheckpoint, stationScope } from "@/src/lib/ordinary-event-bridge";
+import { ordinaryPublication, prepareOrdinaryCheckpoint, resolveStationScope } from "@/src/lib/ordinary-event-bridge";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
 import { sanitizePostgresJson } from "@/src/lib/postgres-safe-json";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -14,7 +14,7 @@ const defer = z.object({ action: z.literal("defer"), ingestionId: z.string().uui
 
 export async function POST(request: NextRequest) {
   if (process.env.MONITORIA_ORDINARY_EVENTS_ENABLED !== "1") return reply({ code: "disabled" }, 404);
-  const scope = stationScope(request.headers.get("authorization"));
+  const scope = await resolveStationScope(request.headers.get("authorization"));
   if (!scope) return reply({ code: "unauthorized" }, 401);
   if (!request.body || !request.headers.get("content-type")?.startsWith("application/json")) {
     return reply({ code: "content_type" }, 415);
@@ -105,3 +105,4 @@ export async function POST(request: NextRequest) {
   });
   return reply({ accepted: true, duplicate: data.duplicate });
 }
+

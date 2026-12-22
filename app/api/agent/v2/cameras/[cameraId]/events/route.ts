@@ -11,7 +11,9 @@ import {
 } from "@/src/lib/event-ingestion-context";
 import { sanitizePostgresText } from "@/src/lib/postgres-safe-json";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
-import { ordinaryEventAdmission } from "@/src/lib/ordinary-event-bridge";
+import { resolveOrdinaryEventAdmission } from "@/src/lib/ordinary-event-bridge";
+import { eligibleAutoMarketProfile } from "@/src/lib/ordinary-auto-market";
+import { CameraProfileSchema } from "@/src/contracts/camera-profile";
 import {
   DirectConfirmSchema, claimVerifiedDirectEvent, copyDirectEventFrame,
   abortDirectEvent, acknowledgeDirectEvent, recoverStaleDirectJob,
@@ -51,7 +53,7 @@ function decodeBase64(value: string) {
 }
 
 
-type OrdinaryAdmission = NonNullable<ReturnType<typeof ordinaryEventAdmission>>;
+type OrdinaryAdmission = NonNullable<Awaited<ReturnType<typeof resolveOrdinaryEventAdmission>>>;
 
 async function markOrdinaryReady(supabase: any, id: string, ordinary: OrdinaryAdmission) {
   const { data, error } = await supabase.rpc("ready_ordinary_event", {
@@ -91,12 +93,20 @@ async function existingResponse(supabase: any, job: any, ordinary?: OrdinaryAdmi
   // e uma repetição receber 202 para um pacote incompleto.
   const { data: ingestion } = await supabase
     .from("event_ingestions")
-    .select("id,status,expected_frame_count,evidence_ready_at")
+    .select(ordinary?.autoMarket ? "id,status,expected_frame_count,evidence_ready_at,analysis_context,camera_id" : "id,status,expected_frame_count,evidence_ready_at")
     .eq("analysis_job_id", job.id)
     .maybeSingle();
 
   let ready = Boolean(ingestion?.evidence_ready_at && ingestion.status !== "receiving");
   if (!ready && ordinary && ingestion?.status === "receiving") {
+    if (ordinary.autoMarket) {
+      const profile = CameraProfileSchema.safeParse(ingestion.analysis_context?.cameraProfile);
+      if (ingestion.analysis_context?.ordinaryMode !== "live" || !profile.success ||
+          !eligibleAutoMarketProfile(profile.data, String(ingestion.camera_id))) {
+        return NextResponse.json({ ok: false, error: "event_ingestion_not_durable_yet" },
+          { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } });
+      }
+    }
     try {
       await markOrdinaryReady(supabase, String(ingestion.id), ordinary);
       ready = true;
@@ -285,7 +295,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (existingError) {
     return NextResponse.json({ ok: false, error: "event_idempotency_unavailable" }, { status: 500 });
   }
-  const ordinary = ordinaryEventAdmission(authenticated, cameraId);
+  let ordinary = await resolveOrdinaryEventAdmission(authenticated, cameraId);
   if (existing) {
     // Retry after a crashed direct writer: reclaim ONLY its reserved job after
     // six minutes. Ready receipts and existing legacy jobs are never removed.
@@ -308,6 +318,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({
       ok: false, error: knownProfileError ? code : "analysis_context_unavailable",
     }, { status: knownProfileError ? 409 : 500 });
+  }
+
+  // Use the same frozen profile used by the selective fallback; no second
+  // profile fetch, and never grant live for an unconfigured scene.
+  if (ordinary?.autoMarket) {
+    const profile = CameraProfileSchema.safeParse(preliminaryContext.cameraProfile);
+    if (!profile.success || !eligibleAutoMarketProfile(profile.data, cameraId)) {
+      ordinary = undefined;
+      localOwner = false;
+      delete preliminaryContext.ordinaryProfileRevision;
+      delete preliminaryContext.ordinaryMode;
+    }
   }
 
   // O plano enviado pelo Agent é apenas uma sugestão inicial. O trigger
