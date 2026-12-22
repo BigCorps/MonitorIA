@@ -173,6 +173,15 @@ test("only an exact successful main qualification reports the production commit 
   const [qualification, publish] = workflow.split("\n  publish-sha:\n");
   assert.ok(publish);
   assert.match(qualification, /test "\$\(git rev-parse HEAD\)" = "\$GITHUB_SHA"/);
+  const beforeFocal = qualification.indexOf("      - name: Run focused visual regressions");
+  const beforeFull = qualification.indexOf("      - name: Full suite with all real-media and Docker profiles");
+  assert.ok(beforeFocal >= 0 && beforeFull > beforeFocal);
+  const focal = qualification.slice(beforeFocal, beforeFull);
+  assert.match(focal, /if: steps\.visual\.outputs\.visual == 'true'/);
+  assert.match(focal, /node --import tsx --test test\/web-ci-visual-fast-track\.test\.ts test\/web-ci-pr-tree-reuse\.test\.ts/);
+  assert.equal(focal.split("grep -Fx '# skipped 0'").length, 2);
+  assert.ok(qualification.indexOf("Check visual candidate scope") < qualification.indexOf("run: npm ci"));
+  const fullQualification = qualification.slice(0, beforeFocal) + qualification.slice(beforeFull);
   const steps = [
     "npm run prepare:web", "bash scripts/ci/web-test-assets.sh", "npm test | tee",
     "grep -Fx '# skipped 0'", "python3 -m unittest discover -s test -p 'video_audit*_test.py' -v",
@@ -182,9 +191,9 @@ test("only an exact successful main qualification reports the production commit 
   ];
   let previous = -1;
   for (const step of steps) {
-    const current = qualification.indexOf(step);
+    const current = fullQualification.indexOf(step);
     assert.ok(current > previous, step);
-    assert.equal(qualification.lastIndexOf(step), current, step);
+    assert.equal(fullQualification.lastIndexOf(step), current, step);
     previous = current;
   }
   assert.doesNotMatch(qualification, /continue-on-error|statuses: write/);
