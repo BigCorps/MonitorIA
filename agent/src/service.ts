@@ -280,6 +280,7 @@ export class AgentService {
   private lastSyncAt: string | null = null;
   private discovery: DiscoveryResult[] = [];
   private discoveryRunningAt: string | null = null;
+  private readonly configValidator: import("./api.js").ConfigValidator = {};
   private configSyncIntervalMs = CONFIG_SYNC_INTERVAL_MS;
   private configTimer: NodeJS.Timeout | null = null;
   /** Pedido em execução vindo do painel. Impede busca dupla. */
@@ -687,7 +688,7 @@ export class AgentService {
     }
 
     try {
-      const remote = await fetchAgentConfig(config.apiBaseUrl, token);
+      const remote = await fetchAgentConfig(config.apiBaseUrl, token, this.configValidator);
       if (this.config !== config || this.token !== token || this.shuttingDown) return;
       this.cameras = remote.cameras;
       this.lastSyncAt = new Date().toISOString();

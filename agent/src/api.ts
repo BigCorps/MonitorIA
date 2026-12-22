@@ -58,6 +58,7 @@ async function requestJson<T>(
   path: string,
   init: RequestInit,
   timeoutMs = 20_000,
+  configValidator?: { accept: (response: Response) => T | undefined },
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -144,6 +145,10 @@ async function requestJson<T>(
       throw new ApiError("A API não respondeu.", 0, null);
     }
 
+    if (configValidator && path === "/api/agent/config") {
+      const validated = configValidator.accept(response);
+      if (validated !== undefined) return validated;
+    }
     const data = await parseJsonResponse(response);
 
     if (!response.ok) {
@@ -193,20 +198,42 @@ export async function pairAgent(
   });
 }
 
+export type ConfigValidator = { current?: { scope: string; tag: string; snapshot: string } };
+
 export async function fetchAgentConfig(
   baseUrl: string,
   token: string,
+  cache?: ConfigValidator,
 ) {
-  return requestJson<ConfigResponse>(
-    baseUrl,
-    "/api/agent/config",
-    {
+  const scope = createHash("sha256").update(JSON.stringify([baseUrl,token])).digest("hex");
+  const previous = cache?.current?.scope === scope ? cache.current : undefined;
+  if (cache) delete cache.current;
+  let tag: string | null = null;
+  const result = await requestJson<ConfigResponse>(
+    baseUrl, "/api/agent/config", {
       method: "GET",
       headers: {
         Authorization: `Bearer ${token}`,
+        ...(cache ? { "X-Monitoria-Config-Validator": "1" } : {}),
+        ...(previous ? { "If-None-Match": previous.tag } : {}),
       },
-    },
+    }, 20_000, cache ? {
+      accept(response) {
+        tag = response.headers.get("etag");
+        if (response.status !== 304) return undefined;
+        const serverTime = response.headers.get("x-monitoria-server-time");
+        if (!previous || tag !== previous.tag || !serverTime || !Number.isFinite(Date.parse(serverTime))) {
+          throw new ApiError("Configuração sem validação.", 304, "invalid_config_validator");
+        }
+        return { ...JSON.parse(previous.snapshot), serverTime } as ConfigResponse;
+      },
+    } : undefined,
   );
+  if (cache && tag && /^W\/"cfg1-[a-f0-9]{64}"$/.test(tag) && result?.ok && !result.discovery &&
+      !result.rtmpSetup && !result.rtmpRevoke?.length && Array.isArray(result.cameras)) {
+    cache.current = { scope, tag, snapshot: JSON.stringify(result) };
+  }
+  return result;
 }
 
 export async function reportRtmpSetup(baseUrl: string, token: string, body: JsonObject) {
