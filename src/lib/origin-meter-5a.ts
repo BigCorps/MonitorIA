@@ -23,8 +23,11 @@ export function identifyStation(req:Request,id:string){
  if(active&&Date.now()<stop&&typeof id==="string"&&/^[0-9a-f-]{36}$/i.test(id))
   station.set(req,createHash("sha256").update("meter-20261222:"+id.toLowerCase()).digest("hex").slice(0,20));
 }
-export function outcome<T extends Response>(req:Request,code:number,response:T):T{
+export function markOutcome(req:Request,code:number){
  if(active&&Date.now()<stop)result.set(req,code);
+}
+export function outcome<T extends Response>(req:Request,code:number,response:T):T{
+ markOutcome(req,code);
  return response;
 }
 type Row={t:string|null;v:number;b:number;r:number;s:number;k:number;n:number;i:number;h:number;o:number;a:number;y:number;d:number;e:number};

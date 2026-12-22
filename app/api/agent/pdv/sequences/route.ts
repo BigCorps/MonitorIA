@@ -1,4 +1,4 @@
-import { measured, identifyStation, outcome } from "@/src/lib/origin-meter-5a";
+import { measured, identifyStation, markOutcome } from "@/src/lib/origin-meter-5a";
 import {createHash} from 'node:crypto';
 import {z} from "zod";
 import {parseAndroidTemporalEnvelope} from '@/src/pdv-legal/android-temporal-upload';
@@ -75,7 +75,7 @@ async function handleMeasured(request:NextRequest){
   admin.from("agent_cameras").select("camera_id").eq("agent_id",agent.id).eq("camera_id",cameraId).eq("enabled",true).abortSignal(signal).maybeSingle(),
   admin.from("cameras").select("id").eq("organization_id",agent.organizationId).eq("site_id",agent.siteId).eq("id",cameraId).abortSignal(signal).maybeSingle(),
  ]);
- if(link.error||camera.error||!link.data||!camera.data)return outcome(request,link.error||camera.error?4:5,reply({error:"pdv_unavailable"},404));
+ if(link.error||camera.error||!link.data||!camera.data){ markOutcome(request,link.error||camera.error?4:5); return reply({error:"pdv_unavailable"},404); }
  let parsed:ReturnType<typeof parseTemporalSubmission>;
  try{parsed=parseTemporalSubmission(raw,agent.organizationId,cameraId);}catch{return reply({error:"invalid_sequence"},400);}
  if(agent.androidAuthorization&&fiscal){
@@ -127,7 +127,7 @@ async function handleMeasured(request:NextRequest){
    .eq("id",parsed.sequence.sessionId).eq("local_module_id",parsed.sequence.localReceipt!.moduleId).maybeSingle();
   if(local.error||!local.data||local.data.status!=="claimed"||local.data.claim_token!==claim||Date.parse(local.data.lease_expires_at??"")<=Date.now())return reply({error:"pdv_unavailable"},403);
  }
- if(!await authorizeTemporalIngestion(admin,parsed.sequence))return outcome(request,parsed.sequence.version===2?7:6,reply({error:"pdv_unavailable"},404));
+ if(!await authorizeTemporalIngestion(admin,parsed.sequence)){ markOutcome(request,parsed.sequence.version===2?7:6); return reply({error:"pdv_unavailable"},404); }
  // A registered Linux worker owns newly captured receipt clips. Reject legacy
  // JPEG admission before storage/reservation/provider calls, not the MP4 itself.
  // Keep any existing legacy sessions intact, and do not affect independent
@@ -140,7 +140,7 @@ async function handleMeasured(request:NextRequest){
   if(worker.error||clip.error)return reply({error:"pdv_unavailable"},503);
   const s=parsed.sequence;
   if(worker.data&&clip.data&&clip.data.status==="claimed"&&!clip.data.local_module_id&&clip.data.branch_code===s.branchId&&clip.data.terminal_id===s.terminalId&&clip.data.zone_id===s.zoneId)
-   return outcome(request,8,reply({ok:false,error:"local_inference_required"},409));
+   { markOutcome(request,8); return reply({ok:false,error:"local_inference_required"},409); }
  }
  // Only the explicitly enabled local MP4 path can defer Agent JPEG admission.
  // Do not acknowledge a sequence that was not durably registered: the current
@@ -155,7 +155,7 @@ async function handleMeasured(request:NextRequest){
     admin.from("pdv_temporal_upload_reservations").select("session_id").eq("organization_id",s.organizationId).eq("session_id",s.sessionId).abortSignal(AbortSignal.timeout(3000)).maybeSingle()
    ]);
    if(!prior.error&&!prior.data&&!reservation.error&&!reservation.data)
-    return outcome(request,9,reply({ok:false,error:"server_sampling_required"},409));
+    { markOutcome(request,9); return reply({ok:false,error:"server_sampling_required"},409); }
   }catch{/* Ordinary authenticated admission remains the fallback. */}
  }
  try{
