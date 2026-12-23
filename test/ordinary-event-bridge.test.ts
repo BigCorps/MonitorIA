@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { createHash } from "node:crypto";
-import { ordinaryPublication, prepareOrdinaryCheckpoint, stationScope } from "../src/lib/ordinary-event-bridge";
+import { allowsIdleHint, ordinaryPublication, prepareOrdinaryCheckpoint, stationScope } from "../src/lib/ordinary-event-bridge";
 import type { FrozenEventAnalysisContext } from "../src/lib/event-ingestion-context";
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -39,6 +39,21 @@ test("only configured station secrets resolve a camera scope", () => {
     process.env.MONITORIA_ORDINARY_EVENTS_ENABLED = "1";
     assert.deepEqual(stationScope("Bearer " + token), { organizationId: org, cameraId: camera, agentId: agent });
     assert.equal(stationScope("Bearer " + "x".repeat(43)), null);
+    const scope = { organizationId: org, cameraId: camera, agentId: agent };
+    assert.equal(allowsIdleHint("Bearer " + token, scope), true);
+    assert.equal(allowsIdleHint(null, scope), false);
+    assert.equal(allowsIdleHint("Bearer " + "x".repeat(43), scope), false);
+    for (const field of ["cameraId", "agentId", "organizationId"]) {
+      assert.equal(allowsIdleHint("Bearer " + token, { ...scope, [field]: other }), false);
+    }
+    for (const mode of ["live", "market_auto", "drain", "canary"]) {
+      process.env.MONITORIA_ORDINARY_EVENT_STATIONS = JSON.stringify([
+        { ...row, mode, ...(mode === "canary" ? { canaryId: other } : {}) },
+      ]);
+      assert.equal(allowsIdleHint("Bearer " + token, scope), false);
+    }
+    process.env.MONITORIA_ORDINARY_EVENT_STATIONS = "[]";
+    assert.equal(allowsIdleHint("Bearer " + token, scope), false);
     process.env.MONITORIA_ORDINARY_EVENT_STATIONS = JSON.stringify([row, { ...row, cameraId: other }]);
     assert.equal(stationScope("Bearer " + token), null);
   } finally {
