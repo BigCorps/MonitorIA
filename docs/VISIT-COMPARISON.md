@@ -99,8 +99,20 @@ Usar `oniiVisitRevision` no snapshot normalizado completo como revisão de fonte
 
 O adaptador permanente da VM, a verificação dos itens na saída e a comprovação das correspondências comerciais ainda dependem da integração local. A implementação não liga automaticamente as sugestões à contagem e não escreve em vendas, alertas ou eventos. Para suspender o paralelo, manter a configuração desligada. O arquivo das câmeras e a entrega normal são independentes.
 
+## Leitor privado de horários na VM
+
+O diretório `infra/visit-comparison` reúne dois módulos Python para uma máquina que já possui o detector e os arquivos temporários. A importação dos módulos não inicia serviços. A configuração específica de cada unidade e a instalação do serviço ficam fora do repositório.
+
+1. Antes de fornecer dados ao leitor, conferir autorização, instalação, unidade, papéis das câmeras, perfil vigente, revisão, zonas e versões dos módulos locais. Fixar um instante de início e interromper a alimentação se o escopo mudar.
+2. `Observations` abre o SQLite local do detector em modo de leitura por consulta curta. Busca janelas finais pelo índice da organização, câmera e horário. Seleciona apenas os metadados necessários. Não lê os arquivos de imagem do banco. `frames_of` verifica sessão, geometria, continuidade e limites da captura e elimina a âncora repetida. Se o detector descartar os dados antes da leitura, o período fica sem comprovação. A ausência de registros não demonstra ausência de pessoas.
+3. `observe` reaproveita o rastreador e o módulo de acessos da versão instalada. Considera o ponto inferior da caixa da pessoa e uma margem de 0,02 da imagem normalizada. Agrupa quadros próximos à porta em intervalos com dois segundos antes e três depois. Reinicia o rastreamento a cada evento. Os contadores medem quadros e hipóteses de direção. Não representam visitas únicas. Concorrência, oclusão ou contato com a margem exigem conferência.
+4. `recent_segments` considera somente metadados do trecho recente do arquivo de cada câmera. O limite de busca de 12 minutos não altera a retenção de 30 horas. Para cada intervalo elegível, `check_span` confere sequência, identidade e duração de segmentos completos com `ffprobe` e uma cópia anônima selada em memória. O processo que consulta o vídeo perde privilégios. Registrar separadamente a resposta de cada câmera. Duas durações compatíveis permitem localizar os trechos para revisão, sem estabelecer sincronismo dos relógios ou equivalência de ações.
+
+O processo externo deve ceder ao fluxo normal sob carga, limitar os dados aos horários e contadores privados, expirar os resultados e manter a rede desabilitada. A leitura de horários não gera contagem de mercadorias, não entrega imagens ao cliente e não compara pessoas com pagamentos. A bancada depende do perfil fiscal e de observações próprias, mesmo quando há vídeo nos dois arquivos.
+
 ## Verificação local
 
 ```sh
 node --import tsx --test test/visit-day.test.ts test/visit-door.test.ts test/visit-comparison.test.ts test/visit-local-actions.test.ts test/visit-reconciliation.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
+python3 -IB -m unittest discover -s infra/visit-comparison
 ```
