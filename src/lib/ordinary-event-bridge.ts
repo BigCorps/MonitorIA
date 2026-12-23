@@ -76,11 +76,25 @@ export async function resolveStationScope(authorization: string | null) {
   return dynamic && !stations().some(s => s.cameraId === dynamic.cameraId) ? dynamic : null;
 }
 
-export function stationScope(authorization: string | null) {
+function configuredStation(authorization: string | null) {
   const token = authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
   if (!token) return null;
   const digest = createHash("sha256").update(token).digest();
-  const station = stations().find(s => timingSafeEqual(Buffer.from(s.digest, "hex"), digest));
+  return stations().find(s => timingSafeEqual(Buffer.from(s.digest, "hex"), digest));
+}
+
+// Called only on an authorized, empty claim. A past job's final mode can be
+// shadow after a live fallback, so check the configured admission instead.
+export function allowsIdleHint(authorization: string | null, scope: {
+  organizationId: string; agentId: string; cameraId: string;
+}): boolean {
+  const station = configuredStation(authorization);
+  return station?.mode === "shadow" && station.organizationId === scope.organizationId &&
+    station.agentId === scope.agentId && station.cameraId === scope.cameraId;
+}
+
+export function stationScope(authorization: string | null) {
+  const station = configuredStation(authorization);
   return station ? { organizationId: station.organizationId, agentId: station.agentId, cameraId: station.cameraId } : null;
 }
 
