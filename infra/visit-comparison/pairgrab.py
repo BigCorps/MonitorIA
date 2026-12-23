@@ -102,19 +102,24 @@ def _opaque_exterior(polygon):
 def _pair_decode(data, offset, polygon=None):
     # Input and result travel over anonymous pipes only. No file paths,
     # archive descriptors, inherited credentials or network protocols.
+    if not _pair_numbers(offset) or not 0 <= offset < 10:
+        return None
     drop = {}
     if _segos.geteuid() == 0:
         drop = dict(user=65534, group=65534, extra_groups=[])
-    scale = ("scale=w='min(1280,iw)':h='min(872,ih)':"
-             "force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1")
+    # An output seek after -i can run geq on every preceding frame. First
+    # select by timestamp, then keep just one frame in the trimmed stream.
+    filters = (f"trim=start={offset:.6f},trim=end_frame=1,setpts=PTS-STARTPTS,"
+               "scale=w='min(1280,iw)':h='min(872,ih)':"
+               "force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1")
     if polygon is not None:
-        scale += ',format=yuv420p,' + _opaque_exterior(polygon)
+        filters += ',format=yuv420p,' + _opaque_exterior(polygon)
     r = _segproc.run(['/usr/bin/ffmpeg', '-nostdin', '-v', 'error', '-xerror',
                       '-max_alloc', '33554432', '-filter_threads', '1', '-threads', '1',
                       '-max_pixels', '4194304', '-f', 'mpegts', '-protocol_whitelist', 'pipe',
-                      '-noautorotate', '-i', 'pipe:0', '-ss', format(offset, '.6f'),
+                      '-noautorotate', '-i', 'pipe:0',
                       '-map', '0:v:0', '-an', '-sn', '-dn', '-map_metadata', '-1',
-                      '-vf', scale, '-frames:v', '1', '-pix_fmt', 'yuvj420p',
+                      '-vf', filters, '-frames:v', '1', '-pix_fmt', 'yuvj420p',
                       '-c:v', 'mjpeg', '-q:v', '3', '-threads', '1', '-f', 'image2pipe', 'pipe:1'],
                      input=data, stdout=_segproc.PIPE, stderr=_segproc.DEVNULL,
                      timeout=5, check=True, close_fds=True, cwd='/',

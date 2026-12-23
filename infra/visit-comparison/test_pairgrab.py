@@ -183,6 +183,38 @@ class TestPairGrab(unittest.TestCase):
             with self.assertRaises(ValueError):
                 api._opaque_exterior(bad)
 
+    def test_one_frame_before_resizing_and_masking(self):
+        mask = [dict(x=x, y=y) for x,y in ((.1,.1),(.9,.1),(.9,.9),(.1,.9))]
+        with patch.object(api._segproc, "run") as call:
+            call.return_value.stdout = b""
+            api._pair_decode(self.data, 2.618, mask)
+            args, = call.call_args.args
+            self.assertNotIn("-ss", args)
+            filters = args[args.index("-vf") + 1]
+            self.assertTrue(filters.startswith(
+                "trim=start=2.618000,trim=end_frame=1,setpts=PTS-STARTPTS,scale="))
+            self.assertIn(",format=yuv420p,geq=", filters)
+            self.assertEqual(call.call_args.kwargs["timeout"], 5)
+            self.assertEqual(args[args.index("-frames:v") + 1], "1")
+
+    def test_masked_moving_video_selects_next_frame_and_never_replays_last(self):
+        # A still-color source would hide an incorrect seek or a repeated frame.
+        clip = subprocess.check_output(
+            ["/usr/bin/ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+             "testsrc2=s=320x240:r=10:d=3", "-c:v", "mpeg2video", "-threads", "1",
+             "-f", "mpegts", "pipe:1"], timeout=8)
+        mask = [dict(x=x, y=y) for x,y in ((.1,.1),(.9,.1),(.9,.9),(.1,.9))]
+        frames = [api._pair_decode(clip, t, mask) for t in (0, 2.5, 2.56, 2.6, 2.9, 2.99)]
+        self.assertTrue(all(frames[:5]))
+        self.assertEqual(frames[2], frames[3])
+        self.assertEqual(len(set(frames[:5])), 4)
+        self.assertIsNone(frames[5])
+
+    def test_invalid_offset_rejected_before_decode(self):
+        with patch.object(api._segproc, "run", side_effect=AssertionError()):
+            for t in (-.01, float("nan"), float("inf"), True, "0", 10):
+                self.assertIsNone(api._pair_decode(self.data, t))
+
 
 if __name__ == "__main__":
     unittest.main()
