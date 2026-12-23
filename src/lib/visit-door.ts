@@ -18,7 +18,7 @@ const unit=(n:number)=>Number.isFinite(n) && n>=0 && n<=1;
 
 // Same normalized pixel coordinates and ray crossing as Inference market_access.
 // The small margin is ONLY a request for more context at the edge of the door.
-function contains(x:number,y:number,p:readonly Point[],margin=0) {
+export function visitZoneContains(x:number,y:number,p:readonly Point[],margin=0) {
   let inside=false;
   for(let i=0,j=p.length-1;i<p.length;j=i++) {
     const a=p[j], b=p[i], dx=b.x-a.x, dy=b.y-a.y;
@@ -36,7 +36,7 @@ function nearDoor(person:Person,p:readonly Point[]) {
   const [left,top,right,bottom]=person.box;
   return person.class==="person" && unit(person.confidence) && person.confidence>=.55 &&
     person.box.length===4 && [left,top,right,bottom].every(unit) &&
-    left<right && top<bottom && contains((left+right)/2,bottom,p,.02);
+    left<right && top<bottom && visitZoneContains((left+right)/2,bottom,p,.02);
 }
 
 function pixels(width:number,height:number,p:readonly Point[]) {
@@ -46,7 +46,7 @@ function pixels(width:number,height:number,p:readonly Point[]) {
   const xmax=Math.ceil(Math.max(...xs)), ymax=Math.ceil(Math.max(...ys));
   for(let y=Math.floor(Math.min(...ys));y<ymax;y+=step) {
     for(let x=Math.floor(Math.min(...xs));x<xmax;x+=step) {
-      if(contains((x+.5)/width,(y+.5)/height,p)) offsets.push(y*width+x);
+      if(visitZoneContains((x+.5)/width,(y+.5)/height,p)) offsets.push(y*width+x);
     }
   }
   return offsets;

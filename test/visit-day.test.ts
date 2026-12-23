@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { reviewVisitViews, type VisitViews } from "../src/lib/visit-views";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { oniiDayWindow } from "../src/pdv/onii-daily-archive";
@@ -261,4 +263,133 @@ test("door review requires the entrance binding and trusted video before reading
   assert.equal(reads,1);
   assert.equal(r.assessmentKey,full.plan.scope.assessmentKey);
   assert.deepEqual(r.windows,[{fromMs:from,toMs:from+2000,motion:true,personNearDoor:false,simultaneous:false}]);
+});
+
+const hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
+function pairedScene(extra:"ignore"|"general"|null=null) {
+  const rect=(id:string,zone_type:string,x=0)=>({id,zone_type,polygon:[
+    {x,y:0},{x:x+.4,y:0},{x:x+.4,y:1},{x,y:1},
+  ]});
+  const wide={...site,profileId:"front",cameraId:entrance.cameraId,version:9,
+    zones:[rect("front-shelf","general"),rect("door","entry",.5),rect("aisle","general",.55)]};
+  const top={...site,profileId:"overhead",cameraId:checkout.cameraId,version:3,
+    zones:[rect("desk","service"),rect("side","general",.5),...(extra?[rect("mask",extra,extra==="ignore"?0:.5)]:[])]};
+  const left={...entrance,profileRevision:hash(wide)}, right={...checkout,profileRevision:hash(top)};
+  const d=planVisitDay({...config,entrance:left,checkout:right},
+    [{...grants[0],...left},{...grants[1],...right}],period,"local",now);
+  assert.equal(d.mode,"compare");
+  const v=video(d), scope=d.plan.scope;
+  const inputs={entrance:{...v.entrance,...left},checkout:{...v.checkout,...right}};
+  const action={fromMs:fromMs+500,toMs:fromMs+1500,ambiguous:false,action:"reach" as const};
+  const counter={profileId:top.profileId,zoneId:"terminal-zone",version:1 as const};
+  const b:VisitViews={fromMs,toMs:fromMs+3000,aligned:true,video:inputs,
+    mapping:{scope,doorId:"door",analysisZoneId:"desk",counter:{...counter,polygonHash:hash({profileId:counter.profileId,
+      zoneId:counter.zoneId,polygon:top.zones[0].polygon.map(p=>[p.x,p.y])})},
+      pairs:[{entrance:"front-shelf",checkout:"side",overlap:"partial"}]},
+    entrance:{...inputs.entrance,profile:wide,complete:true,
+      interactions:[{...action,id:"a",zoneId:"front-shelf",contact:{x:.15,y:.2}}]},
+    checkout:{...inputs.checkout,profile:top,complete:true,
+      interactions:[{...action,id:"b",zoneId:"side",contact:{x:.65,y:.4}}],
+      frames:[0,600,1200,1800].map((t,i)=>({
+        evidenceId:"f"+i,sha256:hash(i),atMs:fromMs+t,confidence:.9,ambiguous:false,
+        items:[0,1].map(j=>({localId:i+"-"+j,x:.1+j*.1,y:.15+i*.12,kind:"bottle_or_can"})),
+      }))}};
+  const review=(changes:Partial<VisitViews>={})=>reviewVisitViews(d,{...b,...changes});
+  const ok=(changes:Partial<VisitViews>={})=>{
+    const r=review(changes);
+    assert.equal(r.state,"review_only");
+    return r;
+  };
+  return {b,review,ok};
+}
+
+test("one reach across differently ordered polygons is a review pair, never an extra product",()=>{
+  const {ok}=pairedScene();
+  const r=ok();
+  assert.deepEqual(r.candidates,[{entranceId:"a",checkoutId:"b",overlap:"partial"}]);
+  assert.equal(r.doorZoneId,"door");
+  assert.equal(r.counterPeak,2);
+  assert.equal("paid" in r || "visits" in r || "carriedOut" in r,false);
+});
+
+test("a shared clock cannot replace an explicit link, compatible action and unique interval",()=>{
+  const {b,ok}=pairedScene(),l=b.entrance,r=b.checkout;
+  assert.deepEqual(ok({mapping:{...b.mapping,pairs:[]}}).candidates,[]);
+  for(const edit of [{action:"return" as const},{ambiguous:true},{fromMs:fromMs+1500,toMs:fromMs+2000}])
+    assert.deepEqual(ok({checkout:{...r,interactions:[{...r.interactions[0],...edit}]}}).candidates,[]);
+  const competing=(v:typeof l)=>[...v.interactions,{...v.interactions[0],id:"another",ambiguous:true}];
+  assert.deepEqual(ok({entrance:{...l,interactions:competing(l)}}).candidates,[]);
+  assert.deepEqual(ok({checkout:{...r,interactions:competing(r)}}).candidates,[]);
+});
+
+test("no association through foreign sites, agents, changed geometry or stale profile",()=>{
+  const {b,review}=pairedScene(), m=b.mapping, c=b.checkout, p=c.profile;
+  assert.equal(review({mapping:{...m,scope:{...m.scope,site:"other"}}}).state,"hold");
+  assert.equal(review({checkout:{...c,agentId:"other"}}).state,"hold");
+  assert.equal(review({checkout:{...c,profile:{...p,version:p.version+1}}}).state,"hold");
+  assert.equal(review({checkout:{...c,profile:{...p,zones:[...p.zones].reverse()}}}).state,"hold");
+  assert.equal(review({mapping:{...m,counter:{...m.counter,polygonHash:hash("old")}}}).state,"hold");
+  assert.equal(reviewVisitViews({mode:"off",reason:"disabled"},b).state,"off");
+});
+
+test("door, shelf and physical service polygons cannot substitute for each other",()=>{
+  const {b,review}=pairedScene(),m=b.mapping, a=b.entrance;
+  assert.equal(review({mapping:{...m,doorId:"front-shelf"}}).state,"hold");
+  assert.equal(review({mapping:{...m,pairs:[{...m.pairs[0],checkout:"desk"}]}}).state,"hold");
+  assert.equal(review({mapping:{...m,pairs:[...m.pairs,...m.pairs]}}).state,"hold");
+  assert.equal(review({entrance:{...a,interactions:[{...a.interactions[0],contact:{x:.72,y:.2}}]}}).state,"hold");
+});
+
+test("missing coverage or unstable alignment prevents cross-view review",()=>{
+  const {b,review}=pairedScene();
+  assert.equal(review({aligned:false}).state,"hold");
+  assert.equal(review({entrance:{...b.entrance,complete:false}}).state,"hold");
+  const noClock={...span(),clockConsistent:false};
+  assert.equal(review({video:{...b.video,checkout:{...b.video.checkout,spans:[noClock]}}}).state,"hold");
+  assert.equal(review({video:{...b.video,entrance:{...b.video.entrance,spans:[span(fromMs+1)]}}}).state,"hold");
+});
+
+test("simultaneous counter peak needs two independent observations, never accumulates over time",()=>{
+  const {b,ok}=pairedScene(),c=b.checkout,[f,g]=c.frames;
+  const peak=(frames:typeof c.frames)=>ok({checkout:{...c,frames}}).counterPeak;
+  assert.equal(peak([]),null);
+  assert.equal(peak([f]),null);
+  assert.equal(peak([f,{...g,sha256:f.sha256}]),null);
+  assert.equal(peak([f,{...g,atMs:f.atMs+499}]),null);
+  assert.equal(peak([f,{...g,atMs:f.atMs+500}]),2);
+  assert.equal(peak([f,{...g,items:g.items.slice(1)}]),null);
+  assert.equal(peak([f,{...g,atMs:b.toMs}]),null);
+  assert.equal(peak(c.frames.map(x=>({...x,items:x.items.slice(1)}))),1);
+});
+
+test("unresolved, duplicate, uncertain and outside objects cannot support a second observation",()=>{
+  const {b,ok}=pairedScene(),c=b.checkout,[f,g]=c.frames,[i,j]=g.items;
+  for(const change of [{ambiguous:true},{confidence:.79},{items:[i,i]},
+    {items:[i,{...j,x:i.x,y:i.y}]},{items:[i,{...j,x:.8}]}]) {
+    assert.equal(ok({checkout:{...c,frames:[f,{...g,...change}]}}).counterPeak,null);
+  }
+});
+
+test("preserve the stable terminal reference and require the clip's physical zone",()=>{
+  const {b,review,ok}=pairedScene(),m=b.mapping;
+  assert.notEqual(m.counter.zoneId,m.analysisZoneId);
+  assert.equal(ok().counterPeak,2);
+  assert.equal(review({mapping:{...m,analysisZoneId:m.counter.zoneId}}).state,"hold");
+  assert.equal(review({mapping:{...m,counter:{...m.counter,zoneId:m.analysisZoneId}}}).state,"hold");
+});
+
+test("ambiguous linked areas block a pair and ignored counter objects add no evidence",()=>{
+  const {b,review}=pairedScene("general"),m=b.mapping;
+  assert.equal(review({mapping:{...m,pairs:[...m.pairs,{entrance:"aisle",checkout:"mask",overlap:"partial"}]}}).state,"hold");
+  const r=pairedScene("ignore").ok();
+  assert.equal(r.counterPeak,null);
+  assert.equal(r.candidates.length,1);
+});
+
+test("batch boundaries do not permit merging an entire day of counter evidence",()=>{
+  const {b,review,ok}=pairedScene();
+  assert.equal(review({toMs:fromMs+3600001}).state,"hold");
+  const frames=Array.from({length:65},(_,i)=>({...b.checkout.frames[0],evidenceId:"k"+i,
+    atMs:fromMs+i*30,sha256:hash(i)}));
+  assert.equal(ok({checkout:{...b.checkout,frames}}).counterPeak,null);
 });
