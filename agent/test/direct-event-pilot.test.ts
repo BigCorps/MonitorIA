@@ -70,3 +70,16 @@ test("a valid old pilot and production scopes coexist; expiry does not disable p
  assert.deepEqual(directEventPilotScope(other.cameraId,"https://monitoria.cam","linux",env),other);
  assert.deepEqual(directEventPilotScope(other.cameraId,"https://monitoria.cam","linux",env,Date.now()+50*3600000),other);
 });
+
+test("5D.2 Windows only accepts its own explicit allowlist and MonitorIA storage",()=>{
+ const {organizationId,cameraId,agentId}=scope;
+ const item={organizationId,cameraId,agentId,storageOrigin:"https://xwejfayeackbrilipgrj.supabase.co"};
+ const api="https://monitoria.cam";
+ const config={MONITORIA_DIRECT_EVENT_WINDOWS_ENABLED:"1",MONITORIA_DIRECT_EVENT_WINDOWS_SCOPES:JSON.stringify([item])};
+ assert.deepEqual(directEventPilotScope(cameraId,api,"win32",config),item);
+ assert.equal(directEventPilotScope(cameraId,api,"linux",config),null);
+ assert.equal(directEventPilotScope(id(7),api,"win32",config),null);
+ assert.equal(directEventPilotScope(cameraId,api,"win32",{...config,MONITORIA_DIRECT_EVENT_WINDOWS_ENABLED:"0"}),null);
+ assert.equal(directEventPilotScope(cameraId,api,"win32",{...config,MONITORIA_DIRECT_EVENT_WINDOWS_SCOPES:JSON.stringify([{...item,storageOrigin:"https://foreign.test"}])}),null);
+ assert.equal(directEventPilotScope(cameraId,api,"win32",{MONITORIA_DIRECT_EVENT_PRODUCTION_ENABLED:"1",MONITORIA_DIRECT_EVENT_PRODUCTION_SCOPES:JSON.stringify([item])}),null);
+});
