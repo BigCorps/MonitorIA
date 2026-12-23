@@ -204,6 +204,28 @@ export class GlobalVideoDiskBudget {
     };
   }
 
+  // An isolated Linux volume smaller than the normal free floor can never
+  // use the 8-minute guard. Give only existing recent TS bytes bounded
+  // headroom, never reducing the queue reserve or raising the hard cap.
+  private effectiveBudget(
+    limits: { hardCap: number; adaptiveCap: number; filesystemFree: number; freeReserve: number },
+    total: number, files: VideoDiskFile[], now: number, emergency: boolean,
+  ) {
+    const pressure = Math.max(0, total + limits.filesystemFree - limits.freeReserve);
+    const base = Math.max(0, Math.min(limits.hardCap, limits.adaptiveCap, pressure));
+    if (emergency || process.platform !== "linux" || !v104RtspContinuityEnabled() ||
+        process.env.MONITORIA_CLOUD_LIVE_HEADROOM !== "1" ||
+        limits.adaptiveCap !== MIN_VIDEO_BUDGET_BYTES ||
+        limits.filesystemFree >= LIVE_TIMELINE_FREE_FLOOR) return base;
+
+    const recent = files.reduce((sum, file) =>
+      file.kind === "timeline" && file.mtimeMs >= now - LIVE_TIMELINE_GUARD_MS &&
+      file.mtimeMs <= now ? sum + file.bytes : sum, 0);
+    return Math.max(base, Math.min(
+      limits.hardCap, pressure - 64 * MB, base + Math.min(recent, 64 * MB),
+    ));
+  }
+
   async prune(
     timelineKeepAfterMs: number,
     evidenceKeepAfterMs = Number.NEGATIVE_INFINITY,
@@ -273,10 +295,8 @@ export class GlobalVideoDiskBudget {
     // poda. Se o filesystem já caiu abaixo da reserva de eventos, o orçamento
     // de vídeo pode chegar a ZERO — nunca forçamos 512 MB de vídeo enquanto
     // a fila durável de acontecimentos precisa de espaço.
-    const freePressureCap = Math.max(0, total + limits.filesystemFree - limits.freeReserve);
-    const targetVideoBytes = Math.max(
-      0,
-      Math.min(limits.hardCap, limits.adaptiveCap, freePressureCap),
+    const targetVideoBytes = this.effectiveBudget(
+      limits, total, files, pruneNowMs, emergencyPrune,
     );
 
     if (total <= targetVideoBytes) return;
@@ -372,8 +392,7 @@ export class GlobalVideoDiskBudget {
     const evidence = files.filter((f) => f.kind === "evidence");
     const persistentPinning = files.filter((f) => f.persistentPinning);
     const totalBytes = files.reduce((sum, f) => sum + f.bytes, 0);
-    const freePressureCap = Math.max(0, totalBytes + limits.filesystemFree - limits.freeReserve);
-    const maxVideoBytes = Math.max(0, Math.min(limits.hardCap, limits.adaptiveCap, freePressureCap));
+    const maxVideoBytes = this.effectiveBudget(limits, totalBytes, files, Date.now(), false);
     return {
       totalBytes,
       timelineBytes: timeline.reduce((sum, f) => sum + f.bytes, 0),
