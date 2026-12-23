@@ -1,4 +1,5 @@
 import { androidConventionalEnabled, androidConventionalPathAllowed, androidPathAllowed, androidPilotEnabled, validAndroidAuthorization } from "@/src/lib/android-agent-policy";
+import { readAgentInstallation } from "./agent-installation-read";
 import type { NextRequest } from "next/server";
 import { hashAgentToken } from "@/src/lib/agent-security";
 import { verifyInstallationHttpRequest } from "@/src/lib/agent-proof-request";
@@ -34,7 +35,7 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("agents")
-    .select("*")
+    .select("id,organization_id,site_id,name,version,platform,metadata,android_private,android_conventional,installation:agent_installation_keys!agent_installation_keys_agent_id_fkey(agent_id,key_id,public_key_pem,installation_platform,android_authorization_id)")
     .eq("agent_token_hash", tokenHash)
     .neq("status", "disabled")
     .maybeSingle();
@@ -44,12 +45,13 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
   // A política NÃO vem do cliente ou de metadata/version. Uma chave registrada
   // pelo serviço obriga prova criptográfica em todas as rotas, inclusive GET.
   // Legacy 1.0.3 permanece compatível enquanto não existir chave registrada.
-  const { data: installation, error: installationError } = await supabase
-    .from("agent_installation_keys")
-    .select("*")
-    .eq("agent_id", data.id)
-    .maybeSingle();
-  if (installationError) return null; // schema ausente: fail closed, nunca bypass
+  const installation = await readAgentInstallation(data, async () =>
+    supabase.from("agent_installation_keys")
+      .select("agent_id,key_id,public_key_pem,installation_platform,android_authorization_id")
+      .eq("agent_id", data.id)
+      .maybeSingle()
+  );
+  if (installation === undefined) return null;
 
   // Separate immutable agent marker prevents deletion of a key row from enabling legacy bearer auth.
   if (data.android_private === true && installation?.installation_platform !== "android") return null;
