@@ -34,7 +34,7 @@ export function planVisitDay(config:VisitComparison | undefined, grants:readonly
   },nowMs);
   if (plan.mode === "off") return plan;
   const binding = (role:Role) => ({agentId:config[role].agentId, profileRevision:config[role].profileRevision});
-  return {mode:"compare", plan, day:{fromMs:day.fromMs,toMs:day.toMs}, closed:day.toMs<=nowMs,
+  return {mode:"compare", plan, sourceRevision, day:{fromMs:day.fromMs,toMs:day.toMs}, closed:day.toMs<=nowMs,
     bindings:{entrance:binding("entrance"),checkout:binding("checkout")}} as const;
 }
 export type VisitDay = ReturnType<typeof planVisitDay>;
@@ -97,3 +97,11 @@ export type FiscalClosure = Readonly<{
   // Confirmed by the existing import path, never a start time for video.
   confirmedAtMs:number | null;
 }>;
+
+export function settledVisitDay(day:ActiveVisitDay,fiscal:FiscalClosure) {
+  if(!sameScope(day.plan.scope,fiscal.scope) || fiscal.day.fromMs!==day.day.fromMs ||
+    fiscal.day.toMs!==day.day.toMs) throw Error("visit_closure_mismatch");
+  return fiscal.state==="settled" && fiscal.confirmedAtMs!==null &&
+    Number.isSafeInteger(fiscal.confirmedAtMs) && fiscal.confirmedAtMs>=day.day.toMs &&
+    fiscal.confirmedAtMs<=day.plan.checkedAtMs;
+}

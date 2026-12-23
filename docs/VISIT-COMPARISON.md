@@ -74,8 +74,33 @@ Usar `planDoorReview` somente na comparação privada e com origem de entrada va
 
 Essa etapa não detecta objetos nos pixels, não calibra automaticamente os relógios e não grava trajetórias. Exige observações do produtor local. O resultado não alimenta decisões fiscais nem altera o fluxo atual.
 
+## Da retirada à conferência com o Onii
+
+### Localizar trechos já processados
+
+`reviewLocalActions` recebe a referência da GERAL e o resultado original de uma única ingestão. O adaptador autorizado precisa verificar organização, unidade, câmera, agente, perfil na captura e permissão de leitura. Passar `agent_event_id`, os limites originais do evento em milissegundos e `ordinary_result`. Os horários das relações são relativos ao começo do evento. A estação já ajustou os deslocamentos das observações na resposta final.
+
+- Com metadados autênticos da estação, uma revisão inconclusiva com três âncoras distintas, uma chamada já feita e cobertura válida dos dois ângulos permite localizar um intervalo curto (`locate_only`). O alinhamento e a margem para reprodução cabem ao adaptador. Não usar o fragmento como prova, agendar inferência automaticamente ou converter uma resposta bruta de comparação em capítulo qualificado.
+- Uma sequência local qualificada pode sugerir retirada ou devolução para revisão. Verificar a ação, o objeto, o ator, a ordem e as âncoras. O identificador temporário é restrito ao evento. Não interpretar a colocação em bolsa como devolução. Não converter uma hipótese em unidade, código de barras ou mercadoria levada.
+
+### Conferir o que saiu
+
+`visitGoods` recebe uma revisão privada independente do relatório. Exigir autorização separada para contar mercadorias. Manter as limitações do perfil convencional. Um produtor confiável precisa validar trajetórias, posição das mãos, movimentos reais e continuidade antes de entregar essa entrada. Uma chave opaca representa uma unidade física acompanhada naquela visita. A mesma retirada pode ter evidências das duas perspectivas. Uma âncora identifica um objeto em um instante e não pode explicar outras unidades ou visitas.
+
+Uma devolução confirmada sai do saldo. Uma incerta mantém um intervalo. Para saída observada, exigir a unidade na travessia verificada da GERAL no capítulo de saída. O pico da bancada é só contexto. Não substituir por ele uma segunda conferência independente do que efetivamente saiu. A falta de mercadorias observáveis, escopo, continuidade, segunda leitura cega ou autorização mantém a análise pendente.
+
+### Conferir o dia fechado
+
+Usar `oniiVisitRevision` no snapshot normalizado completo como revisão de fonte em `planVisitDay`. Qualquer alteração do relatório invalida a associação anterior. `reviewOniiVisits` recebe as sessões completas, a cobertura verificada, o inventário por visita e o fechamento canônico. A origem confiável deve confirmar todos os canais, tolerância dos relógios, unidades comerciais e vínculos revisados independentemente do horário. O tipo de uma embalagem ou a sugestão de nome não identifica o SKU. Preservar zeros à esquerda.
+
+- Conferir a concorrência do dia inteiro antes de atribuir qualquer venda. Incluir sessões sem revisão. Uma venda compartilhada, uma visita em grupo ou uma janela que dependa do dia vizinho fica pendente. Uma falha distante permite conferir uma janela íntegra, mantendo o dia parcial para a comparação de custos.
+- Verificar todas as tentativas compatíveis e consolidar as compras com sucesso. Aceitar compras pelo aplicativo mesmo sem sessão na bancada. Um sucesso posterior pode resolver uma recusa. Uma transação pendente ou desconhecida impede a conclusão. Uma ausência no arquivo só merece revisão com cobertura integral da janela, alternativas resolvidas e saída com mercadoria comprovada.
+- Conferir milésimos, ocorrências repetidas e total fiscal. Exigir equivalência física por SKU antes de comparar unidades. Quantidades iguais com produtos incertos continuam inconclusivas. Produtos diferentes ou unidades observadas a mais geram apenas revisão privada. Não declarar furto, quitação individual, cancelamento de linha ou identidade de pessoas.
+
+O adaptador permanente da VM, a verificação dos itens na saída e a comprovação das correspondências comerciais ainda dependem da integração local. A implementação não liga automaticamente as sugestões à contagem e não escreve em vendas, alertas ou eventos. Para suspender o paralelo, manter a configuração desligada. O arquivo das câmeras e a entrega normal são independentes.
+
 ## Verificação local
 
 ```sh
-node --import tsx --test test/visit-day.test.ts test/visit-door.test.ts test/visit-comparison.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
+node --import tsx --test test/visit-day.test.ts test/visit-door.test.ts test/visit-comparison.test.ts test/visit-local-actions.test.ts test/visit-reconciliation.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
 ```

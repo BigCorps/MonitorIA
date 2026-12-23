@@ -1,7 +1,6 @@
 import { compareVisitDay, type DailySample } from "./visit-diagnostics";
-import { sameScope } from "../pdv/visit-capabilities";
 import { evaluateMarketJourneyContinuity } from "./dreams-market-journey-policy";
-import { matchesVisitFeed, visitDayCoverage, type FeedReference, type VisitDay,
+import { matchesVisitFeed, settledVisitDay, visitDayCoverage, type FeedReference, type VisitDay,
   type VisitInputs, type FiscalClosure } from "./visit-day";
 
 type Chapter = Readonly<{
@@ -144,13 +143,9 @@ function indexed(day:Extract<VisitDay,{mode:"compare"}>,batch:Batch,video:Return
 export function compareClosedVisitDay(day:VisitDay, batch:Batch, fiscal:FiscalClosure,
   current:DailySample, candidate:DailySample) {
   if(day.mode!=="compare") return {state:"off"} as const;
-  if(!sameScope(day.plan.scope,fiscal.scope) || fiscal.day.fromMs!==day.day.fromMs ||
-    fiscal.day.toMs!==day.day.toMs) throw Error("visit_closure_mismatch");
+  const settled=settledVisitDay(day,fiscal);
   const video=visitDayCoverage(day,batch.video);
   const sessions=indexed(day,batch,video);
-  const settled=fiscal.state==="settled" && fiscal.confirmedAtMs!==null &&
-    Number.isSafeInteger(fiscal.confirmedAtMs) && fiscal.confirmedAtMs>=day.day.toMs &&
-    fiscal.confirmedAtMs<=day.plan.checkedAtMs;
   const accounted=candidate.visits===sessions.observations.length;
   const comparison=compareVisitDay(day.plan,current,
     {...candidate,complete:candidate.complete===true && sessions.state==="closed" && accounted && settled});
