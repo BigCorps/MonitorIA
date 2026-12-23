@@ -1,6 +1,6 @@
 import { measured, markIdle } from "@/src/lib/origin-meter-5a";
 import { after, NextResponse, type NextRequest } from "next/server";
-import { ordinaryPublication, prepareOrdinaryCheckpoint, resolveStationScope } from "@/src/lib/ordinary-event-bridge";
+import { allowsIdleHint, ordinaryPublication, prepareOrdinaryCheckpoint, resolveStationScope } from "@/src/lib/ordinary-event-bridge";
 import { processMonitoriaEventCore } from "@/src/lib/event-processor-v2";
 import { sanitizePostgresJson } from "@/src/lib/postgres-safe-json";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -52,7 +52,14 @@ async function handleMeasured(request: NextRequest) {
     const { data, error } = await db.rpc("claim_ordinary_event", filter);
     if (error) return reply({ code: "bridge_unavailable" }, 503);
     if (!data) return reply({ code: "scope_revoked" }, 403);
-    if (!data.ingestionId) { markIdle(request); return reply({ empty: true }); }
+    if (!data.ingestionId) {
+      markIdle(request);
+      if (Object.keys(data).length === 0 && request.nextUrl?.searchParams.get("idleHint") === "1" &&
+          allowsIdleHint(request.headers.get("authorization"), scope)) {
+        return reply({ empty: true, idleHint: true });
+      }
+      return reply({ empty: true });
+    }
     const frames = await db.from("event_ingestion_frames").select("timeline")
       .eq("ingestion_id", data.ingestionId).order("captured_at");
     if (frames.error) return reply({ code: "bridge_unavailable" }, 503);
