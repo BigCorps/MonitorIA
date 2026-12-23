@@ -128,10 +128,38 @@ Na extração de MPEG-TS por pipe, o primeiro filtro seleciona o instante pedido
 - Só comparar dados de um arquivo do mesmo módulo e dia após o encerramento. O total comercial no horário exige conciliação de cada sucesso com o recibo, em milésimos e com multiplicidade das linhas. Uma quantidade comercial não informa sozinha quantas embalagens foram levadas.
 - A falta do arquivo, a concorrência ou uma evidência parcial não geram uma divergência automática. Os totais contextuais de um grupo ambíguo não atribuem compra a uma pessoa. A consulta não confirma cobertura fiscal, sincronismo, identidade ou quitação individual e não substitui `reviewOniiVisits`.
 
+## Triagem privada de arquivos por canal
+
+A ferramenta de linha de comando `infra/visit-comparison/replay.ts` lê somente arquivos locais. A entrada é um lote autorizado de uma única unidade, com uma data e um terminal. Executar em ambiente isolado com Node e tsx do projeto, FFmpeg e FFprobe, Python 3.10 ou superior, NumPy e SciPy. O operador verifica unidade, câmeras, revisão, orientação, duração e horário dos arquivos antes da execução. O programa não consulta credenciais nem valida permissões de produção. Manter os arquivos e os resultados fora do Git.
+
+```sh
+node --import tsx infra/visit-comparison/replay.ts "$MANIFESTO" "$PASTA_LOCAL" "$ARQUIVO_ONII"
+```
+
+O manifesto JSON privado usa os campos abaixo.
+
+| Campo | Conteúdo |
+|---|---|
+| `scope` | Contrato `OniiDailyScope` da unidade. O operador aprova os cabeçalhos fiscais e a coluna opcional `Formato Transação` previamente. Não deduzir a autorização do cabeçalho enviado. |
+| `profiles.entrance` | Versão inteira positiva em `version`. O objeto `zones` contém os polígonos normalizados `door`, `aisle`, `shelf`, `freezer` e `cooler`, com pontos nas coordenadas x e y do vídeo. |
+| `profiles.checkout` | Versão em `version`, zona de bancada em `zones.counter` e, quando autorizada, zona auxiliar em `zones.freezer`. Os sinais auxiliares nunca são somados. |
+| `clips` | Lista de entradas com `name` local em MP4, `role` igual a `entrance` ou `checkout` e `from` ISO 8601 com fuso no primeiro quadro. Os vídeos devem corresponder à mesma unidade e data comercial. |
+| `singleUnitSkus` | Lista facultativa de códigos revisados para os quais uma unidade comercial equivale a uma embalagem. Sem ela, o leitor mantém a comparação numérica em aberto. |
+
+### Contratos e limites
+
+1. O normalizador fiscal e a geração dos recibos permanecem no caminho atual. O adaptador privado lê a mesma planilha uma vez. O campo de formato é associado à identidade escopada, fora do recibo, mantendo revisões anteriores compatíveis. Campo ausente, não aprovado, inconsistente ou desconhecido gera `unknown`. Modalidade Pix não identifica aplicativo. A projeção não inclui cadastro do consumidor.
+2. O formato ecommerce prioriza percurso e saída, mesmo sem passagem pelo balcão. TEF prioriza bancada e saída. Formato desconhecido preserva ambos. Uma transação ecommerce também pode disputar um pico com TEF. Isso impede atribuição exclusiva pelo horário.
+3. A triagem procura uma tentativa posterior com sucesso por até dois minutos, comparando multiconjuntos de códigos em milésimos. Mesmo carrinho e cesta ampliada são pistas distintas. Havendo mais de um pagamento candidato, o vínculo fica em aberto. Nenhuma tentativa é apagada nem convertida em sucesso.
+4. Antes de abrir o arquivo fiscal, a ferramenta observa o movimento na GERAL em seis amostras por segundo, reutilizando `measureDoorMotion`. As zonas oferecem horários para revisão. Não há reconhecimento de identidade, sentido ou inventário de saída pela diferença de luminosidade. Uma única decodificação do CAIXA a quatro amostras por segundo alimenta duas análises separadas. A primeira procura formas estáveis por pelo menos meio segundo na zona fiscal e ignora quadros repetidos. A segunda localiza mudanças na superfície do freezer quando há deslocamento e desaparecimento sustentados. Os parâmetros de forma e cor foram ajustados para uma vista superior de 704 × 480, sem validação em outras lojas. Uma mudança no freezer não prova origem nem acréscimo de produto.
+5. Para cada horário de transação dentro dos vídeos, `covered` exibe o contexto de dois minutos de cada lado. Lacunas, bordas, múltiplas compras ou presença simultânea de compradores impedem tratar uma coincidência como atribuição de venda. `same_number_only` assinala somente igualdade numérica entre o pico candidato de bancada e uma cesta em unidades autorizadas. A saída continua desconhecida. A ferramenta não alimenta a decisão de `reviewOniiVisits`, não altera os critérios da conferência fiscal e não mede visitas sem transação. O fechamento completo ainda exige trajetória, cobertura, contagem independente e calibração de horário.
+
+O programa é manual e pontual. Não instalar como observador de diretórios, não agendar como substituto da importação e não publicar a saída. Para reverter a experiência basta deixar de executar o comando. A implantação no leitor permanente requer nova validação dos perfis e integração com a fila existente.
+
 ## Verificação local
 
 ```sh
-node --import tsx --test test/visit-day.test.ts test/visit-door.test.ts test/visit-comparison.test.ts test/visit-local-actions.test.ts test/visit-reconciliation.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
+node --import tsx --test test/visit-screen.test.ts test/onii-visit-file.test.ts test/visit-day.test.ts test/visit-door.test.ts test/visit-comparison.test.ts test/visit-local-actions.test.ts test/visit-reconciliation.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
 python3 -IB -m unittest discover -s infra/visit-comparison
 node infra/visit-comparison/test-onii-screen.cjs
 ```
