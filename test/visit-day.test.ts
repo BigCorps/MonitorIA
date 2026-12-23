@@ -239,3 +239,26 @@ test("timing index agrees with an exhaustive reference for nested and adjacent w
   assert.deepEqual(visitTiming(a,b),expected);
   assert.throws(()=>visitTiming(a,[range("x",10,10)]),/invalid_visit_timing/);
 });
+
+test("door review requires the entrance binding and trusted video before reading pixels",async()=>{
+  const {planDoorReview}=await import("../src/lib/visit-door");
+  const v=video(full), from=fromMs+30000;
+  let reads=0;
+  function* read() {
+    reads++;
+    for(let i=0;i<4;i++) yield {atMs:i*500,width:32,height:32,continuityReset:false,
+      detections:[],luma:new Uint8Array(1024).fill(i%2*255)};
+  }
+  const door={zone_type:"entry",polygon:[{x:.3,y:.2},{x:.6,y:.2},{x:.6,y:.5},{x:.3,y:.5}]} as const;
+  const source={...v.entrance,video:v,door,frames:read(),fromMs:from,toMs:from+2000};
+  for(const other of [{...source,...v.checkout},{...source,profileRevision:"stale"},
+    {...source,fromMs:fromMs-1},{...source,video:{...v,entrance:{...v.entrance,spans:[]}}}]) {
+    assert.equal(planDoorReview(full,other).state,"hold");
+  }
+  assert.equal(reads,0);
+  const r=planDoorReview(full,source);
+  assert.equal(r.state,"review_only");
+  assert.equal(reads,1);
+  assert.equal(r.assessmentKey,full.plan.scope.assessmentKey);
+  assert.deepEqual(r.windows,[{fromMs:from,toMs:from+2000,motion:true,personNearDoor:false,simultaneous:false}]);
+});

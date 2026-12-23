@@ -8,7 +8,7 @@ A ponte de eventos em `src/lib/ordinary-event-bridge.ts` e a migration `20261218
 
 | Entrada existente | Reuso para a comparação |
 |---|---|
-| Agent, MediaMTX e arquivo diário V4 | Referências aos originais da câmera autorizada. Na Rubi, a nova janela do CAIXA será de 30 horas para gravações a partir da ativação. As anteriores vencem conforme a regra original de 72 horas. |
+| Agent, MediaMTX e arquivo diário V4 | Referências aos originais da câmera autorizada. Na Rubi, a retenção técnica de 30 horas foi confirmada para os temporários das duas câmeras. A limpeza antecipada do legado do CAIXA foi autorizada e executada. A GERAL tem cobertura parcial no dia de ativação. |
 | Estação local e resultados verificados | Reutilizar evidência compatível com a mesma revisão e finalidade. Manter as contagens fiscais independentes exigidas pelo motor atual. |
 | `onii-daily-snapshot.ts` e `onii-daily-archive.ts` | Projetar campos de vendas já normalizadas. Respeitar o dia civil, a unidade e o terminal. |
 | `dreams-market-journey-policy.ts` | Reaproveitar as regras de continuidade e cobertura na etapa de associação. O carregador exclusivo da Dreams não é um adaptador genérico. |
@@ -31,7 +31,7 @@ Informar `primaryRetentionHours: 30` somente após confirmar a ativação no ser
 
 O espaço livre inicial já desconta o inventário atual. Manter `primaryExpiresByHour` com 72 somas de bytes, uma por hora futura, mesmo após a mudança. Para cada original existente, usar o vencimento da regra vigente quando foi gravado. Excluir os arquivos protegidos das liberações e usar zero quando o vencimento for desconhecido.
 
-O cálculo verifica o pico antes da rotação, durante 73 horas. Reserva uma hora adicional de gravação para cada câmera. Na Rubi, com a mudança confirmada, isso representa até 31 horas de novas gravações por câmera, além dos originais antigos ainda presentes. O CAIXA continua compartilhado e entra na conta uma única vez.
+O cálculo verifica o pico antes da rotação, durante 73 horas. Reserva uma hora adicional de gravação para cada câmera. Na Rubi, com a mudança confirmada, isso representa até 31 horas de novas gravações por câmera. Atualizar as expirações com o inventário real, sem voltar a descontar o que já foi removido. O CAIXA continua compartilhado e entra na conta uma única vez.
 
 ## Dia comercial, cobertura e concorrência entre sessões
 
@@ -51,8 +51,18 @@ O caminho de produção permanece responsável por captura, análise convenciona
 
 Para comparar custos, usar `compareClosedVisitDay`. O chamador entrega uma linha de contabilização por sessão de origem, incluindo inconclusivas. Uma importação tardia pode completar o fiscal, mas não transforma o primeiro dia parcial em amostra integral. Falta de cobertura, fonte local sem verificação, capítulos ausentes, sessões abertas, totais divergentes e revisão incompatível impedem economia presumida. O diagnóstico de isolamento continua valendo mesmo em dia parcial. Usar a comparação financeira somente após a verificação de qualidade das duas amostras.
 
+## Seleção local de trechos na porta
+
+Usar `planDoorReview` somente na comparação privada e com origem de entrada validada. O adaptador local fornece a zona de acesso do perfil vigente na captura e uma única sequência contínua por evento. Os limites são absolutos em milissegundos. Os quadros usam deslocamentos em milissegundos a partir do início desse trecho. Manter os pixels na estação, fora das rotas da aplicação, logs e banco. A função `measureDoorMotion` permite calibrar uma amostra fornecida separadamente, sem incluí-la na comparação.
+
+- Reaproveitar a luminância da imagem inteira já decodificada, sem bordas artificiais, antes da redução da cadência. Usar preferencialmente duas amostras por segundo. Interrupções, resolução diferente, menos de três amostras ou intervalos superiores a um segundo suspendem a seleção. Manter a revisão pendente nesses casos.
+- Medir só o polígono da porta. A referência inicial é a variação superior a 24 níveis em pelo menos 8% dos pontos, duas vezes em até um segundo. Uma variação única de iluminação não basta. Sombras e reflexos ainda podem selecionar trechos. São parâmetros de triagem a acompanhar em outros horários.
+- Quando houver detecções disponíveis, considerar as pessoas de todos os quadros, antes da escolha do pico. O centro inferior da caixa dentro da zona ou a até 0,02 em coordenadas normalizadas serve para pedir contexto. Essa margem não muda o perfil, as zonas ou os requisitos de evidência.
+- Reunir intervalos sobrepostos com dois segundos antes e três depois. Reutilizar os resultados locais antes de pedir nova leitura. As sugestões abrangem só a porta. A análise de produtos e a cobertura do restante da visita continuam independentes. Uma lista vazia não significa loja vazia.
+- Uma aproximação seguida de retorno não comprova saída. Duas detecções simultâneas perto da porta indicam possível ambiguidade. Tratar claridade, interrupção de trajetória e sobreposição sem evidência suficiente como inconclusivas. Nunca gerar capítulos verificados, contagem de visitas, identificação, alertas ou conclusões fiscais a partir destas janelas.
+
 ## Verificação local
 
 ```sh
-node --import tsx --test test/visit-day.test.ts test/visit-comparison.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
+node --import tsx --test test/visit-day.test.ts test/visit-door.test.ts test/visit-comparison.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
 ```
