@@ -1,4 +1,4 @@
-# Auditoria de visitas em paralelo · etapa 1
+# Auditoria de visitas em paralelo · preparação, cobertura e sessões
 
 A configuração, os diagnósticos e a comparação de métricas são funções internas puras. O padrão é desligado. Não há rota, consumidor, cron, migração, nova captura, autorização de produção nem gravação de resultado neste PR. A ligação com os serviços da Cloud será feita separadamente. Não mudar o perfil da estação, o Agent, o terminal fiscal ou a análise que o lojista já recebe.
 
@@ -33,8 +33,26 @@ O espaço livre inicial já desconta o inventário atual. Manter `primaryExpires
 
 O cálculo verifica o pico antes da rotação, durante 73 horas. Reserva uma hora adicional de gravação para cada câmera. Na Rubi, com a mudança confirmada, isso representa até 31 horas de novas gravações por câmera, além dos originais antigos ainda presentes. O CAIXA continua compartilhado e entra na conta uma única vez.
 
+## Dia comercial, cobertura e concorrência entre sessões
+
+O caminho de produção permanece responsável por captura, análise convencional, importação, clipes fiscais e publicação. O caminho de comparação consulta cópias de metadados já autorizados. Um fechamento pode ser completo para a operação e parcial para a comparação. O horário de ativação não entra no filtro do relatório comercial. Manter as 30 horas móveis por original e a retenção própria das evidências. O recebimento de uma planilha não redefine o vencimento dos arquivos.
+
+### Entradas e responsabilidade
+
+- **Relatório.** O adaptador Onii fornece os limites civis por `oniiDayWindow`, o snapshot normalizado e a revisão. Os demais adaptadores fornecem os limites da sua fonte no fuso configurado. O módulo fiscal confirma recebimento, unidade, versão, completude e pendências. Usar `waiting` enquanto faltarem dados. Não reutilizar a confirmação de outro dia.
+- **Planejamento.** Chamar `planVisitDay` com configuração e concessões atuais. A janela comercial é o dia local inteiro. A janela interna começa na ativação ou na meia-noite, a que for posterior. Termina na última leitura ou no final do dia, o que vier primeiro. Quando o serviço está desligado ou falta uma concessão, encerrar sem ler evidências. Renovar a validação a cada lote e mudança de revisão.
+- **Vídeo.** A origem autorizada entrega ao `visitDayCoverage` intervalos semiabertos recortados para o plano, com duração verificada e relógio consistente. Unir sobreposições por câmera. Arquivos recuperados fora desse período continuam disponíveis ao serviço habitual. Não converter uma data de arquivo, um pedido de clipe ou um sinal de vida em prova de cobertura.
+- **Sessões.** Consultar os vínculos de `operational_sessions`, `operational_session_events` e `events` em lotes da mesma organização, unidade, câmera, agente, perfil e revisão. Trazer sessões de permanência que intersectem a janela, incluindo as abertas. Excluir eventos vencidos, removidos ou invalidados pelo revisor. Validar contagem e paginação dos dois lados antes de declarar os lotes completos. Para sessões que cruzam a borda, fornecer só a referência opaca e os limites, sem capítulos de fora do escopo. Reavaliar a sessão quando as duas janelas forem autorizadas.
+- **Procedência.** A indicação `local_verified` é exclusiva do produtor interno após qualificação local, validação das âncoras, zonas, perfil e lacunas. Nunca confiar em tags avulsas, dados recebidos de um navegador ou um resultado bruto de shadow. A interface deste PR pressupõe essas verificações na origem. A conexão ao produtor ainda está pendente.
+
+### Processamento interno
+
+`visitTiming` recebe apenas horários e estado de fechamento. A mesma conta atende o diagnóstico agregado e a triagem. `indexVisitJourneys` reutiliza `evaluateMarketJourneyContinuity` e exige capítulos íntegros, limites observados e cena sem ambiguidade. Considera concorrência nos dois sentidos e sessões em aberto. Uma sessão sem passagem no caixa é compatível com compra pelo aplicativo. A coincidência única permanece temporal, sem atribuição de identidade ou pagamento. Nenhum destes métodos lê imagens, escreve no banco ou solicita inferência.
+
+Para comparar custos, usar `compareClosedVisitDay`. O chamador entrega uma linha de contabilização por sessão de origem, incluindo inconclusivas. Uma importação tardia pode completar o fiscal, mas não transforma o primeiro dia parcial em amostra integral. Falta de cobertura, fonte local sem verificação, capítulos ausentes, sessões abertas, totais divergentes e revisão incompatível impedem economia presumida. O diagnóstico de isolamento continua valendo mesmo em dia parcial. Usar a comparação financeira somente após a verificação de qualidade das duas amostras.
+
 ## Verificação local
 
 ```sh
-node --import tsx --test test/visit-comparison.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
+node --import tsx --test test/visit-day.test.ts test/visit-comparison.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
 ```

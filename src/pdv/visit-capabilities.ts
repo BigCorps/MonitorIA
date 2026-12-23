@@ -32,7 +32,7 @@ export type FieldReport = AvailabilityReport & (
   | Readonly<{kind:"window"; candidateCount:number; allRevisionsSettled:boolean}>
 );
 
-function sameScope(expected: Scope, actual: Scope): boolean {
+export function sameScope(expected: Scope, actual: Scope): boolean {
   const keys = ["organization", "site", "bindingRevision", "terminalScope", "assessmentKey"] as const;
   return keys.every(k => typeof expected?.[k] === "string" &&
     expected[k].trim().length > 0 && expected[k] === actual?.[k]);
