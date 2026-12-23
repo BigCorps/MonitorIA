@@ -124,11 +124,39 @@ const archive = {hostFreeBytes:45*gib,hostReserveBytes:20*gib,extraWorkingBytes:
   primaryExpiresByHour:Array<number>(72).fill(gib/4), primaryUsedBytes:18*gib};
 test("72h checkout is shared and 30h entrance added once, with a one-hour rollover peak",()=>{
   const r = forecastVisitArchive(archive);
+  assert.deepEqual(r,forecastVisitArchive({...archive,primaryRetentionHours:72}));
   assert.equal(r.fits,true); assert.equal(r.minimumFreeBytes,36*gib);
   assert.equal(forecastVisitArchive({...archive,hostFreeBytes:28*gib,hostReserveBytes:0}).fits,false);
   assert.equal(forecastVisitArchive({...archive,primaryLimitBytes:18*gib}).primaryAtRisk,true);
   assert.throws(()=>forecastVisitArchive({...archive,primaryUsedBytes:gib}));
   assert.throws(()=>forecastVisitArchive({...archive,primaryExpiresByHour:[]}));
+});
+
+test("30h checkout keeps old bytes until their actual expiry and budgets a rollover hour",()=>{
+  const lateExpiry = Array<number>(72).fill(0);
+  lateExpiry[71] = 2*gib;
+  const mixed = {...archive,primaryRetentionHours:30 as const,hostFreeBytes:40*gib,extraWorkingBytes:0,
+    primaryLimitBytes:10*gib,primaryUsedBytes:2*gib,primaryExpiresByHour:lateExpiry};
+  const r = forecastVisitArchive(mixed);
+  assert.equal(r.fits,true);
+  assert.equal(r.minimumFreeBytes,40*gib - 31*(archive.primaryBytesPerHour + archive.entranceBytesPerHour));
+  assert.equal(forecastVisitArchive({...mixed,primaryRetentionHours:72}).firstRiskHour,33);
+  const tight = {...mixed,primaryLimitBytes:9.5*gib};
+  const peak = forecastVisitArchive(tight);
+  assert.equal(peak.primaryAtRisk,true);
+  assert.equal(peak.firstRiskHour,31);
+  assert.equal(forecastVisitArchive({...tight,primaryExpiresByHour:lateExpiry.slice().reverse()}).fits,true);
+});
+
+test("retention accepts only 30 or 72 and validates all 72 existing expiry buckets in either mode",()=>{
+  for (const value of [0, 29, 31, 71, null, "30"]) {
+    assert.throws(()=>forecastVisitArchive({...archive,primaryRetentionHours:value as unknown as 30}),/invalid_visit_forecast/);
+  }
+  for (const primaryRetentionHours of [30,72] as const) {
+    const input = {...archive,primaryRetentionHours};
+    assert.throws(()=>forecastVisitArchive({...input,primaryExpiresByHour:Array(30).fill(0)}),/invalid_visit_forecast/);
+    assert.throws(()=>forecastVisitArchive({...input,primaryExpiresByHour:[...Array(71).fill(0),-1]}),/invalid_visit_expiry/);
+  }
 });
 
 test("a comfortable current free balance may hide a deficit during the parallel period",()=>{

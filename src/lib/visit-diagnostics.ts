@@ -14,26 +14,29 @@ export type ArchiveForecast = Readonly<{
   hostReserveBytes: number;
   extraWorkingBytes: number;
   primaryLimitBytes: number;
+  /** Effective retention for new checkout segments. Default to 72h until confirmed. */
+  primaryRetentionHours?: 30 | 72;
   primaryBytesPerHour: number;
   entranceBytesPerHour: number;
-  /** Only bytes eligible for normal expiration, one bucket per future hour.
-   * Pinned data stays charged. A zero is a valid conservative estimate.
+  /** Real expirations of existing segments over the next 72 hours, including
+   * legacy segments. Pinned data stays charged. Use zero for unknown releases.
    */
   primaryExpiresByHour: readonly number[];
   primaryUsedBytes: number;
 }>;
 
-/** Keep V4's 72h primary unchanged. The private comparison references its
- * checkout segments and only adds entrance segments. Check the peak BEFORE
- * each hour's expiry so a just-in-time deletion cannot fund a new capture.
- * The first 72 hours include a complete turnover of the old archive.
+/** The comparison references checkout segments and only adds entrance segments.
+ * Check the peak BEFORE each hour's expiry so a just-in-time deletion cannot
+ * fund a new capture. Only future writes use the new retention window.
  */
 export function forecastVisitArchive(input: ArchiveForecast) {
   const {hostFreeBytes, hostReserveBytes, primaryUsedBytes, primaryLimitBytes,
-    primaryBytesPerHour, entranceBytesPerHour, extraWorkingBytes, primaryExpiresByHour} = input;
+    primaryRetentionHours = 72, primaryBytesPerHour, entranceBytesPerHour,
+    extraWorkingBytes, primaryExpiresByHour} = input;
   if (![hostFreeBytes, hostReserveBytes, primaryUsedBytes, primaryLimitBytes,
         primaryBytesPerHour, entranceBytesPerHour, extraWorkingBytes].every(count) ||
       !primaryBytesPerHour || !entranceBytesPerHour || !primaryLimitBytes ||
+      (primaryRetentionHours !== 30 && primaryRetentionHours !== 72) ||
       !Array.isArray(primaryExpiresByHour) || primaryExpiresByHour.length !== 72) {
     throw new Error("invalid_visit_forecast");
   }
@@ -41,9 +44,9 @@ export function forecastVisitArchive(input: ArchiveForecast) {
   let expired = 0, minimumFreeBytes = hostFreeBytes - extraWorkingBytes;
   let firstRiskHour: number | null = null;
   let primaryAtRisk = false;
-  // At hour 73 the first new primary bucket still exists until rotation.
+  // Keep the full legacy horizon plus one hour of overlap even after switching to 30h.
   for (let h = 1; h <= 73; h++) {
-    const primaryGrowth = h * primaryBytesPerHour - expired;
+    const primaryGrowth = Math.min(h, primaryRetentionHours + 1) * primaryBytesPerHour - expired;
     const entranceGrowth = Math.min(h, 31) * entranceBytesPerHour;
     const remaining = hostFreeBytes - extraWorkingBytes - primaryGrowth - entranceGrowth;
     if (!Number.isSafeInteger(remaining)) throw new Error("invalid_visit_forecast");
