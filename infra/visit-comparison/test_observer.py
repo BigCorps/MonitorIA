@@ -46,7 +46,7 @@ def window(frames, pos=0, terminal=1):
     zones = [dict(id=k, polygon=v) for k, v in o.geometry(profile()).items()]
     return [pos, terminal, frames[0]["capturedAt"], frames[-1]["capturedAt"],
             "completed", "session", json.dumps(zones), "[]", json.dumps(frames),
-            "real_pixels", "[]"]
+            "real_pixels", "[]", "completed", None]
 
 
 class Tracker:
@@ -95,7 +95,8 @@ class TestReader(unittest.TestCase):
         row = window([frame(0), frame(1)])
         context = dict(source="api", analysisType="deterministic", sessionId=row[5],
                        rules={"zones": json.loads(row[6])}, coverageGaps=[])
-        result = dict(frames=json.loads(row[8]), engine={"processingType": row[9]}, coverage={"gaps": []})
+        result = dict(frames=json.loads(row[8]), engine={"processingType": row[9]}, coverage={"gaps": []},
+                      status=row[11], reason=row[12])
         # Deliberately omit the evidence table. The reader must never request JPEGs.
         with closing(sqlite3.connect(self.path)) as db, db:
             db.executescript("""
@@ -142,6 +143,20 @@ class TestReader(unittest.TestCase):
 
 
 class TestFrames(unittest.TestCase):
+    def test_quiet_boundary_reuses_real_frames_without_promoting_an_exit(self):
+        seq = [frame(i, person(y)) for i, y in enumerate((.56, .54, .46, .44))]
+        a, b = window(seq[:3], terminal=0), window(seq[2:], pos=1)
+        b[4] = b[11] = "inconclusive"
+        b[12] = "no_supported_observation"
+        result = o.observe([a,b],profile(),T,T+10,Tracker,Access)
+        self.assertEqual((result["samples"],result["near"],result["outward"]), (4,2,0))
+        for k,v in [(4,"completed"), (11,None), (12,"coverage_incomplete"), (12,None),
+                    (10,None), (10,'["overload"]'), (9,"simulator")]:
+            bad = b.copy()
+            bad[k] = v
+            with self.subTest(field=k, value=v), self.assertRaises(o.Hold):
+                self.frames([a,bad])
+
     def frames(self, rows, p=None, since=T, now=T+10):
         return list(o.frames_of(rows, p or profile(), since, now))
 
@@ -201,6 +216,17 @@ class TestFrames(unittest.TestCase):
 
 
 class TestDoor(unittest.TestCase):
+    def test_sparse_location_resets_and_never_joins_directions(self):
+        seq = [frame(i, person(y)) for i,y in zip((0,1,4,5),(.44,.46,.47,.6))]
+        rows=[window(seq)]
+        with self.assertRaisesRegex(o.Hold,"CAPTURE_GAP"):
+            o.observe(rows,profile(),T,T+8,Tracker,Access)
+        res=o.observe(rows,profile(),T,T+8,Tracker,Access,locate_only=True)
+        self.assertEqual((res["samples"],res["breaks"],len(res["spans"]),res["inward"]), (4,1,2,0))
+        rows[0][7]='["gap"]'
+        with self.assertRaisesRegex(o.Hold,"CAPTURE_GAP"):
+            o.observe(rows,profile(),T,T+8,Tracker,Access,locate_only=True)
+
     def test_context_never_includes_the_future(self):
         rows = [window([frame(0, person()), frame(1, person())])]
         result = o.observe(rows, profile(), T, T+1.5, Tracker, Access)

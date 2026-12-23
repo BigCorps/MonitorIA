@@ -110,9 +110,26 @@ O diretório `infra/visit-comparison` reúne dois módulos Python para uma máqu
 
 O processo externo deve ceder ao fluxo normal sob carga, limitar os dados aos horários e contadores privados, expirar os resultados e manter a rede desabilitada. A leitura de horários não gera contagem de mercadorias, não entrega imagens ao cliente e não compara pessoas com pagamentos. A bancada depende do perfil fiscal e de observações próprias, mesmo quando há vídeo nos dois arquivos.
 
+### Janelas inconclusivas e observação privada de produtos
+
+O detector pode terminar um trecho de até 12 quadros com `inconclusive / no_supported_observation`. Esse trecho pode ter imagens reais e cobertura íntegra. O leitor exige que o estado do trabalho e o resultado coincidam, que as duas listas de lacunas estejam vazias e que as âncoras e o perfil correspondam. Ele desconta a repetição nas emendas. No modo `locate_only`, uma distância acima de dois segundos inicia uma trilha separada. A direção continua inconclusiva se houve esse corte ou qualquer trecho sem ação reconhecida. Falta de imagem, falha de captura ou outra causa de inconclusão mantêm o caso pendente.
+
+Para recuperar uma pendência técnica, consultar apenas o registro local autorizado ainda disponível, posterior ao marco do leitor. A localização de trechos no arquivo maior usa `pair_index`. O índice por si só não autoriza decodificação. `pair_jpeg` exige um único segmento elegível para o instante, recusa lacunas, caminhos substituídos ou aliases, confere a duração e limita o processamento a um quadro em memória. O consumidor deve conferir ambos os arquivos, o limite da visita, a revisão e o direito de uso antes de ler mídia. Aplicar a máscara convexa da área de interesse quando a amostra sair do extrator. Nenhuma imagem fica no índice.
+
+`item_instants` seleciona horários a partir das caixas das pessoas, sem reconhecer identidade. Uma interseção com um expositor só prioriza um trecho. O escopo de inventário privado é separado da captura convencional. No módulo `item_review.py`, uma leitura independente de três quadros por câmera recebe apenas a imagem da região e a tarefa visual. A venda não entra na contagem. Conferir o centro do produto no polígono, o contexto (na mão ou sobre a bancada), classes aceitas, confiança mínima de 0,8 e duas imagens distintas com a mesma composição, separadas por pelo menos 500 ms. O maior número corroborado em cada vista fica em um campo próprio. Manter a ausência de evidência como desconhecida. Os picos não são somados e não comprovam o total levado. Para concluir o saldo ainda são necessários `visitGoods`, a cobertura da saída e a revisão independente.
+
+### Triagem por horário após a importação
+
+`infra/visit-comparison/onii-screen.sql` contém uma consulta interna de leitura, sem função exposta ou migração. Preencher os parâmetros do primeiro bloco com valores vinculados pelo operador autorizado. Usar os IDs de organização, local, módulo, filial, terminal, câmeras, Agents e perfis confirmados, o instante de ativação com fuso e a data local do dia a conferir. Deixar as duas vigências de bancada vazias quando não houver autorização comprovada. Não interpolar entrada livre, identificadores recebidos do cliente ou campos do relatório na consulta.
+
+- A consulta agrupa as sobreposições transitivas de intervalos semiabertos, com uma linha por grupo. Horários coincidentes são contexto. Uma gravação longa da bancada pode abranger duas aparições independentes na GERAL. Uma transação no intervalo entre elas pertence somente ao contexto do CAIXA.
+- Só comparar dados de um arquivo do mesmo módulo e dia após o encerramento. O total comercial no horário exige conciliação de cada sucesso com o recibo, em milésimos e com multiplicidade das linhas. Uma quantidade comercial não informa sozinha quantas embalagens foram levadas.
+- A falta do arquivo, a concorrência ou uma evidência parcial não geram uma divergência automática. Os totais contextuais de um grupo ambíguo não atribuem compra a uma pessoa. A consulta não confirma cobertura fiscal, sincronismo, identidade ou quitação individual e não substitui `reviewOniiVisits`.
+
 ## Verificação local
 
 ```sh
 node --import tsx --test test/visit-day.test.ts test/visit-door.test.ts test/visit-comparison.test.ts test/visit-local-actions.test.ts test/visit-reconciliation.test.ts test/dreams-market-journey-policy.test.ts test/onii-daily-archive.test.ts test/onii-fiscal-import.test.ts
 python3 -IB -m unittest discover -s infra/visit-comparison
+node infra/visit-comparison/test-onii-screen.cjs
 ```

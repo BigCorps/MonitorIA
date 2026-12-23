@@ -57,7 +57,8 @@ class Observations:
         rows = self.db.execute("""SELECT w.position,w.terminal,w.first_at,w.last_at,
             j.status,json_extract(p.context,'$.sessionId'),json_extract(p.context,'$.rules.zones'),
             json_extract(p.context,'$.coverageGaps'),json_extract(o.data,'$.frames'),
-            json_extract(o.data,'$.engine.processingType'),json_extract(o.data,'$.coverage.gaps')
+            json_extract(o.data,'$.engine.processingType'),json_extract(o.data,'$.coverage.gaps'),
+            json_extract(o.data,'$.status'),json_extract(o.data,'$.reason')
             FROM event_windows w JOIN jobs j USING(org,id) JOIN payloads p USING(org,id)
             LEFT JOIN outcomes o USING(org,id)
             WHERE w.org=? AND w.camera=? AND w.event=? AND w.camera=p.camera AND w.event=p.event
@@ -73,17 +74,22 @@ def geometry(profile):
             for z in profile['zones'] if z['zone_type'] != 'ignore'}
 
 
-def frames_of(rows, profile, since, now):
+def frames_of(rows, profile, since, now, *, split_sparse=False):
     """Reconcile repeated endpoints exactly as in the shared event replay."""
     expected = geometry(profile)
     last = None
     seen = set()
-    for index, (pos, final, begin, end, state, session, zones, gaps, raw, engine, missing) in enumerate(rows):
+    for index, row in enumerate(rows):
+        pos, final, begin, end, state, session, zones, gaps, raw, engine, missing, outcome, reason = row
         require(pos == index and bool(final) == (index == len(rows)-1)
                 and session and session == rows[0][5], 'WINDOW_GAP')
         require(state not in ('queued', 'running', 'enriching', 'generating'), 'NOT_READY')
-        require(state == 'completed' and engine == 'real_pixels' and raw, 'INCOMPLETE_RESULT')
-        require(gaps == '[]' and missing in (None, '[]'), 'CAPTURE_GAP')
+        # A quiet subwindow may still contain valid frames around an action.
+        # No other inconclusive outcome can be used, even for locating clips.
+        usable = ((state == 'completed' and reason is None) or
+                  (state == 'inconclusive' and reason == 'no_supported_observation'))
+        require(usable and outcome == state and engine == 'real_pixels' and raw, 'INCOMPLETE_RESULT')
+        require(gaps == '[]' and missing == '[]', 'CAPTURE_GAP')
         actual = json.loads(zones or '[]')
         require(len(actual) == len(expected) and {z['id']: z['polygon'] for z in actual} == expected, 'PROFILE')
         frames = json.loads(raw)
@@ -100,7 +106,7 @@ def frames_of(rows, profile, since, now):
                 continue
             if last:
                 require(not frame.get('continuityReset') and last[3] == size and
-                        0 < t-last[2] <= 2, 'CAPTURE_GAP')
+                        0 < t-last[2] and (split_sparse or t-last[2] <= 2), 'CAPTURE_GAP')
             require(fid not in seen, 'REPLAY')
             seen.add(fid)
             last = (fid, digest, t, size)
@@ -121,7 +127,7 @@ def at_door(box, polygon, contains):
     return False
 
 
-def observe(rows, profile, since, now, tracker_factory, access):
+def observe(rows, profile, since, now, tracker_factory, access, *, locate_only=False):
     """Use existing Tracker and market_access, before selecting a peak frame.
     Results are intervals for private review, not unique visits or exits."""
     scope = access.access_scope(profile, profile)
@@ -131,7 +137,14 @@ def observe(rows, profile, since, now, tracker_factory, access):
     tracks = defaultdict(list)
     spans = []
     samples = person_frames = near_frames = concurrent = 0
-    for t,frame in frames_of(rows, profile, since, now):
+    prev, breaks, split_span = None, 0, False
+    for t,frame in frames_of(rows, profile, since, now, split_sparse=locate_only):
+        if prev is not None and t-prev > 2:
+            tracker = tracker_factory()
+            tracks.clear()
+            split_span = True
+            breaks += 1
+        prev = t
         samples += 1
         detected = []
         for d in frame['detections']:
@@ -160,16 +173,21 @@ def observe(rows, profile, since, now, tracker_factory, access):
         near_frames += 1
         concurrent += int(people > 1)
         lo, hi = max(since, t-2), min(now, t+3)
-        if spans and spans[-1][1] >= lo:
+        if spans and not split_span and spans[-1][1] >= lo:
             spans[-1][1] = hi
         else:
             spans.append([lo,hi])
+        split_span = False
     directions = defaultdict(int)
-    for history in tracks.values():
+    # Keep review intervals but don't promote a direction from a mixed result.
+    for history in (tracks.values() if breaks == 0 and all(r[4] == 'completed' for r in rows) else ()):
         relations,_ = access.evidence_for_track(history, scope, rows[0][2])
         for relation in relations:
             kind = relation['relationType']
             if kind in ('enters','exits'):
                 directions[kind] += 1
-    return dict(samples=samples, person_frames=person_frames, near=near_frames, concurrent=concurrent,
+    info = dict(samples=samples, person_frames=person_frames, near=near_frames, concurrent=concurrent,
                 inward=directions['enters'], outward=directions['exits'], spans=spans)
+    if locate_only:
+        info.update(breaks=breaks, quiet=sum(r[4] == 'inconclusive' for r in rows))
+    return info
