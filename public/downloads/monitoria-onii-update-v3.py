@@ -5,7 +5,7 @@ UNIT="monitoria-onii-daily.service"
 DAILY="monitoria-onii-daily-v3.py"
 HELPER="monitoria-onii-archive-recovery-v3.py"
 BEFORE=("20265ebe4fc28a987cf380d0d8377bcc2e4600af8cc0cea817acd281c74d31a7","3f9a67aef8318f80e730269151b4ba27f2daa4887a38000b241d9724cfab7998")
-AFTER=("2175bec996fec93cf9e08a870c2e804b1545a364cf449ab0fcc9ec60d6b82533","57e242fd69ec697dbbbb5ecfc2e9fa326440bc638a5e65274a5c7518169cffb8")
+AFTER=("90865cebc4fb7da8adeb4bbfa34b16027ab74d9e7bafc852b0f61081f55a42b7","03932c6793ac7a776c7edd6abeb5c3450b8df259f02434eba1aad45e8db222e9")
 
 def check(ok):
     if not ok: raise RuntimeError("verificacao")

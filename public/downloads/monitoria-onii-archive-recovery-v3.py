@@ -68,18 +68,6 @@ def validate_output(path,expected_duration,expected_size=None):
         raise ValueError("incomplete_video")
     return seconds
 
-def dense_video(path,expected):
-    # TS timestamps reset at each segment. Check only *within* each file.
-    p=subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_packets",
-        "-show_entries","packet=pts_time","-of","json",str(path)],capture_output=True,timeout=15,check=True)
-    if p.stderr: return False
-    try: pts=sorted(float(packet["pts_time"]) for packet in json.loads(p.stdout)["packets"])
-    except (KeyError,TypeError,ValueError): return False
-    return (len(pts)>=3 and all(math.isfinite(x) for x in pts)
-            and all(0<b-a<=.25 for a,b in zip(pts,pts[1:]))
-            and abs(pts[-1]-pts[0]-expected)<=.25)
-
-
 def continuity(parts,durs,start,end,diagnostics):
     # The predecessor is only keyframe preroll. Never discard a segment
     # intersecting the requested window or move either fiscal boundary.
@@ -99,21 +87,8 @@ def continuity(parts,durs,start,end,diagnostics):
         if diagnostics is not None: diagnostics["preroll_removed"]=True
     actual_start=parts[0][0]-durs[0]
     if start<actual_start-.3 or end>parts[-1][0]+.3: raise ValueError("missing_coverage")
-    paired=None
     for n in range(1,len(parts)):
-        if n==paired: continue
         kind,delta=edge(n)
-        # One late close followed immediately by catch-up. Require both
-        # sequence edges, two dense streams, inner boundaries and agreement
-        # between the wall and media clocks. No cross-session PTS inference.
-        if (kind=="clock" and paired is None and 1.5<delta<=3 and n+1<len(parts)
-                and parts[n-1][0]>=start and parts[n+1][0]<=end
-                and edge(n+1)[0] in (None,"clock") and abs(delta+edge(n+1)[1])<=.20
-                and abs(sum(durs)-(parts[-1][0]-actual_start))<=.50
-                and all(dense_video(parts[k][3],durs[k]) for k in (n,n+1))):
-            paired=n+1
-            if diagnostics is not None: diagnostics["paired_close"]=True
-            continue
         if kind:
             note(kind,delta)
             raise ValueError("archive_discontinuity")

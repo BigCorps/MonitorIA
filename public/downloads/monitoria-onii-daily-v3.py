@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Continuous, bounded Onii evidence preservation and automatic daily recovery."""
-import argparse, collections, hashlib, importlib.util, json, os, pathlib, re, shutil, stat, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, bisect, collections, hashlib, importlib.util, json, os, pathlib, re, shutil, stat, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 
 GIB=1024**3
 RETENTION=72*3600
 MAX_BYTES=24*GIB
 MIN_FREE=20*GIB
-HELPER_SHA="57e242fd69ec697dbbbb5ecfc2e9fa326440bc638a5e65274a5c7518169cffb8"
+HELPER_SHA="03932c6793ac7a776c7edd6abeb5c3450b8df259f02434eba1aad45e8db222e9"
 NAME=re.compile(r"^\d{13}-\d+\.ts$")
 
 def log(*args):
@@ -121,6 +121,82 @@ def refresh(helper,token,state):
         raise ValueError("invalid_status")
     state.set((start,end),obj["days"])
 
+def read_local(folder,name,limit,expected=None):
+    # Never follow a path from job.json. Work only with generated basenames
+    # below the camera's already opened evidence directory.
+    fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=folder)
+    with os.fdopen(fd,"rb") as f:
+        st=os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or not 0<st.st_size<=limit: raise ValueError("file")
+        if expected is not None and st.st_size!=expected: raise ValueError("size")
+        data=f.read(limit+1)
+        if len(data)!=st.st_size or st.st_mtime_ns!=os.fstat(fd).st_mtime_ns: raise ValueError("changed")
+        return data
+
+def originals(source,parts,directory,window,now):
+    # Only fill a bounded hole bracketed by two archived files from one run.
+    # Return all originals or none. Reuse the normal build checks afterwards.
+    gaps={}
+    for a,b in zip(parts,parts[1:]):
+        if a[1]!=b[1] or not 1<=b[2]-a[2]<=17: return []
+        for n in range(a[2]+1,b[2]):
+            gaps[f"{a[1]}-{n:06d}.ts"]=(a[0],b[0],a[1],n)
+    if not gaps or len(gaps)>16 or len(parts)+len(gaps)>100: return []
+    source=source.resolve()
+    if source.parent.name!="clip-buffer" or not re.fullmatch("[a-zA-Z0-9-]+",source.name): return []
+    flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
+    found=[]
+    try:
+        root=os.open(source.parent.parent/"event-video-evidence",flags)
+        try: camera=os.open(source.name,flags,dir_fd=root)
+        finally: os.close(root)
+    except OSError: return []
+    try:
+        for name in sorted(os.listdir(camera),reverse=True):
+            if not re.fullmatch(r"[a-zA-Z0-9-]+\.sources",name): continue
+            try:
+                folder=os.open(name,flags,dir_fd=camera)
+                try:
+                    files=set(os.listdir(folder))
+                    if not any(f[5:] in gaps for f in files): continue
+                    job=json.loads(read_local(folder,"job.json",512*1024))
+                    if job["eventId"]+".sources"!=name: continue
+                    for index,item in enumerate(job["segments"]):
+                        key=item["name"]
+                        if key not in gaps: continue
+                        filename=f"{index:04d}-{key}"
+                        if item["file"]!=filename or filename not in files: continue
+                        lo,hi,run,num=gaps[key]
+                        t=item["modifiedAt"]/1000
+                        if not (lo<t<hi and max(window[0]+10,now-RETENTION)<=t<=min(window[1],now-5)): continue
+                        if shutil.disk_usage(directory).free<MIN_FREE+4*1024**2: return []
+                        data=read_local(folder,filename,4*1024**2,item["bytes"])
+                        target=directory/key
+                        with target.open("xb") as out: out.write(data)
+                        found.append((t,run,num,target))
+                        del gaps[key]
+                        if not gaps: return found
+                finally: os.close(folder)
+            except (OSError,TypeError,ValueError,KeyError,OverflowError,RecursionError): continue
+    finally: os.close(camera)
+    return []
+
+def build_daily(helper,source,rows,ends,job,directory,details,window):
+    try:
+        return helper.build(rows,ends,job,directory,diagnostics=details)
+    except ValueError as error:
+        if str(error)!="archive_discontinuity" or details.get("boundary")!="sequence": raise
+        i=max(0,bisect.bisect_right(ends,helper.dt(job["start"]))-1)
+        j=bisect.bisect_left(ends,helper.dt(job["end"]))
+        parts=rows[i:j+1]
+        extra=originals(source,parts,directory,window,time.time())
+        if not extra: raise
+        merged=sorted(parts+extra)
+        details.clear()
+        result=helper.build(merged,[r[0] for r in merged],job,directory,diagnostics=details)
+        details["originals"]=len(extra)
+        return result
+
 def recover(helper,args,token,state):
     retries={}
     while True:
@@ -155,7 +231,7 @@ def recover(helper,args,token,state):
                         try:
                             with tempfile.TemporaryDirectory(prefix="monitoria-onii-daily-") as td:
                                 with state.archive_lock:
-                                    out,seconds=helper.build(rows,ends,job,pathlib.Path(td),diagnostics=details)
+                                    out,seconds=build_daily(helper,args.source,rows,ends,job,pathlib.Path(td),details,current)
                                 current,_=state.get()
                                 if not current or time.time()>=current[1]: break
                                 claim=api(helper,token,day,{"action":"claim","saleId":sale})
@@ -163,6 +239,7 @@ def recover(helper,args,token,state):
                                     sha,size=helper.upload(claim["signedUrl"],out,args.storage_host)
                                     api(helper,token,day,{"action":"complete","saleId":sale,"claimToken":claim["claimToken"],"sha256":sha,"byteSize":size,"durationSeconds":seconds})
                                 completed+=1
+                                if details.get("originals"): log("ORIGINAIS_RECUPERADOS",day,details["originals"])
                                 if details.get("method")=="reencode_vfr": reencoded+=1
                         except (ValueError,subprocess.CalledProcessError,subprocess.TimeoutExpired,IndexError) as error:
                             reason=helper.failure_reason(error)
