@@ -45,7 +45,9 @@ export function directUploadEnabled(env:Record<string,string|undefined>=process.
 export function directAdmissionScope(auth:Pick<AuthenticatedAgentCamera,"camera"|"agent">, now=Date.now(), env:Record<string,string|undefined>=process.env):DirectAdmissionScope|null{
  const pilot=directPilotScope(auth,true,now,env);
  if(pilot)return {organizationId:pilot.organizationId,cameraId:pilot.cameraId,agentId:pilot.agentId,mode:"pilot"};
- if(env.MONITORIA_EVENT_DIRECT_PRODUCTION_ENABLED!=="1"||auth.agent.platform!=="linux"||auth.agent.androidMode||
+ const windows=env.MONITORIA_EVENT_DIRECT_WINDOWS_ENABLED==="1"&&
+   auth.agent.platform==="win32"&&auth.agent.installationProved===true&&auth.agent.version==="1.1.0";
+ if(env.MONITORIA_EVENT_DIRECT_PRODUCTION_ENABLED!=="1"||(!windows&&auth.agent.platform!=="linux")||auth.agent.androidMode||
     auth.agent.organizationId!==auth.camera.organizationId)return null;
  const {organizationId,id:cameraId}=auth.camera,agentId=auth.agent.id;
  if(![organizationId,cameraId,agentId].every(v=>UUID.safeParse(v).success))return null;
@@ -195,7 +197,8 @@ export async function recoverStaleDirectJob(auth:AuthenticatedAgentCamera,eventI
  // exact, stale reserved job from falling back. The abort RPC locks and
  // refuses any other or already durable job.
  const pilot=directPilotScope(auth,false);
- const scope=pilot??(auth.agent.platform==="linux"&&!auth.agent.androidMode&&auth.agent.organizationId===auth.camera.organizationId
+ const recoveryPlatform=auth.agent.platform==="linux"||(auth.agent.platform==="win32"&&auth.agent.installationProved===true);
+ const scope=pilot??(recoveryPlatform&&!auth.agent.androidMode&&auth.agent.organizationId===auth.camera.organizationId
   ?{organizationId:auth.camera.organizationId,cameraId:auth.camera.id,agentId:auth.agent.id}:null);
  if(!scope)return false;
  const r=await auth.supabase.from("event_direct_upload_grants").select("*")
