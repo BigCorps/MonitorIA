@@ -19,6 +19,8 @@ import {
   type VideoProbe,
 } from "./video-policy.js";
 
+import { allowPinnedRetry, shortPinnedCopy, pinnedVideoArgs } from "./pinned-copy.js";
+
 const SEGMENT_SECONDS = 3;
 const KEEP_BUFFER_MS = 15 * 60_000;
 /** Receipt-led video needs the full checkout window plus API sync delay.
@@ -534,6 +536,7 @@ const fps = den ? num / den : null;
     selected: Segment[],
     deadline?:number,
     accurateReceipt=false,
+    fromEarlyPins=false,
   ): Promise<TimelineBuiltClip> {
     const started = Date.now();
     const cpuStarted = process.cpuUsage();
@@ -600,25 +603,29 @@ const fps = den ? num / den : null;
       }
 
       // A successful stream-copy can still start at the next GOP/keyframe.
-      // For receipt-led work only, probe the actual duration and recode the
-      // same immutable interval if coverage was shortened. Never stretch,
+      // Probe eligible copies and retry once with the same source list and
+      // interval if coverage was shortened. Never stretch,
       // pad or lower the fiscal completion threshold.
       let copyIncomplete = false;
-      if (accurateReceipt && passthrough && result.code === 0) {
+      const checkPinned = fromEarlyPins && !accurateReceipt && passthrough && result.code === 0 &&
+        allowPinnedRetry(selected, process.platform, process.env.MONITORIA_LINUX_PINNED_RETRY);
+      if ((accurateReceipt || checkPinned) && passthrough && result.code === 0) {
         try {
           const ffprobe = await resolveFfprobe();
           const checked = await run(ffprobe, ["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",output], timeout(15_000));
           const duration = Number(checked.stdout.trim());
           const tolerance = Math.max(2,Math.min(5,request.durationSeconds*.06));
-          copyIncomplete = checked.code !== 0 || !Number.isFinite(duration) || duration+tolerance<request.durationSeconds || duration/request.durationSeconds<.94;
-        } catch { copyIncomplete = true; }
+          copyIncomplete = checkPinned
+            ? checked.code === 0 && shortPinnedCopy(request.durationSeconds, duration)
+            : checked.code !== 0 || !Number.isFinite(duration) || duration+tolerance<request.durationSeconds || duration/request.durationSeconds<.94;
+        } catch { copyIncomplete = accurateReceipt; }
       }
       if ((result.code !== 0 || copyIncomplete) && passthrough) {
         transcoded = true;
         result = await run(this.options.ffmpegPath, [
           "-hide_banner", "-loglevel", "error", "-fflags", "+genpts",
           "-f", "concat", "-safe", "0", "-i", concatFile, ...seekArgs,
-          "-map", "0:v:0", ...transcodeVideoArguments(),
+          "-map", "0:v:0", ...(checkPinned ? pinnedVideoArgs() : transcodeVideoArguments()),
           "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
           "-t", String(request.durationSeconds), "-y", output,
         ], timeout(5 * 60_000));
