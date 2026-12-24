@@ -42,6 +42,16 @@ function registrableDomain(host: string) {
 
 const MAX_REDIRECTS = 3;
 
+// Private preservation is a capability from the canonical authenticated API,
+// never from a configurable HTTP/Preview origin.
+export function privateCaptureApiOrigin(baseUrl: string): boolean {
+  try {
+    const u=new URL(baseUrl);
+    return u.protocol==="https:" && ["monitoria.cam","www.monitoria.cam"].includes(u.hostname) &&
+      !u.username && !u.password && !u.port && u.pathname==="/" && !u.search && !u.hash;
+  } catch {return false;}
+}
+
 async function parseJsonResponse(response: Response) {
   const text = await response.text();
   if (!text) return null;
@@ -59,11 +69,13 @@ async function requestJson<T>(
   init: RequestInit,
   timeoutMs = 20_000,
   configValidator?: { accept: (response: Response) => T | undefined },
+  privateCapture = false,
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    if(privateCapture && !privateCaptureApiOrigin(baseUrl))throw new ApiError("Origem de captura privada não autorizada.",0,"untrusted_api_origin");
     let target = `${normalizeBaseUrl(baseUrl)}${path}`;
     let headers: Record<string, string> = {
       Accept: "application/json",
@@ -118,7 +130,7 @@ async function requestJson<T>(
 
       // The 1.0.4 Core must never send auth, pairing codes or evidence to an
       // unexpected subdomain. 1.0.3 still uses its frozen redirect behavior.
-      if ((getReportedRuntimeVersion() !== null) &&
+      if ((privateCapture || getReportedRuntimeVersion() !== null) &&
           !isTrustedV104AgentRedirect(previous, next)) {
         throw new ApiError("Redirecionamento da API não autorizado.", 0, "untrusted_api_redirect");
       }
@@ -618,13 +630,14 @@ export async function completeDiscoveryRun(
 }
 
 /** Uses the existing signed HTTP client; no fiscal credential is shared. */
-export async function fetchOrdinaryInferenceProfile(baseUrl: string, token: string, cameraId: string, knownRevision?: string) {
+export async function fetchOrdinaryInferenceProfile(baseUrl: string, token: string, cameraId: string, knownRevision?: string, captureLease = false) {
   const query = new URLSearchParams({ cameraId });
   if (knownRevision) query.set("knownRevision", knownRevision);
+  if (captureLease) query.set("captureLease", "1");
   return requestJson<
-    { ok: true; unchanged: true; revision: string } |
-    { ok: true; unchanged: false; revision: string; profile: Record<string, unknown> }
+    { ok: true; unchanged: true; revision: string; privateCaptureLease?: unknown } |
+    { ok: true; unchanged: false; revision: string; profile: Record<string, unknown>; privateCaptureLease?: unknown }
   >(baseUrl, "/api/agent/inference-profile?" + query.toString(), {
     method: "GET", headers: { Authorization: `Bearer ${token}` },
-  });
+  }, 20_000, undefined, captureLease);
 }

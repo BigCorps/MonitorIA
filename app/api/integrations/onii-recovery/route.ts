@@ -2,13 +2,24 @@ import {createHash,randomUUID} from "node:crypto";
 import {NextResponse} from "next/server";
 import {z} from "zod";
 import {createAdminClient} from "@/src/lib/supabase/admin";
-import {loadLocalPdvCaptureGrants} from "@/src/pdv/local-receipt-clip-queue";
-import {consumeRateLimit} from "@/src/lib/rate-limit";
+import {loadLocalPdvCaptureGrantsStrict} from "@/src/pdv/local-receipt-clip-queue";
+import {buildPrivateCaptureLease,privateCaptureLeaseOptIn,type CaptureLeaseScope} from "@/src/lib/private-capture-lease";
+import {consumeRateLimit,rateLimitHeaders,type RateLimitResult} from "@/src/lib/rate-limit";
 import {planOniiArchiveWindows,ONII_SHARED_CONTEXT_CODE,ONII_SHARED_CONTEXT_SUMMARY} from "@/src/pdv/onii-archive-plan";
 import {oniiClosedArchiveDays,oniiDayWindow,validOniiDay} from "@/src/pdv/onii-daily-archive";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
+class OniiRateLimited extends Error{
+ constructor(readonly limit:RateLimitResult){super("rate_limited");}
+}
+function scopeFailure(error:unknown){
+ if(error instanceof OniiRateLimited)return NextResponse.json({ok:false,error:"rate_limited"},{status:429,
+  headers:{"Cache-Control":"private, no-store",...rateLimitHeaders(error.limit)}});
+ // No cached grant, no fallback access, and no media or job information.
+ return NextResponse.json({ok:false,error:"unavailable"},{status:503,
+  headers:{"Cache-Control":"private, no-store","Retry-After":"30"}});
+}
 const tokenConfig=z.object({keyHash:z.string().regex(/^[0-9a-f]{64}$/),day:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),expiresAt:z.string().datetime({offset:true}),cameraId:z.string().uuid()}).strict();
 const archiveConfig=z.object({version:z.literal(1),keyHash:z.string().regex(/^[0-9a-f]{64}$/),firstDay:z.string().refine(validOniiDay),cameraId:z.string().uuid()}).strict();
 const saleId=z.string().regex(/^[a-f0-9]{24}$/i);
@@ -25,12 +36,14 @@ async function scope(request:Request){
  const hash=createHash("sha256").update(bearer[1]).digest("hex"),db=createAdminClient();
  const rows=await db.from("agent_pdv_modules").select("id,organization_id,agent_id,config").eq("provider","onii").eq("enabled",true).eq("paused",false)
   .eq(daily?"config->oniiDailyArchive->>keyHash":"config->oniiRecovery->>keyHash",hash).limit(2);
- if(rows.error||rows.data?.length!==1)return null;
+ // A failed database lookup cannot establish revocation of the key.
+ if(rows.error||!Array.isArray(rows.data))throw new Error("module_lookup_unavailable");
+ if(rows.data.length!==1)return null;
  const module=rows.data[0],cfg=daily?archiveConfig.safeParse(module.config?.oniiDailyArchive):tokenConfig.safeParse(module.config?.oniiRecovery);
  if(!cfg.success||cfg.data.keyHash!==hash||("expiresAt" in cfg.data&&Date.parse(cfg.data.expiresAt)<=Date.now()))return null;
  const rate=await consumeRateLimit({scope:"onii-archive-recovery",subject:module.id,limit:120,windowSeconds:60});
- if(!rate.allowed)return null;
- const grants=await loadLocalPdvCaptureGrants(db,{organizationId:module.organization_id,agentId:module.agent_id,cameraIds:[cfg.data.cameraId],includeOnii:true});
+ if(!rate.allowed)throw new OniiRateLimited(rate);
+ const grants=await loadLocalPdvCaptureGrantsStrict(db,{organizationId:module.organization_id,agentId:module.agent_id,cameraIds:[cfg.data.cameraId],includeOnii:true});
  const grant=grants.find(g=>g.provider==="onii"&&g.moduleId===module.id&&g.cameraId===cfg.data.cameraId);
  if(!grant)return null;
  const days="firstDay" in cfg.data?oniiClosedArchiveDays(cfg.data.firstDay):[cfg.data.day];
@@ -80,7 +93,16 @@ export async function GET(request:Request){
     if(found.error)throw Error("import_status");
     return found.data?.length?day:null;
    }));
-   return reply({ok:true,days:days.filter(Boolean),captureFrom:auth.captureFrom,captureUntil:grant.captureEndsAt});
+   const extra:Record<string,unknown>={};
+   if(grant.captureProfile){
+    const leaseScope:CaptureLeaseScope={purpose:"onii",organizationId:grant.organizationId,agentId:grant.agentId,cameraId:grant.cameraId,
+     bindingId:grant.moduleId,revision:grant.captureProfile.revision};
+    if(privateCaptureLeaseOptIn(leaseScope,new URL(request.url).searchParams.get("captureLease")==="1",process.env.MONITORIA_PRIVATE_CAPTURE_LEASE_SCOPES)){
+     const lease=buildPrivateCaptureLease(leaseScope,auth.captureFrom,grant.captureEndsAt);
+     if(lease)extra.privateCaptureLease=lease;
+    }
+   }
+   return reply({ok:true,days:days.filter(Boolean),captureFrom:auth.captureFrom,captureUntil:grant.captureEndsAt,...extra});
   }
   const planned=await loadWindows(auth);if(!planned)return reply({ok:false,error:"unavailable"},503);
   const {windows,receipts}=planned;
@@ -93,7 +115,7 @@ export async function GET(request:Request){
    for(const row of existing.data??[])if(row.status==="ready")ready.add(row.sale_id);
   }
   return reply({ok:true,jobs:windows.filter(w=>!ready.has(w.saleId)),ready:ready.size,receipts,eligible:windows.length});
- }catch{return reply({ok:false,error:"unavailable"},503);}
+ }catch(error){return scopeFailure(error);}
 }
 export async function POST(request:Request){
  try{
@@ -148,5 +170,5 @@ export async function POST(request:Request){
    ready_at:now,updated_at:now,next_attempt_at:now})
    .eq("id",c.id).eq("organization_id",grant.organizationId).eq("local_module_id",grant.moduleId).eq("status","claimed").eq("claim_token",v.claimToken).select("id").maybeSingle();
   return completed.error||!completed.data?reply({ok:false,error:"completion_conflict"},409):reply({ok:true});
- }catch{return reply({ok:false,error:"unavailable"},503);}
+ }catch(error){return scopeFailure(error);}
 }

@@ -192,3 +192,126 @@ def inspect_counter(frames, polygon):
         sec, hints = single[0]
         report.update(weak_at=sec, weak=dict(Counter(p[0] for p in hints)))
     return report
+
+
+class BoardReviewProbe:
+    """Optional, receipt-blind pointers for a verified light placement board.
+
+    Requires three separately confirmed EMPTY reference frames from the same
+    camera/raster/profile and an approved polygon. The caller verifies these
+    prerequisites, coverage, and that the board is actually present. Reference
+    similarity and light-surface checks are merely additional gates. This is a
+    foreground region hypothesis, not an object classifier or product count.
+    It neither changes inspect_counter nor introduces another decoder.
+    """
+
+    def __init__(self, empty_frames, polygon):
+        if (not isinstance(empty_frames,(list,tuple)) or len(empty_frames)!=3
+                or any(not isinstance(f,np.ndarray) or f.shape!=(480,704,3)
+                       or f.dtype!=np.uint8 for f in empty_frames)):
+            raise ValueError("board_reference")
+        _,self.left,self.top,self.mask=_crop(polygon)
+        self.height,self.width=self.mask.shape
+        if self.mask.sum()>704*480*.20 or self.mask.sum()<400:
+            raise ValueError("board_size")
+        crops=[self._roi(f).astype(np.float32) for f in empty_frames]
+        if len(set(hashlib.sha256(c[self.mask].tobytes()).digest() for c in crops))!=3:
+            raise ValueError("board_reference_repeated")
+        self.ref=np.median(np.stack(crops),axis=0)
+        if any(np.quantile(np.max(np.abs(c-self.ref),axis=2)[self.mask],.95)>35 for c in crops):
+            raise ValueError("board_reference_unstable")
+        # Restrict only to light neutral pixels belonging to the verified board.
+        # Border print and reflections are not candidate goods by definition.
+        self.surface=self.mask & (self.ref.min(axis=2)>155) & (
+            (self.ref.max(axis=2)-self.ref.min(axis=2))<52)
+        if self.surface.sum()<.40*self.mask.sum():
+            raise ValueError("board_surface")
+        self.refsum=self.ref.sum(axis=2)
+        self.refchrom=self.ref/np.maximum(self.refsum[:,:,None],1)
+        self.previous=-1.
+        self.run=[]
+        self.emitted=False
+        self.windows=[]
+        self.fingerprints=set()
+        self.blocked=0
+        self.blank=0
+
+    def _roi(self,rgb):
+        if not isinstance(rgb,np.ndarray) or rgb.shape!=(480,704,3) or rgb.dtype!=np.uint8:
+            raise ValueError("unsupported_overhead_raster")
+        return rgb[self.top:self.top+self.height,self.left:self.left+self.width]
+
+    def _regions(self,roi):
+        cur=roi.astype(np.float32)
+        total=cur.sum(axis=2)
+        chrom=cur/np.maximum(total[:,:,None],1)
+        ratio=total/np.maximum(self.refsum,1)
+        delta=np.max(np.abs(chrom-self.refchrom),axis=2)
+        warm=self.refchrom[:,:,2]-chrom[:,:,2]>.045
+        # Tuned only as triage for the reviewed overhead board raster, not
+        # general object detection. Neutral cast shadows often darken without
+        # these strong differences; a dark/colored shadow can still pass.
+        core=self.surface & ((ratio<.40)|((ratio<1.08)&warm)|((ratio<.72)&(delta>.19)))
+        core=ndimage.binary_closing(core,iterations=3)
+        core=ndimage.binary_opening(core,iterations=1)
+        core &= self.mask
+        if core.sum()>.38*self.surface.sum():
+            return None # substantial obstruction or lighting change
+        labels,_=ndimage.label(core)
+        regions=[]
+        for i,item in enumerate(ndimage.find_objects(labels),1):
+            if item is None:continue
+            y,x=item
+            area=int(np.count_nonzero(labels[item]==i))
+            w,h=x.stop-x.start,y.stop-y.start
+            if area<75 or w<5 or h<5:continue
+            if area>.29*self.surface.sum():
+                return None # do not split/guess a merged or obstructed region
+            regions.append(("foreground",self.left+(x.start+x.stop)/2,
+                            self.top+(y.start+y.stop)/2,False))
+        if len(regions)>8:return None
+        return regions
+
+    def feed(self,sec,rgb):
+        if (type(sec) not in (int,float) or not math.isfinite(sec)
+                or not 0<=sec<=3600 or sec<=self.previous):
+            raise ValueError("board_time")
+        self.previous=sec
+        roi=self._roi(rgb)
+        key=hashlib.sha256(roi[self.mask].tobytes()).digest()
+        if key in self.fingerprints:
+            if not self.emitted:self.run=[] # no independent support
+            return
+        if len(self.fingerprints)>=14400:raise ValueError("board_frame_limit")
+        self.fingerprints.add(key)
+        regions=self._regions(roi)
+        if not regions:
+            self.run=[]
+            self.emitted=False
+            if regions is None:self.blocked+=1
+            else:self.blank+=1
+            return
+        if (not self.run or sec-self.run[-1][0]>1.1
+                or (not self.emitted and sec-self.run[0][0]>20)
+                or not _stable(self.run[0][1],regions)):
+            self.run=[]
+            self.emitted=False
+        self.run.append((sec,regions))
+        if self.emitted:
+            self.run=[self.run[0],self.run[-1]]
+            return
+        if len(self.run)>=3 and sec-self.run[0][0]>=1:
+            # At most 12 qualitatively distinct windows; never count them as
+            # purchases. Preserve actual observed timestamps, not interpolated.
+            t0,markers=self.run[0]
+            mid=self.run[len(self.run)//2][0]
+            if len(self.windows)<12:
+                self.windows.append(dict(start=t0,at=mid,end=sec,samples=len(self.run),
+                     regions=len(markers),review=True))
+            self.emitted=True
+            self.run=[self.run[0],self.run[-1]]
+
+    def result(self):
+        return {"state":"review_only","windows":self.windows.copy(),
+                "distinct":len(self.fingerprints),"obstructed":self.blocked,
+                "no_region":self.blank,"exit_units":None,"payment":None}
