@@ -47,6 +47,7 @@ test("Onii actual RPC tolerates new statuses without publishing unpaid receipts;
   // Install both old and new versions: the test protects the additive migration path.
   await db.exec(readFileSync("supabase/migrations/20261220122135_onii_expired_transaction_status.sql","utf8"));
   await db.exec(readFileSync("supabase/migrations/20261222033000_onii_tolerant_daily_import.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261224125900_onii_visit_channel.sql","utf8"));
   const rows=[{fact:fact(paidId,"Sucesso",true),receipt},{fact:fact(newId,"Validar",false),receipt:null}];
   const send=async(payload:unknown,who=user)=>(await db.query<{result:Record<string,number>}>("select public.import_onii_daily_sales($1::uuid,$2::uuid,$3::uuid,$4::date,$5::jsonb) result",[org,module,who,day,JSON.stringify(payload)])).rows[0].result;
   await assert.rejects(()=>send(rows,"00000000-0000-4000-8000-000000000099"),/onii_forbidden/);
@@ -61,5 +62,29 @@ test("Onii actual RPC tolerates new statuses without publishing unpaid receipts;
   await assert.rejects(()=>send([rows[0],{fact:fact(newId,"Pendente",false),receipt:null}]),/onii_snapshot_conflict/);
   const privileges=await db.query<{a:boolean;u:boolean;s:boolean}>("select has_function_privilege('anon','public.import_onii_daily_sales(uuid,uuid,uuid,date,jsonb)','execute') a,has_function_privilege('authenticated','public.import_onii_daily_sales(uuid,uuid,uuid,date,jsonb)','execute') u,has_function_privilege('service_role','public.import_onii_daily_sales(uuid,uuid,uuid,date,jsonb)','execute') s");
   assert.deepEqual(privileges.rows[0],{a:false,u:false,s:true});
+  const inspect=async()=> (await db.query<{sale_id:string;review_channel:string|null}>(
+    "select sale_id,review_channel from onii_daily_facts order by sale_id")).rows.map(x=>x.review_channel);
+  assert.deepEqual(await inspect(),[null,null]);
+  const extra=(id:string,ch:string)=>({fact:fact(id,"Pendente",false),receipt:null,reviewChannel:ch});
+  const disabled=[...rows,extra("3".repeat(24),"tef")];
+  await send(disabled);
+  assert.deepEqual(await inspect(),[null,null,null]);
+  await db.exec(`update agent_pdv_modules set config=config||'{"oniiVisitReview":{"enabled":true,"version":1}}'`);
+  const paid2="4".repeat(24);
+  const extended=[...disabled,{fact:fact(paid2,"Sucesso",true),receipt:{...receipt,saleId:paid2},reviewChannel:"ecommerce"},
+    extra("5".repeat(24),"tef"),extra("6".repeat(24),"unknown"),extra("7".repeat(24),"not-a-channel")];
+  await assert.rejects(()=>send(extended,"00000000-0000-4000-8000-000000000099"),/onii_forbidden/);
+  await assert.rejects(()=>send([...extended,{fact:fact("8".repeat(24),"Recusada",false),receipt}]),/onii_unpaid_receipt/);
+  assert.deepEqual(await inspect(),[null,null,null]);
+  assert.deepEqual(await send(extended),{added:4,existing:3,published:1,unpaid:5,outsideScope:0});
+  const expected=[null,null,null,"ecommerce","tef","unknown",null];
+  assert.deepEqual(await inspect(),expected);
+  const replay=extended.map(x=>({...x,reviewChannel:"tef"}));
+  assert.deepEqual(await send(replay),{added:0,existing:7,published:0,unpaid:5,outsideScope:0});
+  assert.deepEqual(await inspect(),expected);
+  assert.equal((await db.query("select 1 from agent_pdv_receipts where receipt ? 'reviewChannel'")).rows.length,0);
+  await db.exec(readFileSync("supabase/rollback/rollback_20261224125900_onii_visit_channel.sql","utf8"));
+  assert.equal((await send([...extended,extra("9".repeat(24),"tef")])).added,1);
+  assert.deepEqual(await inspect(),[...expected,null]);
  }finally{await db.close();}
 });

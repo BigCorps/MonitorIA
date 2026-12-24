@@ -7,8 +7,13 @@ const decimal=(value:string,places:number)=>{
  return text.slice(0,-places)+"."+text.slice(-places);
 };
 export function parseOniiDailyFile(bytes:Uint8Array,filename:string,scope:OniiDailyScope){
+ return normalizeOniiDailyRows(readOniiFileRows(bytes,filename,scope.headers),scope);
+}
+/** Adapter-internal decoding only. The table can contain personal data.
+ * Always run normalizeOniiDailyRows before consuming fields. Never log or persist rows. */
+export function readOniiFileRows(bytes:Uint8Array,filename:string,headers:readonly string[]){
  if(!bytes.length||bytes.length>MAX_CSV_BYTES)throw Error("onii_invalid_file");
- if(/\.xlsx$/i.test(filename))return normalizeOniiDailyRows(readSalesXlsxRows(bytes),scope);
+ if(/\.xlsx$/i.test(filename))return readSalesXlsxRows(bytes);
  if(!/\.csv$/i.test(filename))throw Error("onii_invalid_file");
  let text:string;
  try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);}catch{text=new TextDecoder("windows-1252").decode(bytes);}
@@ -16,10 +21,10 @@ export function parseOniiDailyFile(bytes:Uint8Array,filename:string,scope:OniiDa
  for(const delimiter of [";",",","\t","|"]){
   let rows:string[][];
   try{rows=parseSalesCsvRows(text.replace(/^\uFEFF/,""),delimiter);}catch{continue;}
-  if(isOniiDailyHeader(rows[0],scope.headers))candidates.push(rows);
+  if(isOniiDailyHeader(rows[0],headers))candidates.push(rows);
  }
  if(candidates.length!==1)throw Error("onii_invalid_layout");
- return normalizeOniiDailyRows(candidates[0],scope);
+ return candidates[0];
 }
 /** No identifiers of consumers or payment instruments survive normalization.
  * sourceTransactionAt is an ERP report anchor, NOT a known payment completion. */
