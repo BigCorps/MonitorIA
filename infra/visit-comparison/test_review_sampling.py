@@ -41,3 +41,33 @@ class TestReviewMask(unittest.TestCase):
         self.assertIn("gt(",formula)
         for broken in ([a,b],(a,a[0:2]),(a,[a[i] for i in (0,2,1,3)]),(a,a+[a[0]])):
             with self.assertRaises(ValueError):opaque_review_union(broken)
+
+class TestFastReviewSampling(unittest.TestCase):
+    def test_bounded_interior_retry(self):
+        from review_sampling import sample_times
+        case=w("a","freezer",10,4)
+        self.assertEqual(sample_times(case),[10,12,14,11,13])
+        self.assertTrue(all(10<=t<=14 for t in sample_times(case)))
+        with self.assertRaises(ValueError):sample_times(dict(case,times=[9,12,14]))
+
+    def test_ppm_exact_payload(self):
+        from review_sampling import parse_review_ppm
+        raw=b"P6\n2 2\n255\n"+b"x"*12
+        self.assertEqual(tuple(parse_review_ppm(raw)[:2]),(2,2))
+        for bad in (raw+b"x",raw[:-1],b"P6\n9999 2\n255\n"+b"x"*12,b"P6\n2 2\n254\n"+b"x"*12):
+            with self.assertRaises(ValueError):parse_review_ppm(bad)
+
+    def test_rgb_union_copies_only_strictly_inside_zones(self):
+        from review_sampling import mask_review_rgb
+        def rect(x,y,u,v):return [dict(x=a,y=b) for a,b in ((x,y),(u,y),(u,v),(x,v))]
+        a,b=rect(.1,.1,.35,.35),rect(.65,.65,.9,.9)
+        W=100;H=100;white=b"\xff"*(W*H*3)
+        masked=mask_review_rgb(W,H,white,(a,b[::-1]))
+        for j in range(H):
+            for i in range(W):
+                x,y=(i+.5)/W,(j+.5)/H
+                expected=b"\xff"*3 if (.1<x<.35 and .1<y<.35) or (.65<x<.9 and .65<y<.9) else b"\0"*3
+                self.assertEqual(masked[(j*W+i)*3:(j*W+i)*3+3],expected)
+        one=mask_review_rgb(W,H,white,(a,))
+        self.assertEqual(one[(75*W+75)*3:(75*W+75)*3+3],b"\0"*3)
+        with self.assertRaises(ValueError):mask_review_rgb(W,H,white,([a[i] for i in (0,2,1,3)],))

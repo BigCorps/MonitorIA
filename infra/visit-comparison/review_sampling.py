@@ -96,3 +96,64 @@ def opaque_review_union(polygons):
     keep=f"max({keeps[0]},{keeps[1]})"
     return "geq="+":".join(f"{plane}='if({keep},{plane}(X,Y),{neutral})'"
                            for plane,neutral in (("lum",16),("cb",128),("cr",128)))
+
+
+def sample_times(case):
+    """Try exact observed anchors first, then two interior archive positions.
+    The additional times are extraction candidates, not detector observations.
+    """
+    a,b=case["start"],case["end"]
+    if not 1<=b-a<=20:
+        raise ValueError("review_span")
+    result=[]
+    for t in (*case["times"],a+(b-a)/4,a+3*(b-a)/4):
+        if not a<=t<=b or not math.isfinite(t):
+            raise ValueError("review_clock")
+        if t not in result:
+            result.append(t)
+    return result
+
+
+def parse_review_ppm(raw):
+    """Single bounded binary RGB frame from the decoder, no comments/metadata."""
+    import re
+    if not isinstance(raw,bytes):
+        raise ValueError("review_ppm")
+    header=re.match(rb"\AP6\n([1-9][0-9]{0,3}) ([1-9][0-9]{0,3})\n255\n",raw[:40])
+    if not header:
+        raise ValueError("review_ppm")
+    w,h=map(int,header.groups())
+    if not 2<=w<=1280 or not 2<=h<=872 or len(raw)!=header.end()+w*h*3:
+        raise ValueError("review_ppm")
+    return w,h,memoryview(raw)[header.end():]
+
+
+def mask_review_rgb(w,h,rgb,polygons):
+    """Black initialized output; copy only pixel centers strictly inside the
+    verified convex approved polygons. No raw image is written to disk.
+    Supports a single approved polygon or the exact union of two.
+    """
+    if (type(w) is not int or type(h) is not int or not 2<=w<=1280 or not 2<=h<=872
+            or len(rgb)!=w*h*3 or type(polygons) is not tuple or not 1<=len(polygons)<=2):
+        raise ValueError("review_rgb")
+    # Reuse the preceding strict convex/finite/normalized geometry validation.
+    opaque_review_union((polygons[0],polygons[-1]))
+    out=bytearray(w*h*3)
+    for poly in polygons:
+        pts=[(p["x"],p["y"]) for p in poly]
+        ymin,ymax=min(p[1] for p in pts),max(p[1] for p in pts)
+        for j in range(h):
+            y=(j+.5)/h
+            if not ymin<y<ymax:
+                continue
+            crossings=[x+(u-x)*(y-v)/(z-v) for (x,v),(u,z) in zip(pts,pts[1:]+pts[:1])
+                       if (v<=y<z) or (z<=y<v)]
+            if len(crossings)!=2:
+                raise ValueError("review_scanline")
+            left,right=sorted(crossings)
+            lo=max(0,math.floor(left*w-.5+1e-6)+1)
+            hi=min(w,math.ceil(right*w-.5-1e-6))
+            if hi>lo:
+                a=(j*w+lo)*3;b=(j*w+hi)*3
+                out[a:b]=rgb[a:b]
+    return bytes(out)
