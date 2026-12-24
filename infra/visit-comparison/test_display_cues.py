@@ -4,7 +4,7 @@ import json
 import unittest
 
 from carry_tracks import carry_review
-from display_cues import display_review
+from display_cues import display_review, compare_review
 from test_observer import Access, Tracker, T, frame, o, person, window
 
 
@@ -156,6 +156,14 @@ class TestProximityReview(unittest.TestCase):
         self.assertEqual([c["zone"] for c in result["cues"]],["shelf"])
         self.assertEqual(result["cues"][0]["basis"],"projected_proximity_review_only")
         self.assertEqual([c["zone"] for c in self.review(walk([.5,.5,.57,.56,.57,.5,.5]))["cues"]],["cooler"])
+
+    def test_same_sequence_comparison(self):
+        seq=walk()
+        before=copy.deepcopy(seq)
+        result=compare_review(iter(seq),ZONES,Access.contains,Tracker)
+        self.assertEqual(result["strict"],review(seq))
+        self.assertEqual(result["proximity"],self.review(seq))
+        self.assertEqual(seq,before)
 
     def test_tie_is_not_resolved(self):
         zones=dict(ZONES,shelf=rect(.10,.48),cooler=rect(.52,.90),aisle=rect(.48,.52))

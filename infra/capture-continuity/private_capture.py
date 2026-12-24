@@ -17,7 +17,7 @@ _MAX_CLOCK_DRIFT_MS = 5_000
 _UUID = re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", re.I)
 _REV = re.compile(r"[a-f0-9]{64}")
 _SCOPE_KEYS = {"purpose", "organizationId", "agentId", "cameraId", "bindingId", "revision"}
-_LEASE_KEYS = {"schemaVersion", "capability", "scope", "issuedAtMs", "expiresAtMs", "captureUntilMs"}
+_LEASE_KEYS = {"schemaVersion", "capability", "scope", "issuedAtMs", "expiresAtMs", "captureFromMs", "captureUntilMs"}
 _TRANSIENT = {500, 502, 503, 504, 522, 524, "timeout", "network_unavailable"}
 
 
@@ -42,7 +42,11 @@ class PrivateCapturePolicy:
         self._scope = dict(scope)
         self._wall = wall_ms or (lambda: time.time_ns() // 1_000_000)
         self._mono = mono_ms or (lambda: time.monotonic_ns() // 1_000_000)
+        self._created_wall = self._wall()
+        self._relay_revoked_wall = self._created_wall-1
         self._last_issued = -1
+        self.epoch = 1
+        self._online_release = None
         self._lease = None
         self._offline = False
         self._generation = 0
@@ -54,13 +58,30 @@ class PrivateCapturePolicy:
         self._pending = (self._generation,self._wall(),self._mono())
         return self._generation
 
+    def begin_relayed_refresh(self, request_wall_ms):
+        """Only for a fresh, locally authenticated Agent relay on this host.
+        Conservatively reconstruct request monotonic start. Never restore a
+        lease from a request predating this recorder process.
+        """
+        now,mono=self._wall(),self._mono()
+        if (type(request_wall_ms) is not int or not self._created_wall<=request_wall_ms<=now
+                or request_wall_ms<=self._relay_revoked_wall
+                or now-request_wall_ms>_MAX_RESPONSE_AGE_MS):
+            self.revoke();return None
+        self._generation+=1
+        self._pending=(self._generation,request_wall_ms,mono-(now-request_wall_ms))
+        return self._generation
+
     def revoke(self):
         """Confirmed denial or local scope change invalidates in-flight responses."""
+        self.epoch+=1
+        self._relay_revoked_wall=max(self._relay_revoked_wall,self._wall())
         self._clear()
         self._pending = None
 
     def _clear(self):
         self._lease = None
+        self._online_release = None
         self._offline = False
 
     def successful_online_refresh(self, generation, grant, verified_scope):
@@ -80,9 +101,10 @@ class PrivateCapturePolicy:
                 and grant["capability"] == "private_capture_only"
                 and _scope_ok(verified_scope) and verified_scope == self._scope
                 and _scope_ok(grant["scope"]) and grant["scope"] == self._scope):
-            return False
-        issue, expiry, entitlement = (grant[k] for k in ("issuedAtMs", "expiresAtMs", "captureUntilMs"))
-        if not (all(type(x) is int and x > 0 for x in (issue, expiry, entitlement))
+            self.revoke();return False
+        issue, expiry, entitlement_start, entitlement = (grant[k] for k in ("issuedAtMs", "expiresAtMs", "captureFromMs", "captureUntilMs"))
+        if not (all(type(x) is int and x > 0 for x in (issue, expiry, entitlement_start, entitlement))
+                and entitlement_start<=issue
                 and all(math.isfinite(x) for x in (wall,mono,request_wall,request_mono))
                 and 0 <= mono-request_mono <= _MAX_RESPONSE_AGE_MS
                 and abs((wall-request_wall)-(mono-request_mono)) <= _MAX_CLOCK_DRIFT_MS
@@ -90,15 +112,16 @@ class PrivateCapturePolicy:
                 and request_wall-_MAX_CLOCK_DRIFT_MS <= issue
                 and wall - issue <= _MAX_RESPONSE_AGE_MS
                 and max(wall+_MAX_CLOCK_DRIFT_MS, issue) < expiry <= min(issue + MAX_MS, entitlement)):
-            return False
+            self.revoke();return False
         self._last_issued = issue
         # Anchor at request start, not receipt: response latency cannot renew
         # local authority. A conservative wall-clock margin covers clock skew.
         safe_expiry = expiry - _MAX_CLOCK_DRIFT_MS
         deadline = min(request_mono + expiry - issue, mono + safe_expiry - wall)
         if deadline <= mono:
-            return False
+            self.revoke();return False
         self._lease = (issue, safe_expiry, wall, mono, deadline)
+        self._online_release=(entitlement_start,entitlement,issue,wall,mono,min(deadline,request_mono+60_000))
         return True
 
     def failed_online_refresh(self, generation, result):
@@ -119,6 +142,7 @@ class PrivateCapturePolicy:
         if type(result) not in (int, str) or result not in _TRANSIENT:
             self.revoke()
         elif self._lease is not None:
+            self._online_release=None
             self._offline = True
 
     def allowed_private_copy(self, local_scope, segment_start_ms, segment_end_ms):
@@ -137,8 +161,29 @@ class PrivateCapturePolicy:
         if (not all(math.isfinite(x) for x in (wall, mono)) or mono < base_mono
                 or wall < base_wall - _MAX_CLOCK_DRIFT_MS
                 or abs((wall-base_wall)-(mono-base_mono)) > _MAX_CLOCK_DRIFT_MS
-                or mono >= mono_deadline or wall >= expiry):
+                ):
             self.revoke()
+            return False
+        if mono>=mono_deadline or wall>=expiry:
+            self._clear()
             return False
         return (type(segment_start_ms) is int and type(segment_end_ms) is int
                 and issue <= segment_start_ms < segment_end_ms <= min(wall, expiry))
+
+
+    def allowed_online_promotion(self, local_scope, start_ms, end_ms, ticket):
+        """Only a new successful online response, never an offline permit.
+        A confirmed denial/clock/scope failure permanently invalidates tickets.
+        """
+        if self._offline or self._online_release is None or ticket!=self.epoch:
+            return False
+        if not _scope_ok(local_scope) or local_scope!=self._scope:
+            self.revoke();return False
+        lower,upper,issue,base_wall,base_mono,deadline=self._online_release
+        wall,mono=self._wall(),self._mono()
+        if (not all(math.isfinite(x) for x in (wall,mono)) or mono<base_mono or wall>=upper-_MAX_CLOCK_DRIFT_MS
+            or abs((wall-base_wall)-(mono-base_mono))>_MAX_CLOCK_DRIFT_MS):
+            self.revoke();return False
+        if mono>=deadline:
+            self._online_release=None;return False
+        return (type(start_ms) is int and type(end_ms) is int and lower<=start_ms<end_ms<=min(issue,upper))

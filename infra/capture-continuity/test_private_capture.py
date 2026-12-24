@@ -20,7 +20,7 @@ class TestPolicy(unittest.TestCase):
 
     def grant(self,scope=SCOPE,**kw):
         obj=dict(schemaVersion=1,capability="private_capture_only",scope=scope,
-                 issuedAtMs=NOW,expiresAtMs=NOW+MAX_MS,captureUntilMs=NOW+MAX_MS)
+                 issuedAtMs=NOW,expiresAtMs=NOW+MAX_MS,captureFromMs=NOW-86400000,captureUntilMs=NOW+MAX_MS)
         obj.update(kw);return obj
 
     def online(self,grant,scope):

@@ -21,3 +21,11 @@
 ## Testes
 
 `python3 -B -m unittest discover -s infra/capture-continuity -p 'test_*.py'` e testes TypeScript `test/onii-recovery-outage.test.ts`, `test/private-capture-lease.test.ts`. Estes são testes de contrato; não certificam relay, captura real, upload ou operação após duas horas.
+
+### Segundo incremento do PR — controlador compartilhado e quarentena
+
+- `RecorderControl` fornece o contrato de integração: resultado fiscal direto ou envelope ordinary (somente após validação do peer por transporte local). **Não é um servidor relay nem um patch dos loops atuais.** O transporte/produção do envelope, callbacks de autorização, observadores atuais e contabilidade dos arquivos normais ainda precisam de integração e teste de instalação.
+- `QuarantineStore` usa subdiretório privado dentro do arquivo de cada câmera, FD do original fechado e rename sem overwrite. Não cataloga clipes para upload. Mantém a quota conjunta, prazo original de 30h e promoção limitada após uma nova autorização online da mesma revisão e intervalo. Após restart, originais privados órfãos são contabilizados e expiram; não ganham promoção automática. Um consumidor normal não pode fazer busca recursiva nessa pasta.
+- O observador existente deve serializar anexação, rotação, preservação e promoção com o mesmo lock de arquivo. Todo writer normal precisa contabilizar `store.bytes`; transferência para o arquivo normal deve atualizar o índice normal antes de soltar o lock. O callback `online` deve ler o estado já sincronizado, sem inverter a ordem dos locks. Qualquer erro de inode, permissões, espaço ou contabilidade deve parar a etapa opcional, nunca interromper o gravador online principal.
+- A autorização agora inclui `captureFromMs`, que limita a revalidação de originais; só a resposta atual pode autorizar a promoção. A escala de testes simula ambos os caminhos de controle e não usa arquivos reais de clientes.
+- O caminho canônico deve ser vinculado ao escopo por mapeamento confiável do instalador, não apenas pelo nome local; o FD podado deve ser aquele validado antes da remoção. Colisões não sobrescrevem nem bloqueiam permanentemente a cauda do lote; cópias conflitantes permanecem privadas até o prazo de expiração. O teste de integração deve provar esses invariantes no gravador real.

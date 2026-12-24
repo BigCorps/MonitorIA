@@ -23,5 +23,5 @@ export function buildPrivateCaptureLease(scope:CaptureLeaseScope,captureFrom:str
  const from=Date.parse(captureFrom),until=Date.parse(captureUntil);
  if(!Number.isSafeInteger(nowMs)||nowMs<=0||!Number.isFinite(from)||!Number.isFinite(until)||from>nowMs||until<=nowMs)return null;
  return {schemaVersion:1 as const,capability:"private_capture_only" as const,scope,
-  issuedAtMs:nowMs,expiresAtMs:Math.min(nowMs+PRIVATE_CAPTURE_MAX_MS,until),captureUntilMs:until};
+  issuedAtMs:nowMs,expiresAtMs:Math.min(nowMs+PRIVATE_CAPTURE_MAX_MS,until),captureFromMs:from,captureUntilMs:until};
 }

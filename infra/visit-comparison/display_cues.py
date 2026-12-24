@@ -221,3 +221,21 @@ def display_review(sequence, zones, contains, tracker_factory, *, proximity=Fals
     if not frames:
         raise ValueError("display_empty")
     return out
+
+
+def compare_review(sequence, zones, contains, tracker_factory):
+    """Same verified event, two independent selectors, never a product count."""
+    seq=list(sequence)
+    if not 0<len(seq)<=1024:
+        raise ValueError("comparison_size")
+    strict=display_review(seq,zones,contains,tracker_factory)
+    proximity=display_review(seq,zones,contains,tracker_factory,proximity=True)
+    for result in (strict,proximity):
+        if (result["samples"]!=len(seq) or result["state"]!="review_only"
+                or result["exit_units"] is not None
+                or result["usable"]+sum(result["excluded"].values())!=len(seq)
+                or any(not seq[0][0]<=c["start"]<c["end"]<=seq[-1][0] for c in result["cues"])):
+            raise ValueError("comparison_invariant")
+    if strict["multi"]!=proximity["multi"] or strict["competing"]!=proximity["competing"]:
+        raise ValueError("comparison_multi")
+    return {"strict":strict,"proximity":proximity}
