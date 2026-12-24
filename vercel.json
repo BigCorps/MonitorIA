@@ -39,7 +39,7 @@
     },
     {
       "path": "/api/cron/ai-usage",
-      "schedule": "*/15 * * * *"
+      "schedule": "9-59/15 * * * *"
     },
     {
       "path": "/api/cron/assistant-credits",
@@ -51,7 +51,7 @@
     },
     {
       "path": "/api/cron/media-retention",
-      "schedule": "*/15 * * * *"
+      "schedule": "13-59/15 * * * *"
     },
     {
       "path": "/api/cron/avisos",

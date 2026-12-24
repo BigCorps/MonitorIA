@@ -16,12 +16,18 @@ export async function GET(request: NextRequest) {
   return measured(0,request,()=>handleMeasured(request));
 }
 
+function emptyQueue(request: NextRequest) {
+  markIdle(request);
+  return NextResponse.json({ ok: true, request: null }, { headers: { "Cache-Control": "no-store" } });
+}
+
 async function handleMeasured(request: NextRequest) {
   const agent = await authenticateAgent(request).catch(agentAuthFailure);
   if (agent instanceof Response) return agent;
   if (!agent) {
     return NextResponse.json({ ok: false, error: "invalid_agent_token" }, { status: 401 });
   }
+  if (!agent.androidMode && agent.clipClaimIdle === true) return emptyQueue(request);
 
   const supabase = createAdminClient();
   const legacyClaim = () => supabase.rpc("claim_monitoria_clip_request", {
@@ -45,12 +51,7 @@ async function handleMeasured(request: NextRequest) {
   }
 
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row?.request_id) {
-    markIdle(request);
-    return NextResponse.json({ ok: true, request: null }, {
-      headers: { "Cache-Control": "no-store" },
-    });
-  }
+  if (!row?.request_id) return emptyQueue(request);
 
   const storagePath = String(row.storage_path);
   if (agent.androidAuthorization && !agent.androidAuthorization.cameraIds.includes(String(row.camera_id))) {
@@ -62,8 +63,7 @@ async function handleMeasured(request: NextRequest) {
       next_attempt_at: new Date(Date.now() + 60 * 60_000).toISOString(),
       updated_at: new Date().toISOString(),
     }).eq("id", row.request_id).eq("claim_token", row.claim_token);
-    markIdle(request);
-    return NextResponse.json({ ok: true, request: null }, { headers: { "Cache-Control": "no-store" } });
+    return emptyQueue(request);
   }
   const { data: signed, error: signedError } = await supabase.storage
     .from("event-clips")
