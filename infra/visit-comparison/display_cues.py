@@ -113,13 +113,20 @@ def _dc_cue(before, overlap, after):
                 last=overlap[-1][0], end=right[-1][0], support=len(overlap))
 
 
-def _dc_proximity_cue(before, overlap, after, zones, contains):
-    if any(len(p)<2 or p[-1][0]-p[0][0]<.5 for p in (before,overlap,after)):
+def _dc_proximity_cue(before, overlap, after, zones, contains, reject=None):
+    def rejected(reason):
+        if reject is not None:
+            reject(reason)
         return None
+    for name,p in (("before",before),("near",overlap),("after",after)):
+        if len(p)<2 or p[-1][0]-p[0][0]<.5:
+            return rejected("phase_"+name)
     left = [next(s for s in reversed(before) if before[-1][0]-s[0]>=.5),before[-1]]
     right = [after[0],after[-1]]
-    if len(overlap)<3 or right[-1][0]-left[0][0]>20:
-        return None
+    if len(overlap)<3:
+        return rejected("near_samples")
+    if right[-1][0]-left[0][0]>20:
+        return rejected("span_gt_20s")
     zone=overlap[0][1]
     def distance(s):
         x,y,u,v=s[2]
@@ -127,13 +134,76 @@ def _dc_proximity_cue(before, overlap, after, zones, contains):
     outside = min(map(distance,left+right))
     peak=min(overlap,key=distance)
     if sum(distance(s)<=outside-.035 for s in overlap)<2:
-        return None
+        return rejected("distance_delta")
     return dict(zone=zone,start=left[0][0],first=overlap[0][0],at=peak[0],
                 last=overlap[-1][0],end=right[-1][0],support=len(overlap),
                 basis="projected_proximity_review_only")
 
 
-def display_review(sequence, zones, contains, tracker_factory, *, proximity=False):
+
+class _DcProximityAudit:
+    """Observe exactly the accepted tracker stream. No bridging lost samples.
+
+    A local review window means a sustained projected proximity observation,
+    not a confirmed approach, touch, pickup, visit count or sale. Boundaries
+    are explicit; no static near interval may be converted to an item count.
+    """
+    def __init__(self):
+        self.frames={"far":0,"shelf":0,"cooler":0,"freezer":0}
+        self.runs={}
+        self.boundaries={}
+        self.breaks={}
+        self.rejections={}
+        self.windows=[]
+        self.current=None
+        self.left="event_start"
+
+    @staticmethod
+    def _inc(d,k):
+        d[k]=d.get(k,0)+1
+
+    def reject(self,reason):
+        self._inc(self.rejections,reason)
+
+    def _finish(self,right):
+        if self.current is None:return
+        zone,first,last,n,left=self.current
+        self.current=None
+        if zone is None:return
+        self._inc(self.boundaries,left+"/"+right)
+        if n<3 or last-first<1:
+            self._inc(self.runs,"short")
+        elif last-first>20:
+            self._inc(self.runs,"long")
+        else:
+            self._inc(self.runs,"bounded")
+            self.windows.append(dict(zone=zone,start=first,end=last,support=n,
+                basis="projected_proximity_window_only",left=left,right=right))
+
+    def reset(self,reason):
+        if self.current is not None:
+            self._inc(self.breaks,reason)
+        self._finish(reason)
+        self.left=reason
+
+    def accept(self,t,zone):
+        self.frames[zone or "far"]+=1
+        if self.current is not None:
+            old,first,last,n,left=self.current
+            if old==zone:
+                self.current=(zone,first,t,n+1,left)
+                return
+            self._finish("far" if zone is None else "other_zone")
+            self.left="far" if old is None else "other_zone"
+        self.current=(zone,t,t,1,self.left)
+
+    def result(self):
+        self._finish("event_end")
+        return dict(frames=self.frames,runs=self.runs,boundaries=self.boundaries,
+                    breaks=self.breaks,rejections=self.rejections,windows=self.windows)
+
+
+def display_review(sequence, zones, contains, tracker_factory, *, proximity=False, diagnostics=False):
     """One already validated GERAL event, up to 1024 samples in UTC seconds.
 
     Supply the approved zone map, market_access.contains and Tracker factory
@@ -141,6 +211,8 @@ def display_review(sequence, zones, contains, tracker_factory, *, proximity=Fals
     Multiple people break the trajectory even at low detector confidence.
     """
     _dc_zones(zones)
+    if diagnostics and not proximity:raise ValueError("diagnostics_scope")
+    audit=_DcProximityAudit() if diagnostics else None
     out = dict(samples=0, multi=0, usable=0, excluded={}, cues=[], competing=[],
                state="review_only", exit_units=None)
     pieces, frames, digests = [], set(), set()
@@ -184,6 +256,7 @@ def display_review(sequence, zones, contains, tracker_factory, *, proximity=Fals
             skip = "multiple_people" if people else "no_person_detected"
         sample = skip or _dc_sample(people[0], zones, contains, proximity)
         if gap or isinstance(sample, str):
+            if audit is not None:audit.reset("time_gap" if gap else sample)
             pieces.clear()
             tracked = tracker = last_box = None
         if isinstance(sample, str):
@@ -201,13 +274,16 @@ def display_review(sequence, zones, contains, tracker_factory, *, proximity=Fals
                 or tuple(active[0].observation["box"]) != box):
             pieces.clear()
             tracked = tracker = last_box = None
+            if audit is not None:audit.reset("tracker")
             exclude("tracker")
             continue
         if (tracked != active[0].id or last_box is None
                 or max(abs(a-b) for a,b in zip(box, last_box)) > .18):
+            if audit is not None and last_box is not None:audit.reset("track_change_or_jump")
             pieces.clear()
         tracked, last_box = active[0].id, box
         out["usable"] += 1
+        if audit is not None:audit.accept(t,zone)
         if not pieces or pieces[-1][0][1] != zone:
             pieces.append([])
             pieces = pieces[-3:]
@@ -215,21 +291,22 @@ def display_review(sequence, zones, contains, tracker_factory, *, proximity=Fals
         if (len(pieces) == 3 and pieces[0][0][1] is None
                 and pieces[1][0][1] and zone is None and len(pieces[-1]) >= 2
                 and pieces[-1][-2][0]-pieces[-1][0][0] < .5 <= t-pieces[-1][0][0]):
-            cue = _dc_proximity_cue(*pieces,zones,contains) if proximity else _dc_cue(*pieces)
+            cue = _dc_proximity_cue(*pieces,zones,contains,audit.reject if audit else None) if proximity else _dc_cue(*pieces)
             if cue:
                 out["cues"].append(cue)
     if not frames:
         raise ValueError("display_empty")
+    if audit is not None:out["diagnostics"]=audit.result()
     return out
 
 
-def compare_review(sequence, zones, contains, tracker_factory):
+def compare_review(sequence, zones, contains, tracker_factory, *, diagnostics=False):
     """Same verified event, two independent selectors, never a product count."""
     seq=list(sequence)
     if not 0<len(seq)<=1024:
         raise ValueError("comparison_size")
     strict=display_review(seq,zones,contains,tracker_factory)
-    proximity=display_review(seq,zones,contains,tracker_factory,proximity=True)
+    proximity=display_review(seq,zones,contains,tracker_factory,proximity=True,diagnostics=diagnostics)
     for result in (strict,proximity):
         if (result["samples"]!=len(seq) or result["state"]!="review_only"
                 or result["exit_units"] is not None
@@ -238,4 +315,13 @@ def compare_review(sequence, zones, contains, tracker_factory):
             raise ValueError("comparison_invariant")
     if strict["multi"]!=proximity["multi"] or strict["competing"]!=proximity["competing"]:
         raise ValueError("comparison_multi")
+    if diagnostics:
+        audit=proximity["diagnostics"]
+        if (sum(audit["frames"].values())!=proximity["usable"]
+                or sum(audit["runs"].values())!=sum(audit["boundaries"].values())
+                or audit["runs"].get("bounded",0)!=len(audit["windows"])
+                or any(not seq[0][0]<=w["start"]<w["end"]<=seq[-1][0]
+                       or not 1<=w["end"]-w["start"]<=20 or w["support"]<3
+                       for w in audit["windows"])):
+            raise ValueError("diagnostics_invariant")
     return {"strict":strict,"proximity":proximity}

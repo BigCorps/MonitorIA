@@ -165,6 +165,56 @@ class TestProximityReview(unittest.TestCase):
         self.assertEqual(result["proximity"],self.review(seq))
         self.assertEqual(seq,before)
 
+    def test_diagnostics_distinguish_far_near_and_incomplete_bounds(self):
+        seq=walk([.43]*5)
+        result=compare_review(seq,ZONES,Access.contains,Tracker,diagnostics=True)["proximity"]
+        audit=result.pop("diagnostics")
+        self.assertEqual(result,self.review(seq))
+        self.assertEqual(result["cues"],[])
+        self.assertEqual(audit["frames"],dict(far=0,shelf=5,cooler=0,freezer=0))
+        self.assertEqual(audit["runs"],{"bounded":1})
+        self.assertEqual(audit["boundaries"],{"event_start/event_end":1})
+        self.assertEqual(audit["windows"],[dict(zone="shelf",start=T,end=T+2,support=5,
+            basis="projected_proximity_window_only",left="event_start",right="event_end")])
+        self.assertIsNone(result["exit_units"])
+
+    def test_diagnostics_never_bridge_missing_or_multi(self):
+        seq=walk([.43]*7)
+        seq[3][1]["detections"].append(person(.70,.49))
+        result=self.review(seq)
+        checked=compare_review(seq,ZONES,Access.contains,Tracker,diagnostics=True)["proximity"]
+        audit=checked.pop("diagnostics")
+        self.assertEqual(checked,result)
+        self.assertEqual(audit["runs"],{"bounded":2})
+        self.assertEqual(audit["breaks"],{"multiple_people":1})
+        self.assertEqual([w["end"]-w["start"] for w in audit["windows"]],[1,1])
+        self.assertLess(audit["windows"][0]["end"],audit["windows"][1]["start"])
+        self.assertEqual(audit["boundaries"],{"event_start/multiple_people":1,"multiple_people/event_end":1})
+        seq=walk([.43]*7)
+        for i,(t,f) in enumerate(seq):
+            if i>=3:seq[i]=(t+1,f)
+        a=compare_review(seq,ZONES,Access.contains,Tracker,diagnostics=True)["proximity"]["diagnostics"]
+        self.assertEqual(a["breaks"],{"time_gap":1})
+        self.assertEqual(len(a["windows"]),2)
+
+    def test_diagnostics_for_short_long_and_complete_windows(self):
+        for xs,expected in (([.43]*2,"short"),([.43]*43,"long")):
+            a=compare_review(walk(xs),ZONES,Access.contains,Tracker,diagnostics=True)["proximity"]["diagnostics"]
+            self.assertEqual(a["runs"],{expected:1})
+            self.assertEqual(a["windows"],[])
+        complete=compare_review(walk(),ZONES,Access.contains,Tracker,diagnostics=True)["proximity"]
+        self.assertEqual(complete["diagnostics"]["boundaries"],{"far/far":1})
+        self.assertEqual(complete["diagnostics"]["runs"],{"bounded":1})
+        self.assertEqual(complete["diagnostics"]["rejections"],{})
+        self.assertEqual(len(complete["cues"]),1)
+
+    def test_diagnostics_explain_incomplete_support_without_lowering_rule(self):
+        seq=walk([.50,.50,.43,.43,.50,.50])
+        result=compare_review(seq,ZONES,Access.contains,Tracker,diagnostics=True)["proximity"]
+        self.assertEqual(result["cues"],[])
+        self.assertEqual(result["diagnostics"]["rejections"],{"near_samples":1})
+        self.assertEqual(result["diagnostics"]["runs"],{"short":1})
+
     def test_tie_is_not_resolved(self):
         zones=dict(ZONES,shelf=rect(.10,.48),cooler=rect(.52,.90),aisle=rect(.48,.52))
         out=self.review(walk([.5]*7),zones)
