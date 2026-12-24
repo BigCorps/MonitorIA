@@ -186,3 +186,9 @@ node --import tsx --test test/visit-route.test.ts test/visit-screen.test.ts test
 python3 -IB -m unittest discover -s infra/visit-comparison
 node infra/visit-comparison/test-onii-screen.cjs
 ```
+
+## Rubi 2.0 — candidatos de aproximação, 24/12/2026
+
+No lote privado observado (24 eventos, 1.960 quadros), o seletor encontrou zero aproximações estritas; 376 quadros tinham zonas concorrentes. A ausência de um trecho elegível não prova ausência de uma compra. O seletor `infra/visit-comparison/display_cues.py` mantém o modo original como padrão e acrescenta um modo optativo de conferência pela proximidade projetada do torso e deslocamento de aproximação/afastamento, com margem entre zonas. Não confunde sobreposição de uma caixa de detecção com retirada/devolução. Multi-pessoa, empate, lacuna, perfil inadequado, identidade do tracker alterada e qualidade insuficiente continuam interrompendo a associação. As distâncias normalizadas são limiares de triagem ainda não calibrados em campo; não são metros nem medida de acurácia.
+
+Validar em modo leitura, comparando os dois seletores no mesmo lote e a dupla de vídeos originais. Separar casos de balcão com nova marcação, vendas pelo aplicativo e outras sem uso do quadro. Confirmar retirada e devolução visualmente; o mesmo item nos dois ângulos conta uma vez. Não inferir quantidade do cupom nem chamar IA indiscriminadamente. A contagem final fica inconclusiva se cobertura, identidade temporal, sincronismo ou evidência do produto não forem suficientes. O modo complementar não está conectado ao leitor da Cloud ou publicado no cliente.
