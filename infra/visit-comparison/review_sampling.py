@@ -88,7 +88,11 @@ def checkout_phase_candidate(clip_id, origin_s, duration_s, report, indexed):
             or type(report.get("samples")) is not int or report["samples"]<3
             or type(report.get("distinct")) is not int or report["distinct"]<report["samples"]):
         return None
-    times=tuple(report.get(key) for key in ("start","at","end"))
+    return _checkout_window(clip_id,origin_s,duration_s,report,indexed)
+
+
+def _checkout_window(clip_id,origin_s,duration_s,window,indexed):
+    times=tuple(window.get(key) for key in ("start","at","end"))
     if (not all(type(t) in (int,float) and math.isfinite(t) for t in times)
             or not 0<=times[0]<times[1]<times[2]<=duration_s
             or not 1<=times[2]-times[0]<=20):
@@ -96,7 +100,32 @@ def checkout_phase_candidate(clip_id, origin_s, duration_s, report, indexed):
     absolute=tuple(origin_s+t for t in times)
     if not all(indexed(t) is True for t in absolute):return None
     return {"event":clip_id,"zone":"checkout","start":absolute[0],"end":absolute[2],
-            "support":report["samples"],"times":absolute,"indexed_here":True}
+            "support":window["samples"],"times":absolute,"indexed_here":True}
+
+
+def checkout_board_phase_candidates(clip_id,origin_s,duration_s,report,indexed):
+    """Convert the verified optional board probe into the SAME review pool.
+    'regions' is never used as an item count or to rank by quantity. Windows
+    of one clip cannot become separate sales; selection keeps one per event.
+    """
+    if (not isinstance(clip_id,str) or not clip_id
+            or type(origin_s) not in (int,float) or not math.isfinite(origin_s)
+            or type(duration_s) not in (int,float) or not math.isfinite(duration_s)
+            or not 0<duration_s<=3600 or not isinstance(report,dict)
+            or report.get("state")!="review_only" or report.get("exit_units") is not None
+            or report.get("payment") is not None or not isinstance(report.get("windows"),list)
+            or len(report["windows"])>12 or type(report.get("distinct")) is not int
+            or not 0<=report["distinct"]<=14400):
+        raise ValueError("checkout_board_report")
+    candidates=[]
+    for w in report["windows"]:
+        if (not isinstance(w,dict) or w.get("review") is not True
+                or type(w.get("regions")) is not int or not 1<=w["regions"]<=8
+                or type(w.get("samples")) is not int or not 3<=w["samples"]<=report["distinct"]):
+            raise ValueError("checkout_board_window")
+        c=_checkout_window(clip_id,origin_s,duration_s,w,indexed)
+        if c:candidates.append(c)
+    return candidates
 
 def observed_cadence(sequence):
     """Adjacent observation spacing, NOT a media-gap detection."""

@@ -120,7 +120,7 @@ class UnixCaptureRelay implements CaptureRelay {
   }
 }
 
-export function configuredCaptureRelay(env=process.env, platform=process.platform): CaptureRelay | undefined {
+export function configuredCaptureRelay(env: Readonly<Record<string, string | undefined>>=process.env, platform=process.platform): CaptureRelay | undefined {
   const id=env.MONITORIA_PRIVATE_CAPTURE_RELAY_CAMERA_ID;
   const socket=env.MONITORIA_PRIVATE_CAPTURE_RELAY_SOCKET;
   // One configured camera per candidate instance; explicit root-owned path.

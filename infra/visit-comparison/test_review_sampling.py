@@ -123,3 +123,21 @@ class CheckoutPhaseTests(unittest.TestCase):
         for patch in ({"peak":None},{"edge":True},{"samples":2},{"at":4},{"distinct":2},{"end":30}):
             self.assertIsNone(checkout_phase_candidate("clip-a",100,8,{**report,**patch},lambda _:True))
         self.assertIsNone(checkout_phase_candidate("clip-a",100,8,report,lambda t:t!=103))
+
+
+class BoardPhaseTests(unittest.TestCase):
+    def test_board_regions_only_select_same_clip_without_count(self):
+        from review_sampling import checkout_board_phase_candidates, independent_phase_cases
+        report={"state":"review_only","exit_units":None,"payment":None,"distinct":30,
+                "windows":[{"start":1,"at":1.5,"end":2,"samples":5,"regions":3,"review":True},
+                           {"start":3,"at":3.5,"end":4,"samples":5,"regions":1,"review":True}]}
+        pool=checkout_board_phase_candidates("v",100,10,report,lambda _:True)
+        self.assertEqual(len(pool),2)
+        self.assertNotIn("regions",pool[0])
+        selection=independent_phase_cases([],pool)
+        self.assertEqual(len(selection["checkout"]),1)
+        self.assertIsNone(selection["exit_units"])
+        self.assertEqual(selection["association"],"unconfirmed")
+        self.assertEqual(checkout_board_phase_candidates("v",100,10,report,lambda _:False),[])
+        with self.assertRaises(ValueError):
+            checkout_board_phase_candidates("v",100,10,{**report,"exit_units":3},lambda _:True)
