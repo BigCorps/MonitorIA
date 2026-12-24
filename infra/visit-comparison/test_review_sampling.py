@@ -71,3 +71,34 @@ class TestFastReviewSampling(unittest.TestCase):
         one=mask_review_rgb(W,H,white,(a,))
         self.assertEqual(one[(75*W+75)*3:(75*W+75)*3+3],b"\0"*3)
         with self.assertRaises(ValueError):mask_review_rgb(W,H,white,([a[i] for i in (0,2,1,3)],))
+
+class TestIndependentPhaseReview(unittest.TestCase):
+    def test_not_paired_by_overlap_or_matching_ids(self):
+        from review_sampling import independent_phase_cases
+        def here(event,zone,start,indexed=True):
+            row=w(event,zone,start,indexed=indexed)
+            row["indexed_here"]=row.pop("indexed_both")
+            return row
+        general=[here("same","shelf",10),here("another","freezer",50),
+                 here("not-indexed","cooler",70,False)]
+        checkout=[here("same","checkout",100),here("overlap","checkout",10)]
+        plan=independent_phase_cases(general,checkout)
+        self.assertEqual(len(plan["general"]),2)
+        self.assertEqual(len(plan["checkout"]),2)
+        self.assertEqual(plan["association"],"unconfirmed")
+        self.assertIsNone(plan["exit_units"])
+        self.assertEqual(plan["state"],"review_only")
+    def test_missing_checkout_does_not_erase_general(self):
+        from review_sampling import independent_phase_cases
+        case=w("a","shelf",10)
+        case["indexed_here"]=case.pop("indexed_both")
+        plan=independent_phase_cases([case],[])
+        self.assertEqual(plan["general"],[case])
+        self.assertEqual(plan["checkout"],[])
+        self.assertIsNone(plan["exit_units"])
+    def test_refuse_other_zone_and_old_dual_index_shape(self):
+        from review_sampling import independent_phase_cases
+        with self.assertRaises(ValueError):independent_phase_cases([w("a","shelf",10)],[])
+        case=w("a","shelf",10);case["indexed_here"]=case.pop("indexed_both")
+        with self.assertRaises(ValueError):independent_phase_cases([],[case])
+        with self.assertRaises(ValueError):independent_phase_cases([],[],4)

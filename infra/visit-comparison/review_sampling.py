@@ -11,22 +11,26 @@ def review_cases(candidates, limit=MAX_CASES):
     The caller independently probes media and checks both live camera scopes.
     Times are archive estimates, not a claim of clock synchronization.
     """
+    return _choose_cases(candidates,limit,ZONES,"indexed_both")
+
+
+def _choose_cases(candidates,limit,zones,index_key):
     if type(limit) is not int or not 1<=limit<=MAX_CASES:
         raise ValueError("review_limit")
     if not isinstance(candidates,list) or len(candidates)>MAX_WINDOWS:
         raise ValueError("review_size")
     verified=[]
     for c in candidates:
-        if (not isinstance(c,dict) or set(c)!={"event","zone","start","end","support","times","indexed_both"}
+        if (not isinstance(c,dict) or set(c)!={"event","zone","start","end","support","times",index_key}
                 or not isinstance(c["event"],str) or not c["event"]
-                or c["zone"] not in ZONES or type(c["indexed_both"]) is not bool
+                or c["zone"] not in zones or type(c[index_key]) is not bool
                 or type(c["support"]) is not int or c["support"]<3
                 or not isinstance(c["times"],(list,tuple)) or len(c["times"])!=3
                 or not all(type(x) in (int,float) and math.isfinite(x) for x in (c["start"],c["end"],*c["times"]))
                 or not c["start"]==c["times"][0]<c["times"][1]<c["times"][2]==c["end"]
                 or not 1<=c["end"]-c["start"]<=20):
             raise ValueError("review_candidate")
-        if c["indexed_both"]:
+        if c[index_key]:
             verified.append(c)
     ordered=sorted(verified,key=lambda c:(-(c["end"]-c["start"]),-c["support"],-c["end"],c["event"]))
     chosen=[]
@@ -37,13 +41,31 @@ def review_cases(candidates, limit=MAX_CASES):
         chosen.append(c)
         return True
     # Zone diversity is for qualitative calibration, not a statistical sample.
-    for zone in ZONES:
+    for zone in zones:
         for c in ordered:
             if c["zone"]==zone and add(c):break
     for c in ordered:
         if len(chosen)>=limit:break
         add(c)
     return chosen
+
+
+def independent_phase_cases(general, checkout, limit=3):
+    """Select independent *observed* windows, never synchronize by timestamp.
+
+    GENERAL input is projected proximity (existing selector); CHECKOUT input
+    must be independently detected/verified in the approved checkout zone.
+    'indexed_here' is merely a per-camera archive index check, not proof of
+    video, item handling, payment, clock calibration or identity. The caller
+    revalidates each feed scope and coverage before extraction. No receipt
+    quantities or nearest-neighbor pairing enter this bounded qualitative plan.
+    """
+    if type(limit) is not int or not 1<=limit<=3:
+        raise ValueError("phase_review_limit")
+    a=_choose_cases(general,limit,ZONES,"indexed_here")
+    b=_choose_cases(checkout,limit,("checkout",),"indexed_here")
+    return {"state":"review_only","general":a,"checkout":b,
+            "association":"unconfirmed","exit_units":None}
 
 
 def observed_cadence(sequence):
