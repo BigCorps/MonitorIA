@@ -2,13 +2,48 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {createHash} from "node:crypto";
 import sharp from "sharp";
 import {inspectPdvUploadedVideo} from "./uploaded-video-integrity";
-import {recoverableUploadedMp4} from "./sale-clip-recovery";
+import {PDV_UPLOADED_RECOVERY_WINDOW_MS,recoverableUploadedMp4} from "./sale-clip-recovery";
+import type {PdvClipBinding} from "./sale-clip-plan";
 import {pdvTemporalSequenceSchema} from "./temporal-sequence";
 
 export const uploadedClipRecoverySelect="id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at";
 export type UploadedClipRow={id:string;organization_id:string;agent_id:string;camera_id:string;zone_id:string;branch_code:string;terminal_id:string;status:string;attempts:number;updated_at:string;lease_expires_at:string|null;requested_start_at:string;requested_end_at:string;expires_at:string};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const videoBucket="pdv-sale-clips",previewBucket="pdv-sale-frames";
+
+/** Only the scheduled, scoped recovery path uses this metadata prefilter.
+ * Keep the former lookup for an absent RPC during rollout/rollback only.
+ * An empty result, denied access or a timeout never fans out into INFO calls. */
+export async function listPdvUploadedRecoveryCandidates(
+ db:SupabaseClient,org:string,bindings:readonly PdvClipBinding[],now:number
+){
+ if(!bindings.length)return [];
+ const rpc="pdv_uploaded_recovery_candidates_v1";
+ const result=await db.rpc(rpc,{
+  p_organization_id:org,
+  p_bindings:bindings.map(b=>({
+   agent_id:b.agentId,camera_id:b.cameraId,zone_id:b.zoneId,
+   branch_code:b.branchCode,terminal_id:b.terminalId,
+  })),
+ });
+ if(!result.error)return Array.isArray(result.data)?result.data as UploadedClipRow[]:[];
+ const missing=result.error.code==="PGRST202"||
+   (result.error.code==="42883"&&result.error.message?.includes(rpc));
+ if(!missing){
+  console.warn("pdv_uploaded_recovery_lookup_failed");
+  return [];
+ }
+ const nowIso=new Date(now).toISOString();
+ const prior=await db.from("pdv_sale_clips").select(uploadedClipRecoverySelect)
+  .eq("organization_id",org).in("agent_id",[...new Set(bindings.map(b=>b.agentId))])
+  .in("camera_id",[...new Set(bindings.map(b=>b.cameraId))])
+  .is("local_module_id",null).in("status",["retry","unavailable","claimed"]).gte("attempts",1)
+  .gte("requested_start_at",new Date(now-PDV_UPLOADED_RECOVERY_WINDOW_MS).toISOString())
+  .gt("expires_at",nowIso)
+  .or("status.neq.claimed,lease_expires_at.lte."+nowIso)
+  .order("requested_start_at",{ascending:false}).limit(16);
+ return prior.error?[]:prior.data??[];
+}
 
 /** Read private bytes through a short-lived signed URL. The URL is never
  * returned, logged or accepted from an Agent. Bound reads and reject redirects. */

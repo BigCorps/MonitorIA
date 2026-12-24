@@ -1,3 +1,4 @@
+import { hourlyRollups } from "@/src/lib/scheduled-rollup";
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
@@ -104,15 +105,7 @@ export async function GET(request: NextRequest) {
 
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
-  if (now.getUTCMinutes() < 2) {
-    const boundary = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000).toISOString();
-    const [healthRollup, processingRollup] = await Promise.all([
-      supabase.rpc("rollup_monitoria_agent_health_v2", { p_before: boundary }),
-      supabase.rpc("rollup_monitoria_processing_v2", { p_before: boundary }),
-    ]);
-    if (healthRollup.error) console.error("Falha no rollup de health:", healthRollup.error.message);
-    if (processingRollup.error) console.error("Falha no rollup de processamento:", processingRollup.error.message);
-  }
+  const rollups = now.getUTCMinutes() < 2 ? await hourlyRollups(supabase) : undefined;
 
   const { count: backlogCount } = await supabase
     .from("event_ingestions")
@@ -129,6 +122,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     ok: true,
     candidates: candidates.length,
+    rollups,
     batchSize,
     concurrency,
     backlogCount: backlogCount ?? 0,

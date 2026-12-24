@@ -2,7 +2,7 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {validAndroidAuthorization} from "@/src/lib/android-agent-policy";
 import {completeRecoveredPdvEvidence,type ReadyRecoveryRow} from "./recovered-sale-evidence";
-import {recoverPdvUploadedClip,type UploadedClipRow} from "./uploaded-clip-recovery";
+import {listPdvUploadedRecoveryCandidates,recoverPdvUploadedClip,type UploadedClipRow} from "./uploaded-clip-recovery";
 import {loadIntegrationAssignmentGroups} from "./integration-assignment";
 import {buildPdvSaleClipRows,PDV_SALE_CLIP_SOURCE_WINDOW_MS,type PdvClipBinding} from "./sale-clip-plan";
 
@@ -105,18 +105,11 @@ export async function reconcilePdvSaleClipRequests(db?:SupabaseClient,env=proces
   // It may recover MP4 and thumbnail, but must not submit a paid AI session.
   const recoveryBindings=[...androidBindings,...linuxBindings];
   if(recoveryBindings.length){
-   const recent=await admin.from("pdv_sale_clips")
-    .select("id,organization_id,agent_id,camera_id,zone_id,branch_code,terminal_id,status,attempts,updated_at,lease_expires_at,requested_start_at,requested_end_at,expires_at")
-    .eq("organization_id",org).in("agent_id",[...new Set(recoveryBindings.map(b=>b.agentId))])
-    .in("camera_id",[...new Set(recoveryBindings.map(b=>b.cameraId))])
-    .is("local_module_id",null).in("status",["retry","unavailable","claimed"]).gte("attempts",1)
-    .gte("requested_start_at",new Date(now-24*3600_000).toISOString())
-    .gt("expires_at",nowIso)
-    .or("status.neq.claimed,lease_expires_at.lte."+nowIso)
-    .order("requested_start_at",{ascending:false}).limit(16);
+   const recent=await listPdvUploadedRecoveryCandidates(admin,org,recoveryBindings,now);
    let recovered=0;
-   for(const row of recent.error?[]:recent.data??[]){
+   for(const row of recent){
     if(recovered>=2)break;
+    if(row.organization_id!==org.toLowerCase())continue;
     if(!recoveryBindings.some(b=>b.agentId===row.agent_id&&b.cameraId===row.camera_id&&b.zoneId===row.zone_id&&b.branchCode===row.branch_code&&b.terminalId===String(row.terminal_id).toUpperCase()))continue;
     if(await recoverPdvUploadedClip(admin,row as UploadedClipRow))recovered++;
    }
