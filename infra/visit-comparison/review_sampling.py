@@ -1,0 +1,98 @@
+"""Bounded receipt-blind review selection. A sample is not a product count."""
+import math
+
+ZONES=("shelf","cooler","freezer")
+MAX_CASES=4
+MAX_WINDOWS=8192
+
+
+def review_cases(candidates, limit=MAX_CASES):
+    """Only two-camera indexed windows. One per event, nonoverlapping.
+    The caller independently probes media and checks both live camera scopes.
+    Times are archive estimates, not a claim of clock synchronization.
+    """
+    if type(limit) is not int or not 1<=limit<=MAX_CASES:
+        raise ValueError("review_limit")
+    if not isinstance(candidates,list) or len(candidates)>MAX_WINDOWS:
+        raise ValueError("review_size")
+    verified=[]
+    for c in candidates:
+        if (not isinstance(c,dict) or set(c)!={"event","zone","start","end","support","times","indexed_both"}
+                or not isinstance(c["event"],str) or not c["event"]
+                or c["zone"] not in ZONES or type(c["indexed_both"]) is not bool
+                or type(c["support"]) is not int or c["support"]<3
+                or not isinstance(c["times"],(list,tuple)) or len(c["times"])!=3
+                or not all(type(x) in (int,float) and math.isfinite(x) for x in (c["start"],c["end"],*c["times"]))
+                or not c["start"]==c["times"][0]<c["times"][1]<c["times"][2]==c["end"]
+                or not 1<=c["end"]-c["start"]<=20):
+            raise ValueError("review_candidate")
+        if c["indexed_both"]:
+            verified.append(c)
+    ordered=sorted(verified,key=lambda c:(-(c["end"]-c["start"]),-c["support"],-c["end"],c["event"]))
+    chosen=[]
+    def add(c):
+        if len(chosen)>=limit or any(x["event"]==c["event"] or
+                not (x["end"]<c["start"] or c["end"]<x["start"]) for x in chosen):
+            return False
+        chosen.append(c)
+        return True
+    # Zone diversity is for qualitative calibration, not a statistical sample.
+    for zone in ZONES:
+        for c in ordered:
+            if c["zone"]==zone and add(c):break
+    for c in ordered:
+        if len(chosen)>=limit:break
+        add(c)
+    return chosen
+
+
+def observed_cadence(sequence):
+    """Adjacent observation spacing, NOT a media-gap detection."""
+    prev=None
+    out={}
+    for t,_ in sequence:
+        if type(t) not in (int,float) or not math.isfinite(t) or (prev is not None and t<=prev):
+            raise ValueError("review_clock")
+        if prev is not None:
+            gap=t-prev
+            k=next((name for upper,name in ((.5,"ate_0_5"),(1.25,"ate_1_25"),(2,"ate_2"),
+                (3,"ate_3"),(5,"ate_5")) if gap<=upper),"maior_5")
+            out[k]=out.get(k,0)+1
+        prev=t
+    return out
+
+
+def opaque_review_union(polygons):
+    """Only the union of two approved convex zones, never their bounding box.
+    Return the same FFmpeg geq mask format used by the existing pair decoder.
+    Input polygons must already come from the verified camera profile.
+    """
+    if not isinstance(polygons,tuple) or len(polygons)!=2:
+        raise ValueError("review_mask")
+    keeps=[]
+    for poly in polygons:
+        if (not isinstance(poly,list) or not 3<=len(poly)<=12 or
+                any(not isinstance(p,dict) or set(p)!={"x","y"} or
+                    any(type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=1
+                        for v in p.values()) for p in poly)):
+            raise ValueError("review_polygon")
+        points=[(p["x"],p["y"]) for p in poly]
+        if len(set(points))!=len(points):
+            raise ValueError("review_polygon")
+        parts=[]
+        for (x,y),(u,v) in zip(points,points[1:]+points[:1]):
+            dx,dy=u-x,v-y
+            values=[(a-x)*dy-(b-y)*dx for a,b in points]
+            # Require a supporting edge against all other vertices; reject
+            # zero-area, self-crossing or concave masks, in either winding.
+            if max(values)<=1e-9 and min(values)<-1e-9:
+                op="lt"
+            elif min(values)>=-1e-9 and max(values)>1e-9:
+                op="gt"
+            else:
+                raise ValueError("review_polygon")
+            parts.append(f'{op}((X/W-{x:.10f})*({dy:.10f})-(Y/H-{y:.10f})*({dx:.10f}),0)')
+        keeps.append("*".join(parts))
+    keep=f"max({keeps[0]},{keeps[1]})"
+    return "geq="+":".join(f"{plane}='if({keep},{plane}(X,Y),{neutral})'"
+                           for plane,neutral in (("lum",16),("cb",128),("cr",128)))
