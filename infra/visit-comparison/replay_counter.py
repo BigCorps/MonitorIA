@@ -8,6 +8,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from counter_shapes import inspect_counter
 from freezer_cues import FreezerProbe
+from passage_cues import PassageProbe
 
 FPS = 4
 
@@ -43,12 +44,18 @@ if __name__ == "__main__":
     zones = json.load(sys.stdin)
     probe = FreezerProbe(zones["freezer"]) if zones.get("freezer") else None
 
+    passage = PassageProbe(zones["approach"], zones["passage"]) if (
+        zones.get("approach") and zones.get("passage")) else None
+
     def observed():
         for sec, rgb in frames(Path(sys.argv[1]), stats):
             if probe:
                 probe.feed(sec, rgb)
+            if passage:
+                passage.feed(sec, rgb)
             yield sec, rgb
 
     result = inspect_counter(observed(), zones["counter"])
     result["support"] = probe.result() if probe else None
+    result["passage"] = passage.result() if passage else None
     print(json.dumps({**stats, **result}, allow_nan=False))
