@@ -68,6 +68,36 @@ def independent_phase_cases(general, checkout, limit=3):
             "association":"unconfirmed","exit_units":None}
 
 
+def checkout_phase_candidate(clip_id, origin_s, duration_s, report, indexed):
+    """Reuse the existing independently decoded overhead counter report.
+
+    clip_id identifies a *video*, not a sale. origin_s is the verified local
+    media index origin; no clock correction, cross-camera pairing or new
+    decoding here. Three actual observed timestamps must be covered by the
+    own-camera index. The shape hints may be accessories; no count is exposed.
+    The caller still checks video span/profile/clock before extracting images.
+    """
+    if (not isinstance(clip_id,str) or not clip_id
+            or type(origin_s) not in (int,float) or not math.isfinite(origin_s)
+            or type(duration_s) not in (int,float) or not math.isfinite(duration_s)
+            or not 0<duration_s<=3600 or not isinstance(report,dict)):
+        raise ValueError("checkout_origin")
+    peak=report.get("peak")
+    if (not isinstance(peak,dict) or not peak or report.get("edge") is not False
+            or report.get("review") is not True
+            or type(report.get("samples")) is not int or report["samples"]<3
+            or type(report.get("distinct")) is not int or report["distinct"]<report["samples"]):
+        return None
+    times=tuple(report.get(key) for key in ("start","at","end"))
+    if (not all(type(t) in (int,float) and math.isfinite(t) for t in times)
+            or not 0<=times[0]<times[1]<times[2]<=duration_s
+            or not 1<=times[2]-times[0]<=20):
+        return None
+    absolute=tuple(origin_s+t for t in times)
+    if not all(indexed(t) is True for t in absolute):return None
+    return {"event":clip_id,"zone":"checkout","start":absolute[0],"end":absolute[2],
+            "support":report["samples"],"times":absolute,"indexed_here":True}
+
 def observed_cadence(sequence):
     """Adjacent observation spacing, NOT a media-gap detection."""
     prev=None

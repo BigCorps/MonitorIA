@@ -102,3 +102,24 @@ class TestIndependentPhaseReview(unittest.TestCase):
         case=w("a","shelf",10);case["indexed_here"]=case.pop("indexed_both")
         with self.assertRaises(ValueError):independent_phase_cases([],[case])
         with self.assertRaises(ValueError):independent_phase_cases([],[],4)
+
+
+class CheckoutPhaseTests(unittest.TestCase):
+    def test_reuse_counter_observations_never_count_or_associate(self):
+        from review_sampling import checkout_phase_candidate, independent_phase_cases
+        report=dict(peak={"bottle":2},start=2,at=3,end=4,samples=5,distinct=9,edge=False,review=True)
+        hits=[]
+        def index(t):hits.append(t);return True
+        candidate=checkout_phase_candidate("clip-a",100,8,report,index)
+        self.assertEqual(hits,[102,103,104])
+        self.assertNotIn("peak",candidate)
+        result=independent_phase_cases([], [candidate])
+        self.assertEqual(len(result["checkout"]),1)
+        self.assertIsNone(result["exit_units"])
+        self.assertEqual(result["association"],"unconfirmed")
+    def test_weak_blank_edge_and_missing_index_are_not_zero(self):
+        from review_sampling import checkout_phase_candidate
+        report=dict(peak={"packet":1},start=2,at=3,end=4,samples=3,distinct=6,edge=False,review=True)
+        for patch in ({"peak":None},{"edge":True},{"samples":2},{"at":4},{"distinct":2},{"end":30}):
+            self.assertIsNone(checkout_phase_candidate("clip-a",100,8,{**report,**patch},lambda _:True))
+        self.assertIsNone(checkout_phase_candidate("clip-a",100,8,report,lambda t:t!=103))
