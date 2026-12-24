@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
@@ -20,7 +21,8 @@ function response(data: object, status = 200) {
 }
 
 export async function POST(request: NextRequest) {
-  const agent = await authenticateAgent(request);
+  const agent = await authenticateAgent(request).catch(agentAuthFailure);
+  if (agent instanceof Response) return agent;
   if (!agent?.installationProved || agent.androidMode || agent.platform !== "win32" || !["1.0.8", "1.0.9"].includes(agent.version)) return response({ ok: false }, 401);
   const input = bodySchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return response({ ok: false }, 400);

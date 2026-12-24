@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { measured } from "@/src/lib/origin-meter-5a";
 import {NextResponse,type NextRequest} from "next/server";
 import {z} from "zod";
@@ -32,7 +33,9 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{request
 
 async function handleMeasured(request:NextRequest,{params}:{params:Promise<{requestId:string}>}){
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true")return response({ok:false,error:"unavailable"},404);
- const agent=await authenticateAgent(request);if(!agent)return response({ok:false,error:"unauthorized"},401);
+ const agent=await authenticateAgent(request).catch(agentAuthFailure);
+ if (agent instanceof Response) return agent;
+ if(!agent)return response({ok:false,error:"unauthorized"},401);
  const {requestId}=await params;if(!z.string().uuid().safeParse(requestId).success)return response({ok:false,error:"invalid_request"},400);
  let body:unknown;try{body=await request.json();}catch{return response({ok:false,error:"invalid_json"},400);}
  const parsed=bodySchema.safeParse(body);if(!parsed.success)return response({ok:false,error:"invalid_completion"},400);

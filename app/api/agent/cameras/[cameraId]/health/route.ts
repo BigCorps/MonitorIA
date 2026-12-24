@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { NextResponse, type NextRequest } from "next/server";
 import { CameraHealthMetricsSchema } from "@/src/contracts/camera-health";
 import { authenticateAgentCamera } from "@/src/lib/agent-camera";
@@ -8,7 +9,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest, context: { params: Promise<{ cameraId: string }> }) {
   const { cameraId } = await context.params;
   const authRejection = { status: 401 as 401 | 403 };
-  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection);
+  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection).catch(agentAuthFailure);
+  if (authenticated instanceof Response) return authenticated;
   if (!authenticated) return NextResponse.json({ ok: false, error: "invalid_agent_camera" }, { status: authRejection.status });
 
   let body: unknown;

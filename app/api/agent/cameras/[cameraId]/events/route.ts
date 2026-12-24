@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { measured } from "@/src/lib/origin-meter-5a";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
@@ -283,7 +284,8 @@ async function handleMeasured(request: NextRequest, context: RouteContext) {
   }
 
   const authRejection = { status: 401 as 401 | 403 };
-  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection);
+  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection).catch(agentAuthFailure);
+  if (authenticated instanceof Response) return authenticated;
   if (!authenticated) {
     return NextResponse.json(
       { ok: false, error: "invalid_agent_camera" },

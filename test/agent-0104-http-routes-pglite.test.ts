@@ -133,7 +133,25 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
       new URL("../supabase/migrations/20261018152120_agent_v104_installation_proof.sql", import.meta.url),
       "utf8",
     ));
-    globalThis.fetch = fakePostgrest(db);
+    // The later Android migration adds this mandatory column to desktop keys too.
+    await db.exec("ALTER TABLE public.agent_installation_keys ADD COLUMN installation_platform text NOT NULL DEFAULT 'desktop'");
+    const healthyFetch = fakePostgrest(db);
+    let outage = "";
+    let noncePosts = 0;
+    globalThis.fetch = async (input, init) => {
+      const req = new Request(input, init);
+      const table = new URL(req.url).pathname.split("/")[3];
+      if (table === "agent_installation_nonces" && req.method === "POST") noncePosts++;
+      if (outage === "network" && table === "agent_installation_nonces") throw new Error("private details");
+      if (table === outage) return new Response("private details", { status: 522 });
+      return healthyFetch(req);
+    };
+    async function unavailable(response: Response) {
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(response.headers.get("retry-after"), "30");
+      assert.deepEqual(await response.json(), { ok: false, error: "agent_auth_unavailable" });
+    }
 
     // Import actual Next.js route handlers with the local-only fake API live.
     const [enroll, recover, auth] = await Promise.all([
@@ -187,6 +205,10 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
     assert.equal((await enroll.POST(signedRequest(enrollUrl, first))).status, 403,
       "public scope must reject expired pairing grants");
     await db.query("UPDATE public.agent_installation_enrollment_grants SET expires_at=now()+interval '30 minutes' WHERE agent_id=$1", [AGENT_ID]);
+    outage = "agent_installation_nonces";
+    await unavailable(await enroll.POST(signedRequest(enrollUrl, first)));
+    assert.equal((await db.query("SELECT * FROM public.agent_installation_keys")).rows.length, 0);
+    outage = "";
     const enrolled = await enroll.POST(signedRequest(enrollUrl, first));
     assert.equal(enrolled.status, 201, await enrolled.text());
     const duplicate = await enroll.POST(signedRequest(enrollUrl, first));
@@ -196,6 +218,18 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
     delete process.env.AGENT_V104_INSTALLATION_PILOT_AGENT_IDS;
     const stillBound = await enroll.POST(signedRequest(enrollUrl, first));
     assert.equal(stillBound.status, 200, "paused onboarding cannot disable existing PoP");
+
+    for (outage of ["agents", "agent_installation_keys", "agent_installation_nonces", "network"]) {
+      await unavailable(await enroll.POST(signedRequest(enrollUrl, first)));
+    }
+    outage = "";
+    assert.equal((await enroll.POST(signedRequest(enrollUrl, first, key, "bad-token"))).status, 401);
+    const fresh = signedRequest(enrollUrl, first);
+    const replay = new NextRequest(fresh.clone());
+    const before = noncePosts;
+    assert.equal((await enroll.POST(fresh)).status, 200);
+    assert.equal((await enroll.POST(replay)).status, 401);
+    assert.equal(noncePosts - before, 2, "replay must reach the real UNIQUE constraint");
 
     const valid = signedRequest(BASE + "/api/agent/heartbeat", { queuedEvents: 2 });
     const authenticated = await auth.authenticateAgent(valid);
@@ -218,6 +252,11 @@ test("real Next.js enrollment and recovery HTTP handlers with ephemeral PostgreS
     );
     const wrongSigner = await recover.POST(signedRequest(recoverUrl, recoveryBody, key));
     assert.equal(wrongSigner.status, 401, "proof must be signed by proposed replacement key");
+    for (outage of ["agents", "agent_installation_nonces"]) {
+      await unavailable(await recover.POST(signedRequest(recoverUrl, recoveryBody, replacement)));
+    }
+    outage = "";
+    assert.equal((await db.query<{key_id:string}>("SELECT key_id FROM public.agent_installation_keys")).rows[0]?.key_id, key.keyId);
     const rotated = await recover.POST(signedRequest(recoverUrl, recoveryBody, replacement));
     assert.equal(rotated.status, 201, await rotated.text());
     assert.equal((await recover.POST(signedRequest(recoverUrl, recoveryBody, replacement))).status, 200,

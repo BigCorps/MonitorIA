@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
@@ -75,7 +76,8 @@ function relationValue(value: unknown): Record<string, unknown> | null {
  * semelhança ambígua nunca autoriza alteração automática.
  */
 export async function POST(request: NextRequest) {
-  const agent = await authenticateAgent(request);
+  const agent = await authenticateAgent(request).catch(agentAuthFailure);
+  if (agent instanceof Response) return agent;
 
   if (!agent) {
     return NextResponse.json(

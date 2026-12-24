@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { measured, identifyStation, markOutcome } from "@/src/lib/origin-meter-5a";
 import {createHash} from 'node:crypto';
 import {z} from "zod";
@@ -38,7 +39,9 @@ export async function POST(request:NextRequest){
 
 async function handleMeasured(request:NextRequest){
  if(process.env.PDV_TEMPORAL_API_ENABLED!=="true")return reply({error:"pdv_unavailable"},404);
- const agent=await authenticateAgent(request);if(!agent)return reply({error:"unauthorized"},401);
+ const agent=await authenticateAgent(request).catch(agentAuthFailure);
+ if (agent instanceof Response) return agent;
+ if(!agent)return reply({error:"unauthorized"},401);
  try{
   identifyStation(request,agent.id);
   const limit=await consumeRateLimit({scope:"pdv-temporal-ingestion",subject:agent.id,limit:6,windowSeconds:60});

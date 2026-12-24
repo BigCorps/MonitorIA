@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { createHmac } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -62,7 +63,8 @@ export async function POST(request: NextRequest) {
     try { input = await body(request); } catch { return response({ ok: false, error: "invalid_request" }, 400); }
     const admin = createAdminClient();
     if (input.action === "enroll") {
-      const agent = await authenticateAgent(request);
+      const agent = await authenticateAgent(request).catch(agentAuthFailure);
+      if (agent instanceof Response) return agent;
       if (!agent?.installationProved || agent.androidMode || agent.platform !== "win32") return response({ ok: false }, 401);
       const {data:module,error:lookupError}=await admin.from("agent_pdv_modules").select("id")
         .eq("agent_id",agent.id).eq("organization_id",agent.organizationId).eq("site_id",agent.siteId).eq("enabled",true).maybeSingle();

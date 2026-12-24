@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import {clipSamplingHint} from "@/src/pdv-legal/clip-sampling-hint";
 import {loadAdaptiveVideoBounds} from "@/src/pdv-legal/adaptive-video-profile";
 import { measured, markIdle } from "@/src/lib/origin-meter-5a";
@@ -31,7 +32,9 @@ export async function GET(request:NextRequest){
 async function handleMeasured(request:NextRequest){
  const pollStartedAt=Date.now();
  if(process.env.PDV_SALE_CLIPS_ENABLED!=="true"||process.env.PDV_TEMPORAL_API_ENABLED!=="true")return unavailable();
- const agent=await authenticateAgent(request);if(!agent)return response({ok:false,error:"unauthorized"},401);
+ const agent=await authenticateAgent(request).catch(agentAuthFailure);
+ if (agent instanceof Response) return agent;
+ if(!agent)return response({ok:false,error:"unauthorized"},401);
  try{
   const limit=await consumeRateLimit({scope:"pdv-sale-clip-poll",subject:agent.id,limit:30,windowSeconds:60});
   if(!limit.allowed)return NextResponse.json({ok:false,error:"too_many_requests"},{status:429,headers:{...rateLimitHeaders(limit),"Cache-Control":"private, no-store"}});

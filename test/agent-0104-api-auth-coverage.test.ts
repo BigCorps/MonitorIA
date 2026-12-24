@@ -73,6 +73,10 @@ test("all Agent API endpoints enforce PoP, with explicit enrollment and VIP Mosa
       checked += 1;
       continue;
     }
+    if (/await authenticateAgent(?:Camera)?\(/.test(source)) {
+      assert.match(source, /const (\w+)\s*=\s*await authenticateAgent(?:Camera)?\([^;]+?\)\.catch\(agentAuthFailure\);\s*if \(\1 instanceof Response\) return \1;/,
+        `Agent route must return temporary auth errors before interpreting a denial: ${relative}`);
+    }
     const exception = exceptions.get(relative) ?? delegates.get(relative);
     if (exception) {
       assert.match(source, exception, `Security exception changed: ${relative}`);
