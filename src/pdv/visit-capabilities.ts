@@ -124,10 +124,14 @@ export function visitCapabilities(expected: Scope, report: FieldReport, ctx: Vis
   };
 }
 
+export function oniiVisitOutcome(status: string): Outcome {
+  return status === "Sucesso" ? "paid" :
+    status === "Cancelada" ? "cancelled" : status === "Recusada" ? "declined" :
+    status === "Pendente" ? "pending" : status === "expired" ? "expired" : "unknown";
+}
+
 function transactionFields(scope: Scope, t: OniiTransaction): FieldReport {
-  const outcome: Outcome = t.status === "Sucesso" ? "paid" :
-    t.status === "Cancelada" ? "cancelled" : t.status === "Recusada" ? "declined" :
-    t.status === "Pendente" ? "pending" : t.status === "expired" ? "expired" : "unknown";
+  const outcome = oniiVisitOutcome(t.status);
   const declared: Matrix = {
     saleId:"confirmed", transactionAt:"confirmed", paymentStatus:"confirmed",
     itemLines:"confirmed", netQuantity:"confirmed", itemCancellation:"missing",

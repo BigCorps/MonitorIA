@@ -44,7 +44,7 @@ test("incomplete evidence and interrupted purchases stay in review",()=>{
     const [r]=screenCues([row("x",180)],[{...view,cues:[{...view.cues[0],...c}]}],100,100);
     assert.equal(r.counterCandidate,null);
   }
-  for(const state of ["unknown","interrupted"] as const)
+  for(const state of ["unknown","interrupted","pending"] as const)
     assert.equal(screenCues([row("x",180,state)],[view],100,100)[0].counterCandidate,null);
   assert.deepEqual(screenCues([row("x",400)],[view],100,100),[]);
 });
@@ -88,6 +88,9 @@ test("operator-supplied export is screened without exposing raw customer referen
     "2","6","6","6","0","6","pix","0","0","0","tef","PRIVATE"]].map(r=>r.join(";")).join("\n");
   const file=parseOniiVisitFile(Buffer.from(source),"demo.csv",scope);
   const [b]=oniiScreenBaskets(file);
+  const [open]=oniiScreenBaskets(parseOniiVisitFile(Buffer.from(source.replace("Sucesso","Pendente")),"demo.csv",scope));
+  assert.equal(open.state,"pending");
+  assert.deepEqual(screenAttempts([open,{...b,key:"another",at:b.at+1000}],120000),[]);
   assert.equal(b.channel,"tef");
   assert.equal(b.lines[0].milli,3000n);
   assert.equal(JSON.stringify(b,(_,x)=>typeof x==="bigint"?String(x):x).includes("PRIVATE"),false);

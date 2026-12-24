@@ -106,6 +106,79 @@ await db.exec("ROLLBACK");
 await check("delete from agent_pdv_receipts","qtd_comercial_no_horario_sem_atribuicao",null);
 await check("update event_ingestions set status='failed'","registros_no_horario",null);
 await check("delete from onii_daily_facts","registros_no_horario",null);
-assert.equal(checks,42);
+eq(windowOnly.trechos_com_registros.length,1);
+const slice=windowOnly.trechos_com_registros[0];
+eq(slice.geral,false);
+eq(slice.caixa,true);
+eq(slice.inicio,"07:01:30.000000");
+eq(slice.fim_exclusivo,"07:02:30.000000");
+eq(slice.sem_formato,1);
+eq(slice.tef,null);
+eq(slice.ecommerce,null);
+eq(slice.recibos_tef,null);
+eq(slice.recibos_ecommerce,null);
+eq(slice.recibos_sem_formato,1);
+eq(slice.qtd_comercial,"3.000");
+await check("update event_ingestions set status='failed'","trechos_com_registros",null);
+await check("delete from onii_daily_facts","trechos_com_registros",null);
+await check(`update onii_daily_facts set fact=fact||'{"status":"Cancelada"}'::jsonb`,"triagem","tentativa_interrompida");
+// Distinguish boundary clicks and never bridge 3-second gaps. One outcome per record.
+await db.exec("begin;"+gap);
+await db.exec(`
+  alter table onii_daily_facts add column review_channel text;
+  update onii_daily_facts set review_channel='ecommerce';
+  insert into onii_daily_facts select module_id,local_date,v.id,
+    fact||jsonb_build_object('sourceSaleId',v.id,'status',v.st,'sourceTransactionAt',v.at_time),'tef'
+  from onii_daily_facts cross join (values
+    ('b','Recusada','2026-01-01T10:01:29.999Z'),
+    ('c','Pendente','2026-01-01T10:01:30Z'),
+    ('d','expired','2026-01-01T10:02:30Z'),
+    ('e','Cancelada','2026-01-01T10:02:30Z'),
+    ('f','Validar','2026-01-01T10:02:30Z'),
+    ('g','Pendente','2026-01-01T10:03:01Z')
+  ) v(id,st,at_time);
+  insert into event_ingestions select '${key(59)}',camera_id,'2026-01-01T10:03:03Z','2026-01-01T10:04:00Z',
+    status,source_agent_id,analysis_job_id,ordinary_result,organization_id,created_at from event_ingestions where camera_id='${c}';
+`);
+eq((await run())[0].trechos_com_registros[1].sem_formato,2);
+await db.exec(`update agent_pdv_modules set config=config||'{"oniiVisitReview":{"enabled":true,"version":1}}'`);
+const [multi,next]=await run();
+eq(multi.registros_no_horario,6);
+eq(multi.registros_fora_dos_trechos_geral,2);
+eq(multi.transacoes_candidatas,null);
+eq(multi.trechos_com_registros.length,3);
+const [first,middle,last]=multi.trechos_com_registros;
+eq(first.recusadas,1);
+eq(first.qtd_comercial,null);
+eq(middle.pendentes,1);
+eq(middle.sucessos,1);
+eq(middle.ecommerce,1);
+eq(middle.tef,1);
+eq(middle.recibos_tef,0);
+eq(middle.recibos_ecommerce,1);
+eq(middle.recibos_sem_formato,0);
+eq(first.recibos_tef,null);
+await db.exec("update onii_daily_facts set review_channel=case when review_channel='tef' then 'ecommerce' else 'tef' end");
+const swapped=(await run())[0].trechos_com_registros[1];
+eq(swapped.tef,1);
+eq(swapped.ecommerce,1);
+eq(swapped.recibos_tef,1);
+eq(swapped.recibos_ecommerce,0);
+eq(last.expiradas,1);
+eq(last.canceladas,1);
+eq(last.outras,1);
+eq(last.geral,true);
+eq(next.trechos_com_registros,null);
+await db.exec("rollback");
+await db.exec(`begin; insert into event_ingestions select '${key(67)}',camera_id,started_at,ended_at,status,source_agent_id,
+ analysis_job_id,ordinary_result,organization_id,created_at from event_ingestions where camera_id='${g}'`);
+const [same]=await run();
+eq(same.trechos_com_registros[0].registros,1);
+eq(same.trechos_com_registros[0].qtd_comercial,"3.000");
+eq(same.triagem,"sobreposicao_ambigua");
+eq(same.bancada_visiveis,null);
+await db.exec("rollback");
+eq(same.trechos_com_registros[0].geral,true);
+assert.equal(checks,86);
 console.log('PASS',checks,'checks (in-memory PGlite)');
 })().catch(e=>{console.error(e.message);process.exitCode=1;}).finally(()=>db.close());

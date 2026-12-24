@@ -3,7 +3,7 @@ import {getAuthenticatedUser} from "@/src/lib/auth";
 import {getCurrentOrganization} from "@/src/lib/dashboard-data";
 import {createAdminClient} from "@/src/lib/supabase/admin";
 import {readDiagnosticMultipart} from "@/src/pdv/diagnostic-multipart";
-import {parseOniiDailyFile,oniiImportPayload} from "@/src/pdv/onii-fiscal-import";
+import {prepareOniiDailyImport} from "@/src/pdv/onii-visit-file";
 import {oniiDailyVariations} from "@/src/pdv/onii-daily-snapshot";
 import {consumeRateLimit} from "@/src/lib/rate-limit";
 export const runtime="nodejs";
@@ -28,8 +28,10 @@ export async function POST(request:Request){
   if(binding.error||binding.data?.length!==1)return reply({message:"Vínculo do caixa indisponível."},409);
   let snapshot,rows;
   try{
-   snapshot=parseOniiDailyFile(new Uint8Array(await file.arrayBuffer()),file.name,{organizationId:org.id,moduleId:id,branchCode:m.branch_code,terminalId:binding.data[0].terminal_id,exportStore:m.config.exportStore,headers:m.config.headers});
-   rows=oniiImportPayload(snapshot);
+   ({snapshot,rows}=prepareOniiDailyImport(new Uint8Array(await file.arrayBuffer()),file.name,{
+    organizationId:org.id,moduleId:id,branchCode:m.branch_code,terminalId:binding.data[0].terminal_id,
+    exportStore:m.config.exportStore,headers:m.config.headers,
+   },m.config.oniiVisitReview));
   }catch(e){
    const code=e instanceof Error&&/^onii_[a-z_]{1,60}$/.test(e.message)?e.message:"onii_file_validation";
    console.warn("onii_daily_import_rejected",{code});

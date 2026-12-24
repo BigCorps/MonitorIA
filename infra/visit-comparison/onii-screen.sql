@@ -11,6 +11,7 @@ WITH params AS (
 -- verified for this checkout. No fiscal decisions, individual links or sales IDs.
 scope AS MATERIALIZED (
  SELECT p.*, t.zone_id, m.activated_at, m.sales_visible_from,
+        (m.config->'oniiVisitReview' @> '{"version":1,"enabled":true}') AS channels_enabled,
         p.civil_day::timestamp AT TIME ZONE 'America/Sao_Paulo' AS day_start,
         (p.civil_day+1)::timestamp AT TIME ZONE 'America/Sao_Paulo' AS day_end
  FROM params p
@@ -61,14 +62,15 @@ groups AS (
  FROM episodes GROUP BY k
 ),
 report AS MATERIALIZED (
- SELECT f.sale_id sid,f.fact,(f.fact->>'sourceTransactionAt')::timestamptz stamp,f.fact->>'status' st
+ SELECT f.sale_id sid,f.fact,(f.fact->>'sourceTransactionAt')::timestamptz stamp,f.fact->>'status' st,
+        CASE WHEN b.channels_enabled THEN to_jsonb(f)->>'review_channel' END AS channel
  FROM bounds b JOIN public.onii_daily_facts f ON f.module_id=b.module AND f.local_date=b.civil_day
  WHERE b.day_end<=now()
 ),
 -- Aggregate once per transaction. Multiplicity is explicit in the canonical
 -- snapshot. Fractions remain commercial quantities, never physical counts.
 attempts AS (
- SELECT f.sid,f.st,f.stamp,
+ SELECT f.sid,f.st,f.stamp,f.channel,
         CASE WHEN f.st='Sucesso' AND f.sid=f.fact->>'sourceSaleId'
              AND f.stamp>=greatest(b.activated_at,b.sales_visible_from)
              AND r.sale_id IS NOT NULL AND r.receipt->>'source'='onii'
@@ -94,10 +96,60 @@ attempts AS (
 ),
 -- A timestamp must be inside an actual wide-camera interval. A long
 -- checkout cannot bridge a gap in wide coverage or duplicate an attempt.
-matched AS (
- SELECT e.k,a.sid,bool_or(e.wide) in_wide,bool_or(NOT e.wide) in_checkout
- FROM episodes e JOIN attempts a ON a.stamp>=e.a AND a.stamp<e.z
- GROUP BY e.k,a.sid
+-- Build disjoint [start,end) slices from source changes, never receipt times.
+-- Two simultaneous events on one camera still yield a single slice. Keep
+-- boundaries when events touch, even if the number of active angles is stable.
+edges AS (
+ SELECT e.k,v.at_time,sum(v.delta) FILTER(WHERE e.wide) dg,
+        sum(v.delta) FILTER(WHERE NOT e.wide) dc
+ FROM episodes e CROSS JOIN LATERAL (VALUES(e.a,1),(e.z,-1)) v(at_time,delta)
+ GROUP BY e.k,v.at_time
+),
+slices AS (
+ SELECT k,at_time a,lead(at_time) OVER w z,coalesce(sum(dg) OVER w,0)>0 in_wide,
+        coalesce(sum(dc) OVER w,0)>0 in_checkout
+ FROM edges WINDOW w AS (PARTITION BY k ORDER BY at_time)
+),
+matched AS MATERIALIZED (
+ SELECT e.k,e.a,e.z,e.in_wide,e.in_checkout,a.sid
+ FROM slices e JOIN attempts a ON a.stamp>=e.a AND a.stamp<e.z
+ WHERE e.in_wide OR e.in_checkout
+),
+-- Compact, review-only subintervals containing report records. Never use
+-- the split to promote an ambiguous parent to a one-to-one match.
+parts AS (
+ SELECT m.k,m.a,m.z,m.in_wide,m.in_checkout,count(*) records,
+        count(*) FILTER(WHERE t.st='Sucesso') paid,
+        count(*) FILTER(WHERE t.st='Cancelada') cancelled,
+        count(*) FILTER(WHERE t.st='Recusada') refused,
+        count(*) FILTER(WHERE t.st='expired') expired,
+        count(*) FILTER(WHERE t.st='Pendente') pending,
+        count(*) FILTER(WHERE t.st IS NULL OR t.st NOT IN ('Sucesso','Cancelada','Recusada','expired','Pendente')) unknown,
+        count(*) FILTER(WHERE t.channel IN ('tef','ecommerce')) known,
+        count(*) FILTER(WHERE t.channel='tef') tef,
+        count(*) FILTER(WHERE t.channel='ecommerce') ecommerce,
+        count(t.paid_milli) verified,
+        count(t.paid_milli) FILTER(WHERE t.channel='tef') paid_tef,
+        count(t.paid_milli) FILTER(WHERE t.channel='ecommerce') paid_ecommerce,
+        CASE WHEN count(t.paid_milli)=count(*) FILTER(WHERE t.st='Sucesso')
+          THEN (sum(t.paid_milli)/1000)::numeric(24,3) END units
+ FROM matched m JOIN attempts t USING(sid)
+ GROUP BY m.k,m.a,m.z,m.in_wide,m.in_checkout
+),
+detail AS (
+ SELECT k,jsonb_agg(jsonb_build_object(
+   'inicio',to_char(a AT TIME ZONE 'America/Sao_Paulo','HH24:MI:SS.US'),
+   'fim_exclusivo',to_char(z AT TIME ZONE 'America/Sao_Paulo','HH24:MI:SS.US'),
+   'geral',in_wide,'caixa',in_checkout,'registros',records,'sucessos',paid,
+   'canceladas',cancelled,'recusadas',refused,'expiradas',expired,
+   'pendentes',pending,'outras',unknown,'qtd_comercial',units::text,
+   'tef',case when known>0 then tef end,'ecommerce',case when known>0 then ecommerce end,
+   'sem_formato',records-known,'recibos_verificados',verified,
+   'recibos_tef',case when paid_tef+paid_ecommerce>0 then paid_tef end,
+   'recibos_ecommerce',case when paid_tef+paid_ecommerce>0 then paid_ecommerce end,
+   'recibos_sem_formato',verified-paid_tef-paid_ecommerce
+ ) ORDER BY a) AS breakdown
+ FROM parts GROUP BY k
 ),
 -- Totals on a clock interval, not a matching or a customer count. Preserve
 -- checkout-only timestamps even between two disjoint wide events. A missing
@@ -162,10 +214,10 @@ header AS (
 ),
 results AS (
  SELECT h.*,g.*,s.n,s.joined_checkout,s.successes,s.verified,s.cancelled,s.refused,s.pending,s.units,s.lines,s.fractional,s.basket_skus,s.visible,s.estimated,
-       it.interval_records,it.checkout_only,it.interval_paid,it.interval_interrupted,it.interval_unknown,it.interval_units,
+       d.breakdown,it.interval_records,it.checkout_only,it.interval_paid,it.interval_interrupted,it.interval_unknown,it.interval_units,
        (h.report_status='arquivo_presente_cobertura_nao_comprovada' AND g.valid AND NOT g.cut) display_context,
        (h.report_status='arquivo_presente_cobertura_nao_comprovada' AND g.valid AND NOT g.cut AND g.ng=1 AND g.nc<=1) eligible
- FROM header h LEFT JOIN groups g ON true LEFT JOIN summary s ON s.k=g.k LEFT JOIN interval_totals it ON it.k=g.k
+ FROM header h LEFT JOIN groups g ON true LEFT JOIN summary s ON s.k=g.k LEFT JOIN interval_totals it ON it.k=g.k LEFT JOIN detail d ON d.k=g.k
 )
 SELECT report_status AS relatorio,partial_day AS dia_parcial,checkout_grant AS vigencia_caixa_informada,
        to_char(a AT TIME ZONE 'America/Sao_Paulo','HH24:MI:SS.MS') inicio_brt,
@@ -175,7 +227,9 @@ SELECT report_status AS relatorio,partial_day AS dia_parcial,checkout_grant AS v
             WHEN NOT eligible THEN 'aguardar_relatorio'
             WHEN n IS NULL THEN 'sem_coincidencia_inconclusivo'
             WHEN n>1 THEN 'varias_transacoes' WHEN verified<>successes THEN 'recibo_nao_verificado'
-            WHEN pending>0 THEN 'situacao_indefinida' WHEN nc=0 OR NOT joined_checkout THEN 'coincidencia_so_geral'
+            WHEN pending>0 THEN 'situacao_indefinida'
+            WHEN successes=0 THEN 'tentativa_interrompida'
+            WHEN nc=0 OR NOT joined_checkout THEN 'coincidencia_so_geral'
             ELSE 'coincidencia_de_horario' END AS triagem,
        CASE WHEN display_context THEN interval_records END AS registros_no_horario,
        CASE WHEN display_context THEN checkout_only END AS registros_fora_dos_trechos_geral,
@@ -183,6 +237,7 @@ SELECT report_status AS relatorio,partial_day AS dia_parcial,checkout_grant AS v
        CASE WHEN display_context THEN interval_interrupted END AS tentativas_interrompidas_no_horario,
        CASE WHEN display_context THEN interval_unknown END AS indefinidas_no_horario,
        CASE WHEN display_context THEN interval_units::numeric(24,3) END AS qtd_comercial_no_horario_sem_atribuicao,
+       CASE WHEN display_context THEN breakdown END AS trechos_com_registros,
        CASE WHEN eligible THEN n END AS transacoes_candidatas,
        CASE WHEN eligible THEN successes END AS sucessos,
        CASE WHEN eligible THEN verified END AS recibos_verificados,

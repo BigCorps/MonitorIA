@@ -2,7 +2,7 @@
 export type VisitChannel = "tef" | "ecommerce" | "unknown";
 export type ScreenBasket = Readonly<{
   key: string; at: number; channel: VisitChannel;
-  state: "paid" | "interrupted" | "unknown";
+  state: "paid" | "interrupted" | "pending" | "unknown";
   lines: readonly {sku:string; milli: bigint}[];
 }>;
 export type Cue = Readonly<{

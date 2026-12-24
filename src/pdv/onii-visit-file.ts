@@ -1,5 +1,5 @@
 import {normalizeOniiDailyRows, type OniiDailyScope, type OniiDailySnapshot} from "./onii-daily-snapshot";
-import {readOniiFileRows} from "./onii-fiscal-import";
+import {oniiImportPayload, parseOniiDailyFile, readOniiFileRows} from "./onii-fiscal-import";
 
 export type OniiVisitChannel = "ecommerce" | "tef" | "unknown";
 export type OniiVisitFile = Readonly<{
@@ -39,4 +39,25 @@ export function parseOniiVisitFile(bytes: Uint8Array, filename: string, scope: O
     channels.set(transaction.identity, formats.get(transaction.sourceSaleId) ?? "unknown");
   }
   return {snapshot, channels};
+}
+
+type ImportRow = ReturnType<typeof oniiImportPayload>[number] & {reviewChannel?: OniiVisitChannel};
+
+/** Only the module's server-side oniiVisitReview setting enables the private hint.
+ * Decode once. Fiscal identity, receipt and replay semantics stay canonical. */
+export function prepareOniiDailyImport(
+  bytes: Uint8Array, filename: string, scope: OniiDailyScope, review: unknown,
+): {snapshot: OniiDailySnapshot; rows: ImportRow[]} {
+  if (!review || typeof review !== "object" || Array.isArray(review) ||
+      !("version" in review) || review.version !== 1 ||
+      !("enabled" in review) || review.enabled !== true) {
+    const snapshot = parseOniiDailyFile(bytes, filename, scope);
+    return {snapshot, rows: oniiImportPayload(snapshot)};
+  }
+  const {snapshot, channels} = parseOniiVisitFile(bytes, filename, scope);
+  const rows = oniiImportPayload(snapshot).map(row => ({
+    ...row,
+    reviewChannel: channels.get(row.fact.identity) ?? "unknown",
+  }));
+  return {snapshot, rows};
 }

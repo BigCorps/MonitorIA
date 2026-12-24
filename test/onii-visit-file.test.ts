@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {compareOniiDailySnapshots} from "../src/pdv/onii-daily-snapshot";
 import {oniiImportPayload, parseOniiDailyFile} from "../src/pdv/onii-fiscal-import";
-import {parseOniiVisitFile} from "../src/pdv/onii-visit-file";
+import {parseOniiVisitFile, prepareOniiDailyImport} from "../src/pdv/onii-visit-file";
 
 const headers = [
   "Data / Hora (GMT -3)", "ID Transação", "Status", "Loja", "Item", "Cód. de Barras", "Qtd",
@@ -84,4 +84,51 @@ test("review fails closed on invalid files, duplicate headers, wrong store and b
   assert.throws(() => parseOniiVisitFile(duplicate, "daily.csv", scope), /onii_invalid_layout/);
   line[8] = "55";
   assert.throws(() => parseOniiVisitFile(file([headers, line]), "daily.csv", scope), /onii_item_total_mismatch/);
+});
+
+const enabled = {version: 1, enabled: true};
+const prepare = (rows: string[][], review: unknown) =>
+  prepareOniiDailyImport(file([headers, ...rows]), "daily.csv", scope, review);
+
+test("daily import without explicit module opt-in keeps the original RPC payload exactly", () => {
+  const input = [row("1", "tef"), row("2", "ecommerce", "Pendente")];
+  const snapshot = parseOniiDailyFile(file([headers, ...input]), "daily.csv", scope);
+  const original = {snapshot, rows: oniiImportPayload(snapshot)};
+  for (const config of [undefined, null, true, 1, [], {}, {enabled: true}, {version: 1},
+    {version: 1, enabled: false}, {version: 1, enabled: "true"}, {version: "1", enabled: true},
+    {version: 2, enabled: true}]) {
+    assert.deepEqual(prepare(input, config), original);
+  }
+});
+
+test("opt-in adds only the private channel to each scoped RPC row, including non-sales", () => {
+  const input = [row("1", "tef"), row("2", "ecommerce", "Pendente"), row("3", "TEF", "Cancelada"),
+    row("4", "eCommerce", "Recusada"), row("5", "unsupported"), row("6", "ecommerce", "expired")];
+  const {snapshot, rows} = prepare(input, enabled);
+  const original = prepare(input, undefined);
+  assert.deepEqual(snapshot, original.snapshot);
+  assert.deepEqual(rows.map(({fact, receipt}) => ({fact, receipt})), original.rows);
+  const expected = ["tef", "ecommerce", "tef", "ecommerce", "unknown", "ecommerce"];
+  assert.equal(rows.length, expected.length);
+  for (const r of rows) {
+    assert.deepEqual(Object.keys(r).sort(), ["fact", "receipt", "reviewChannel"]);
+    assert.equal(r.reviewChannel, expected[Number(r.fact.sourceSaleId[0]) - 1]);
+    assert.equal(r.receipt !== null, r.fact.status === "Sucesso");
+  }
+  assert.doesNotMatch(JSON.stringify(rows), /private@example|unsupported/);
+});
+
+test("daily replay is order-independent and inconsistent formats keep one unknown basket", () => {
+  const input = [row("1", "tef", "Sucesso", "pix", 2), row("2", "tef", "Pendente"),
+    row("1", "ecommerce", "Sucesso", "pix", 2)];
+  const initial = prepare(input, enabled);
+  assert.deepEqual(prepare([...input].reverse(), enabled), initial);
+  assert.equal(initial.rows.length, 2);
+  const paid = initial.rows.find(r => r.receipt);
+  assert.equal(paid?.reviewChannel, "unknown");
+  assert.equal(paid?.receipt?.registeredUnits, "4.000");
+  const corrected = prepare([input[0], input[1], input[0]], enabled);
+  assert.equal(corrected.rows.find(r => r.receipt)?.reviewChannel, "tef");
+  assert.equal(compareOniiDailySnapshots(initial.snapshot, corrected.snapshot).duplicates, 2);
+  assert.deepEqual(oniiImportPayload(initial.snapshot), oniiImportPayload(corrected.snapshot));
 });

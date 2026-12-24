@@ -1,6 +1,16 @@
 # Auditoria de visitas em paralelo · preparação, cobertura e sessões
 
-A configuração, os diagnósticos e a comparação de métricas são funções internas puras. O padrão é desligado. Não há rota, consumidor, cron, migração, nova captura, autorização de produção nem gravação de resultado neste PR. A ligação com os serviços da Cloud será feita separadamente. Não mudar o perfil da estação, o Agent, o terminal fiscal ou a análise que o lojista já recebe.
+O padrão é desligado. A comparação é interna e não cria captura, inferência, agendamento ou publicação. A integração com a Cloud é independente. O único ponto conectado ao serviço web é a importação diária Onii já existente, que pode manter uma indicação privada do formato da transação. Não alterar os perfis, a identidade fiscal ou a entrega habitual na ativação.
+
+### Canal opcional na mesma importação
+
+1. Conferir a versão da função existente, o vínculo ativo do módulo com a organização e o terminal, a câmera, o agente e a coluna homologada `Formato Transação`. Mudanças na base exigem autorização. Aplicar `20261224125900_onii_visit_channel.sql` em transação antes de ativar. O script bloqueia versões inesperadas da função e limita a espera por locks. A coluna admite NULL e não há atualização de históricos.
+2. Validar a produção da rota `sales-file-daily`. Sem opção ativa, o payload fiscal segue igual. Habilitar somente no módulo autorizado com `config.oniiVisitReview = {"version":1,"enabled":true}`. O servidor e a função de importação leem a opção no módulo. O arquivo não pode habilitá-la. A operação usa o mesmo envio, a mesma transação e a mesma RPC, sem uma leitura extra de vídeo.
+3. Na próxima importação normal, conferir a data fiscal, os totais de sucesso, os recibos, as outras situações e a cobertura do canal. Os fatos novos recebem `tef`, `ecommerce` ou `unknown`. Linhas discrepantes, formato ausente ou não reconhecido ficam sem classificação útil. Um fato já gravado mantém o valor anterior, inclusive NULL. Nunca reenviar a planilha para enriquecer o histórico.
+4. Usar o formato apenas para priorizar a revisão. TEF favorece a bancada. E-commerce exige olhar o percurso sem pressupor exposição do produto no caixa. Pendência, recusa, expiração e cancelamento são distintos. Uma pendência não inicia uma sequência de tentativas interrompidas.
+5. Para reverter, desligar a opção no módulo afetado e conferir o fluxo normal. Caso seja preciso restaurar a função anterior, revisar o script em `supabase/rollback/rollback_20261224125900_onii_visit_channel.sql` e aplicá-lo em nova mudança autorizada. Ele conserva a coluna e os dados. A retomada após esse rollback exige nova migration compatível com a coluna existente. Não reaplicar o script inicial.
+
+Verificações locais em `test/onii-visit-file.test.ts`, `test/onii-tolerant-import-postgres.test.ts` e `infra/visit-comparison/test-onii-screen.cjs` cobrem o desligamento, a importação, a repetição, o retorno à função anterior e os trechos de comparação.
 
 ## Por que separar a comparação
 
@@ -122,9 +132,11 @@ Na extração de MPEG-TS por pipe, o primeiro filtro seleciona o instante pedido
 
 ### Triagem por horário após a importação
 
-`infra/visit-comparison/onii-screen.sql` contém uma consulta interna de leitura, sem função exposta ou migração. Preencher os parâmetros do primeiro bloco com valores vinculados pelo operador autorizado. Usar os IDs de organização, local, módulo, filial, terminal, câmeras, Agents e perfis confirmados, o instante de ativação com fuso e a data local do dia a conferir. Deixar as duas vigências de bancada vazias quando não houver autorização comprovada. Não interpolar entrada livre, identificadores recebidos do cliente ou campos do relatório na consulta.
+`infra/visit-comparison/onii-screen.sql` contém uma consulta interna de leitura compatível com a base anterior e posterior à migration. Preencher os parâmetros do primeiro bloco com valores vinculados pelo operador autorizado. Usar os IDs de organização, local, módulo, filial, terminal, câmeras, Agents e perfis confirmados, o instante de ativação com fuso e a data local do dia a conferir. Deixar as duas vigências de bancada vazias quando não houver autorização comprovada. Não interpolar entrada livre, identificadores recebidos do cliente ou campos do relatório na consulta.
 
 - A consulta agrupa as sobreposições transitivas de intervalos semiabertos, com uma linha por grupo. Horários coincidentes são contexto. Uma gravação longa da bancada pode abranger duas aparições independentes na GERAL. Uma transação no intervalo entre elas pertence somente ao contexto do CAIXA.
+- O campo `trechos_com_registros` divide o grupo a cada mudança de cobertura dos eventos. Cada registro aparece em um único trecho semiaberto. Considerar o trecho ou seu total pai uma única vez. Ausência de trecho com registro não prova ausência de pessoa ou mercadoria. A coincidência nos dois ângulos não comprova continuidade de vídeo.
+- Os campos `tef` e `ecommerce` incluem tentativas. Para sucessos conciliados, usar `recibos_tef`, `recibos_ecommerce` e `recibos_sem_formato`. Canais sem cobertura permanecem nulos. Não somar uma tentativa a um recibo da mesma transação.
 - Só comparar dados de um arquivo do mesmo módulo e dia após o encerramento. O total comercial no horário exige conciliação de cada sucesso com o recibo, em milésimos e com multiplicidade das linhas. Uma quantidade comercial não informa sozinha quantas embalagens foram levadas.
 - A falta do arquivo, a concorrência ou uma evidência parcial não geram uma divergência automática. Os totais contextuais de um grupo ambíguo não atribuem compra a uma pessoa. A consulta não confirma cobertura fiscal, sincronismo, identidade ou quitação individual e não substitui `reviewOniiVisits`.
 
