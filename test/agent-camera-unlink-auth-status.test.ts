@@ -21,8 +21,10 @@ test("valid Agent + unlinked camera is a forbidden camera request, not a revoked
   assert.match(source, /const agent = await authenticateAgent\(request\)/);
   assert.match(source, /if \(!agent\) \{\s*if \(rejection\) rejection\.status = 401;\s*return null;/);
   assert.match(source, /if \(rejection\) rejection\.status = 403/);
-  assert.match(source, /if \(linkError \|\| !link\) return null/);
-  assert.match(source, /if \(cameraError \|\| !camera\) return null/);
+  assert.match(source, /data: link \} = await authLookup\(supabase/);
+  assert.match(source, /if \(!link\) return null/);
+  assert.match(source, /data: camera \} = await authLookup\(supabase/);
+  assert.match(source, /if \(!camera\) return null/);
   assert.match(source, /\.eq\("agent_id", agent\.id\)/);
   assert.match(source, /\.eq\("enabled", true\)/);
   assert.match(source, /\.eq\("site_id", agent\.siteId\)/);

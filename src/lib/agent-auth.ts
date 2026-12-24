@@ -1,3 +1,4 @@
+import { AgentAuthUnavailable, authLookup, installationNonceClaim } from "@/src/lib/agent-auth-availability";
 import { androidConventionalEnabled, androidConventionalPathAllowed, androidPathAllowed, androidPilotEnabled, validAndroidAuthorization } from "@/src/lib/android-agent-policy";
 import { readAgentInstallation } from "./agent-installation-read";
 import type { NextRequest } from "next/server";
@@ -29,27 +30,27 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
   try {
     tokenHash = hashAgentToken(token);
   } catch {
-    return null;
+    throw new AgentAuthUnavailable();
   }
 
   const supabase = createAdminClient();
-  const { data, error } = await supabase
+  const { data } = await authLookup(supabase
     .from("agents")
     .select("id,organization_id,site_id,name,version,platform,metadata,android_private,android_conventional,installation:agent_installation_keys!agent_installation_keys_agent_id_fkey(agent_id,key_id,public_key_pem,installation_platform,android_authorization_id)")
     .eq("agent_token_hash", tokenHash)
     .neq("status", "disabled")
-    .maybeSingle();
+    .maybeSingle());
 
-  if (error || !data) return null;
+  if (!data) return null;
 
   // A política NÃO vem do cliente ou de metadata/version. Uma chave registrada
   // pelo serviço obriga prova criptográfica em todas as rotas, inclusive GET.
   // Legacy 1.0.3 permanece compatível enquanto não existir chave registrada.
   const installation = await readAgentInstallation(data, async () =>
-    supabase.from("agent_installation_keys")
+    authLookup(supabase.from("agent_installation_keys")
       .select("agent_id,key_id,public_key_pem,installation_platform,android_authorization_id")
       .eq("agent_id", data.id)
-      .maybeSingle()
+      .maybeSingle())
   );
   if (installation === undefined) return null;
 
@@ -64,13 +65,13 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
   // The marker is on a service-owned immutable key row, never agent telemetry.
   if (installation?.installation_platform === "android") {
     if (!androidPilotEnabled() || !androidPathAllowed(path)) return null;
-    const { data: policy, error: policyError } = await supabase.from("android_agent_project_authorizations")
+    const { data: policy } = await authLookup(supabase.from("android_agent_project_authorizations")
       .select("id,organization_id,site_id,enabled,expires_at,maximum_cameras,camera_ids,second_camera_validated_at")
-      .eq("id", installation.android_authorization_id).maybeSingle();
-    if (policyError || !policy || policy.organization_id !== data.organization_id || policy.site_id !== data.site_id || !validAndroidAuthorization(policy)) return null;
-    const { data: scopedCameras, error: cameraScopeError } = await supabase.from("cameras").select("id")
-      .in("id", policy.camera_ids).eq("organization_id", data.organization_id).eq("site_id", data.site_id);
-    if (cameraScopeError || !scopedCameras || scopedCameras.length !== policy.camera_ids.length) return null;
+      .eq("id", installation.android_authorization_id).maybeSingle());
+    if (!policy || policy.organization_id !== data.organization_id || policy.site_id !== data.site_id || !validAndroidAuthorization(policy)) return null;
+    const { data: scopedCameras } = await authLookup(supabase.from("cameras").select("id")
+      .in("id", policy.camera_ids).eq("organization_id", data.organization_id).eq("site_id", data.site_id));
+    if (!scopedCameras || scopedCameras.length !== policy.camera_ids.length) return null;
     androidAuthorization = {
       id: String(policy.id), maximumCameras: Number(policy.maximum_cameras),
       cameraIds: policy.camera_ids as string[], expiresAt: String(policy.expires_at),
@@ -78,6 +79,7 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
   }
 
   if (installation) {
+    const claim = installationNonceClaim(supabase);
     const allowed = await verifyInstallationHttpRequest(
       request,
       {
@@ -85,19 +87,10 @@ export async function authenticateAgent(request: NextRequest): Promise<Authentic
         keyId: String(installation.key_id),
         publicKeyPem: String(installation.public_key_pem),
       },
-      async (agentId, nonce, timestampMs) => {
-        const { error: nonceError } = await supabase
-          .from("agent_installation_nonces")
-          .insert({
-            agent_id: agentId,
-            nonce,
-            timestamp_ms: timestampMs,
-          });
-        // UNIQUE(agent_id,nonce) torna a rejeição de replay atômica.
-        return !nonceError;
-      },
+      claim.consume,
       androidAuthorization || conventional ? {maxBodyBytes:4*1024*1024,maxReadMs:10000} : {},
     );
+    if (claim.unavailable) throw new AgentAuthUnavailable();
     if (!allowed) return null;
   }
 

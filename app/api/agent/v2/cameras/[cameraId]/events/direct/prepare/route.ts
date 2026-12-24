@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { measured } from "@/src/lib/origin-meter-5a";
 import { NextResponse,type NextRequest } from "next/server";
 import { z } from "zod";
@@ -18,7 +19,8 @@ async function handleMeasured(request:NextRequest,context:{params:Promise<{camer
  const {cameraId}=await context.params;
  if(!z.string().uuid().safeParse(cameraId).success)return reply({ok:false,error:"invalid_camera_id"},400);
  const rejection={status:401 as 401|403};
- const auth=await authenticateAgentCamera(request,cameraId,rejection);
+ const auth=await authenticateAgentCamera(request,cameraId,rejection).catch(agentAuthFailure);
+ if (auth instanceof Response) return auth;
  if(!auth)return reply({ok:false,error:"invalid_agent_camera"},rejection.status);
  try{
   const manifest=DirectEventSubmissionSchema.safeParse(await readBoundedDirectJson(request));

@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -30,7 +31,8 @@ export async function POST(request: NextRequest) {
     return closed();
   }
 
-  const agent = await authenticateAgent(request);
+  const agent = await authenticateAgent(request).catch(agentAuthFailure);
+  if (agent instanceof Response) return agent;
   if (!agent) {
     return NextResponse.json(
       { ok: false, error: "invalid_agent_token" },

@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import {
   NextResponse,
   type NextRequest,
@@ -91,7 +92,8 @@ export async function POST(
   }
 
   const authRejection = { status: 401 as 401 | 403 };
-  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection);
+  const authenticated = await authenticateAgentCamera(request, cameraId, authRejection).catch(agentAuthFailure);
+  if (authenticated instanceof Response) return authenticated;
 
   if (!authenticated) {
     return NextResponse.json(

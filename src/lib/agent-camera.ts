@@ -1,3 +1,4 @@
+import { authLookup } from "@/src/lib/agent-auth-availability";
 import type { NextRequest } from "next/server";
 import {
   authenticateAgent,
@@ -59,17 +60,17 @@ export async function authenticateAgentCamera(
 
   const supabase = createAdminClient();
 
-  const { data: link, error: linkError } = await supabase
+  const { data: link } = await authLookup(supabase
     .from("agent_cameras")
     .select("camera_id")
     .eq("agent_id", agent.id)
     .eq("camera_id", cameraId)
     .eq("enabled", true)
-    .maybeSingle();
+    .maybeSingle());
 
-  if (linkError || !link) return null;
+  if (!link) return null;
 
-  const { data: camera, error: cameraError } = await supabase
+  const { data: camera } = await authLookup(supabase
     .from("cameras")
     .select(
       "id,name,organization_id,site_id,status,analysis_plan_code,visual_state_enabled,short_memory_enabled,short_memory_window_minutes,continuity_min_similarity,intelligence_mode,scene_density,multi_entity_enabled,vehicle_memory_enabled,complexity_routing_enabled,verification_enabled,complexity_strong_threshold,verification_threshold,vehicle_memory_window_minutes,vehicle_similarity_threshold",
@@ -77,16 +78,16 @@ export async function authenticateAgentCamera(
     .eq("id", cameraId)
     .eq("organization_id", agent.organizationId)
     .eq("site_id", agent.siteId)
-    .maybeSingle();
+    .maybeSingle());
 
-  if (cameraError || !camera) return null;
+  if (!camera) return null;
 
-  const { data: entitlement } = await supabase
+  const { data: entitlement } = await authLookup(supabase
     .from("camera_entitlements")
     .select("plan_code,monitoring_allowed")
     .eq("organization_id", agent.organizationId)
     .eq("camera_id", cameraId)
-    .maybeSingle();
+    .maybeSingle());
 
   const effectivePlan =
     entitlement?.plan_code ?? camera.analysis_plan_code;

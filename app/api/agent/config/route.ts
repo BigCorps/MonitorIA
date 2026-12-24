@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { rtmpQueueEmpty } from "@/src/lib/agent-rtmp-poll";
 import { measured, markOutcome } from "@/src/lib/origin-meter-5a";
 import { conditionalConfigHeaders } from "@/src/lib/agent-config-validator";
@@ -242,7 +243,8 @@ export async function GET(request: NextRequest) {
 }
 
 async function handleMeasured(request: NextRequest) {
-  const agent = await authenticateAgent(request);
+  const agent = await authenticateAgent(request).catch(agentAuthFailure);
+  if (agent instanceof Response) return agent;
   if (!agent) {
     return NextResponse.json(
       { ok: false, error: "invalid_agent_token" },

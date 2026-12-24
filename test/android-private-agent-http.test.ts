@@ -63,6 +63,27 @@ test("Android HTTP auth enforces authoritative platform, project, camera, PoP, r
     process.env.MONITORIA_ANDROID_PRIVATE_AGENT_ENABLED="true";
     assert.equal((await authenticateAgent(request()))?.androidAuthorization?.maximumCameras,1);
     const sessionPath=`/api/agent/cameras/${own}/session`;
+    const healthy = globalThis.fetch;
+    const attempt = () => cameraSession(post(sessionPath,{action:"start"}),{params:Promise.resolve({cameraId:own})});
+    for (const failed of ["android_agent_project_authorizations", "cameras/in", "agent_cameras", "cameras/eq", "camera_entitlements"]) {
+      globalThis.fetch = async (input, init) => {
+        const req = new Request(input, init);
+        const url = new URL(req.url);
+        const [table, operator] = failed.split("/");
+        if (url.pathname.endsWith("/" + table) && (!operator || url.searchParams.get("id")?.startsWith(operator + "."))) {
+          return new Response("unavailable", {status: 522});
+        }
+        return healthy(req);
+      };
+      const response = await attempt();
+      assert.equal(response.status, 503, failed);
+      assert.equal(response.headers.get("retry-after"), "30");
+    }
+    globalThis.fetch = healthy;
+    await db.exec("UPDATE agent_cameras SET enabled=false");
+    assert.equal((await attempt()).status, 403, "a genuinely disabled link is forbidden");
+    await db.exec("UPDATE agent_cameras SET enabled=true");
+    assert.equal((await db.query("SELECT * FROM capture_sessions")).rows.length, 0);
     const started=await cameraSession(post(sessionPath,{action:"start",metadata:{platform:"android",version:"0.1.0-private"}}),{params:Promise.resolve({cameraId:own})});assert.equal(started.status,200,trace.join("\n"));
     const startedBody=await started.json();assert.match(startedBody.sessionId,/^[a-f0-9-]{36}$/);
     assert.equal((await db.query<{n:number}>("SELECT count(*)::int AS n FROM capture_sessions WHERE id=$1 AND agent_id=$2 AND camera_id=$3",[startedBody.sessionId,agentId,own])).rows[0].n,1,"Android must use the server-confirmed capture_session, not an invented local UUID");

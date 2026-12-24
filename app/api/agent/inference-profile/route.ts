@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { measured } from "@/src/lib/origin-meter-5a";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -23,7 +24,8 @@ async function handleMeasured(request: NextRequest) {
   if (process.env.MONITORIA_ORDINARY_PROFILE_SYNC !== "1") {
     return reply({ ok: false, error: "profile_sync_disabled" }, 404);
   }
-  const agent = await authenticateAgent(request);
+  const agent = await authenticateAgent(request).catch(agentAuthFailure);
+  if (agent instanceof Response) return agent;
   if (!agent) return reply({ ok: false, error: "invalid_agent_token" }, 401);
   // Initial consumer is the Linux ordinary-event pilot, not a fiscal or Android worker.
   if (agent.platform !== "linux" || agent.androidMode) return reply({ ok: false, error: "scope_changed" }, 403);

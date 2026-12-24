@@ -1,3 +1,4 @@
+import { installationNonceClaim, unavailableAgentResponse } from "@/src/lib/agent-auth-availability";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { hashAgentToken } from "@/src/lib/agent-security";
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
   try {
     tokenHash = hashAgentToken(token);
   } catch {
-    return reject("unauthorized", 401);
+    return unavailableAgentResponse();
   }
   const admin = createAdminClient();
   const { data: agent, error: agentError } = await admin.from("agents")
@@ -49,7 +50,8 @@ export async function POST(request: NextRequest) {
     .eq("agent_token_hash", tokenHash)
     .neq("status", "disabled")
     .maybeSingle();
-  if (agentError || !agent) return reject("unauthorized", 401);
+  if (agentError) return unavailableAgentResponse();
+  if (!agent) return reject("unauthorized", 401);
 
   const signedRequest = request.clone();
   let input: z.infer<typeof RecoverySchema>;
@@ -94,17 +96,14 @@ export async function POST(request: NextRequest) {
     if (!grant) return reject("recovery_not_authorized", 403);
   }
 
+  const claim = installationNonceClaim(admin);
   const verified = await verifyInstallationHttpRequest(
     signedRequest,
     { agentId: String(agent.id), keyId: input.keyId, publicKeyPem: input.publicKeyPem },
-    async (agentId, nonce, timestampMs) => {
-      const { error } = await admin.from("agent_installation_nonces").insert({
-        agent_id: agentId, nonce, timestamp_ms: timestampMs,
-      });
-      return !error;
-    },
+    claim.consume,
     { maxBodyBytes: 4096 },
   );
+  if (claim.unavailable) return unavailableAgentResponse();
   if (!verified) return reject("invalid_recovery_proof", 401);
   if (alreadyRotated)
     return NextResponse.json({ ok: true, recovered: true }, { headers: noStore });

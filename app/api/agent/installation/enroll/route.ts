@@ -1,3 +1,4 @@
+import { agentAuthFailure, installationNonceClaim, unavailableAgentResponse } from "@/src/lib/agent-auth-availability";
 import { isAgentAllowedV104Enrollment, isAssistedSyndataInstallation } from "@/src/lib/agent-installation-rollout";
 import { hasSyndataAssistedSetup } from "@/src/lib/syndata-pilot-setup";
 import { NextResponse, type NextRequest } from "next/server";
@@ -23,7 +24,8 @@ const EnrollSchema = z.object({
  * Não fazer rollout sem avaliação do risco residual de bearer exfiltrado.
  */
 export async function POST(request: NextRequest) {
-  const agent = await authenticateAgent(request);
+  const agent = await authenticateAgent(request).catch(agentAuthFailure);
+  if (agent instanceof Response) return agent;
   if (!agent) return NextResponse.json(
     { ok: false, error: "unauthorized" },
     { status: 401, headers: { "Cache-Control": "no-store" } },
@@ -96,19 +98,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const claim = installationNonceClaim(admin);
   const verified = await verifyInstallationHttpRequest(
     signedRequest,
     { agentId: agent.id, keyId: input.keyId, publicKeyPem: input.publicKeyPem },
-    async (agentId, nonce, timestampMs) => {
-      const { error } = await admin.from("agent_installation_nonces").insert({
-        agent_id: agentId,
-        nonce,
-        timestamp_ms: timestampMs,
-      });
-      return !error;
-    },
+    claim.consume,
     { maxBodyBytes: 4 * 1024 },
   );
+  if (claim.unavailable) return unavailableAgentResponse();
   if (!verified) return NextResponse.json(
     { ok: false, error: "invalid_installation_proof" },
     { status: 401, headers: { "Cache-Control": "no-store" } },

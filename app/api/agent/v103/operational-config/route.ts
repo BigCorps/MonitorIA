@@ -1,3 +1,4 @@
+import { agentAuthFailure } from "@/src/lib/agent-auth-availability";
 import { measured } from "@/src/lib/origin-meter-5a";
 import {
   NextResponse,
@@ -63,7 +64,8 @@ async function handleMeasured(
   request: NextRequest,
 ) {
   const agent =
-    await authenticateAgent(request);
+    await authenticateAgent(request).catch(agentAuthFailure);
+  if (agent instanceof Response) return agent;
 
   if (!agent) {
     return NextResponse.json(
