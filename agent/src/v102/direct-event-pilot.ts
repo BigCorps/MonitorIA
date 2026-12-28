@@ -9,14 +9,16 @@ type Envelope={eventId:string;sessionId:string|null;startedAt:string;endedAt:str
 type RequestJson=(path:string,body:unknown,timeoutMs:number)=>Promise<unknown>;
 
 export function directEventPilotScope(cameraId:string,baseUrl:string,platform=process.platform,env:Record<string,string|undefined>=process.env,now=Date.now()):Scope|null{
- if(platform!=="linux"||baseUrl!=="https://monitoria.cam")return null;
- const pilot=localExpiringPilot(cameraId,env,now);
+ if((platform!=="linux"&&platform!=="win32")||baseUrl!=="https://monitoria.cam")return null;
+ const windows=platform==="win32";
+ const pilot=windows?null:localExpiringPilot(cameraId,env,now);
  if(pilot)return pilot;
  // Local opt-in only: the backend must separately authorize the exact
  // camera/installation in its revocable production scope table.
- if(env.MONITORIA_DIRECT_EVENT_PRODUCTION_ENABLED==="1"){
+ const prefix=windows?"MONITORIA_DIRECT_EVENT_WINDOWS":"MONITORIA_DIRECT_EVENT_PRODUCTION";
+ if(env[prefix+"_ENABLED"]==="1"){
   try{
-   const raw=env.MONITORIA_DIRECT_EVENT_PRODUCTION_SCOPES??"";
+   const raw=env[prefix+"_SCOPES"]??"";
    if(raw.length>16384)return null;
    const scopes:unknown=JSON.parse(raw);
    if(!Array.isArray(scopes)||scopes.length<1||scopes.length>64)return null;
@@ -25,7 +27,8 @@ export function directEventPilotScope(cameraId:string,baseUrl:string,platform=pr
     if(!v||Object.keys(v).sort().join(",")!=="agentId,cameraId,organizationId,storageOrigin"||
        ![v.organizationId,v.agentId,v.cameraId].every(x=>typeof x==="string"&&uuid.test(x))||typeof v.storageOrigin!=="string")return null;
     const origin=new URL(v.storageOrigin),id=v.cameraId.toLowerCase();
-    if(origin.protocol!=="https:"||origin.origin!==v.storageOrigin||seen.has(id))return null;
+    if(origin.protocol!=="https:"||origin.origin!==v.storageOrigin||
+       (windows&&origin.origin!=="https://xwejfayeackbrilipgrj.supabase.co")||seen.has(id))return null;
     seen.add(id);
     if(v.cameraId===cameraId)match=v as Scope;
    }
