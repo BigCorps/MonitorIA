@@ -386,3 +386,13 @@ jobs:
           gh release download $tag --repo BigCorps/MonitorIA --pattern $filename --dir downloaded-package
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash "downloaded-package\$filename" -Algorithm SHA256).Hash.ToLower() -ne $hash) { throw "Uploaded package roundtrip mismatch" }
           "Private draft preserved: $tag; source $env:GITHUB_SHA; SHA256 $hash" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+  linux-integration-preview:
+    if: github.repository == 'BigCorps/MonitorIA' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/dreams-pdv-linux-temporal-parity'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-linux-pdv-preview.yml
+    with:
+      expected_source_sha: ${{ inputs.expected_source_sha }}
+      acknowledge_actions_costs: ${{ inputs.acknowledge_actions_costs }}
+      publish_private_draft: ${{ inputs.publish_draft }}

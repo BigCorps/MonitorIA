@@ -18,6 +18,8 @@ export type RemoteCamera = {
   integrationCaptureAssignment?: unknown;
   /** Authorized polygon from the same authenticated configuration response. */
   integrationCaptureZone?: unknown;
+  /** Linux per-zone assignments from authenticated server config; other platforms ignore. */
+  integrationCaptures?: unknown;
   id: string;
   name: string;
   description: string;
