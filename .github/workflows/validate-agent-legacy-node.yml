@@ -1,0 +1,125 @@
+name: Validate isolated MonitorIA Node.js legacy Windows fallback
+
+on:
+  pull_request:
+    paths:
+      - "compat/windows-legacy/**"
+      - ".github/workflows/validate-agent-legacy-node.yml"
+      - "agent/src/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  node-legacy:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/agent-106-legacy-cpu-node-fallback'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies and check Agent TypeScript
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npx tsc --noEmit -p agent/tsconfig.json
+          if ($LASTEXITCODE -ne 0) { throw 'Agent TypeScript check failed' }
+
+      - name: Bundle the unchanged Agent 1.0.6 entrypoint for Node 22
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path compat/windows-legacy/dist | Out-Null
+          & .\node_modules\.bin\esbuild.cmd agent/src/index-v106.ts --bundle --platform=node --format=esm --target=node22 --outfile=compat/windows-legacy/dist/monitoria-agent-node.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Node ESM bundling failed' }
+          & node compat/windows-legacy/dist/monitoria-agent-node.mjs self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Node 22 self-test failed' }
+          $result = & node compat/windows-legacy/dist/monitoria-agent-node.mjs self-test 2>&1 | Out-String
+          if ($result -notmatch 'v1\.0\.6 aprovado') { throw "Core did not report 1.0.6: $result" }
+
+      - name: Download and verify pristine official Node Windows x64 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (& node -p 'process.version').Trim()
+          if ($version -notmatch '^v22\.') { throw "Unexpected Node version $version" }
+          $file = "node-$version-win-x64.zip"
+          $url = "https://nodejs.org/dist/$version"
+          Invoke-WebRequest "$url/SHASUMS256.txt" -OutFile "$env:RUNNER_TEMP\SHASUMS256.txt"
+          $line = (Get-Content "$env:RUNNER_TEMP\SHASUMS256.txt" | Where-Object { $_ -match "^[a-fA-F0-9]{64}  $([regex]::Escape($file))$" } | Select-Object -First 1)
+          if (-not $line) { throw 'Official Node checksum entry not found' }
+          $expected = ($line -split '\s+')[0].ToLowerInvariant()
+          Invoke-WebRequest "$url/$file" -OutFile "$env:RUNNER_TEMP\$file"
+          $actual = (Get-FileHash "$env:RUNNER_TEMP\$file" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw 'Node Windows zip SHA256 mismatch' }
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\$file" -DestinationPath "$env:RUNNER_TEMP\node-extract"
+          $originalExe = Join-Path "$env:RUNNER_TEMP\node-extract\node-$version-win-x64" 'node.exe'
+          if (-not (Test-Path $originalExe)) { throw 'Official node.exe missing' }
+          $sig = Get-AuthenticodeSignature -LiteralPath $originalExe
+          if ($sig.Status -ne 'Valid') { throw "Official Node signature not valid: $($sig.Status)" }
+          New-Item -ItemType Directory -Force -Path compat/windows-legacy/dist/package | Out-Null
+          Copy-Item $originalExe compat/windows-legacy/dist/package/node.exe
+          Copy-Item compat/windows-legacy/dist/monitoria-agent-node.mjs compat/windows-legacy/dist/package/
+          Copy-Item compat/windows-legacy/install-compat.ps1 compat/windows-legacy/dist/package/
+          Copy-Item compat/windows-legacy/rollback-compat.ps1 compat/windows-legacy/dist/package/
+          & compat/windows-legacy/dist/package/node.exe compat/windows-legacy/dist/package/monitoria-agent-node.mjs self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Portable Node self-test failed' }
+          "NODE_VERSION=$version" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Windows service smoke test using genuine signed 1.0.6 installation
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download agent-v1.0.6 --repo BigCorps/MonitorIA-Downloads --pattern MonitorIA-Setup.exe --output "$env:RUNNER_TEMP\official-monitoria-setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Official public 1.0.6 installer unavailable' }
+          $installer = "$env:RUNNER_TEMP\official-monitoria-setup.exe"
+          $sig = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($sig.Status -ne 'Valid') { throw 'Official installer signature invalid' }
+          $p = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Official 1.0.6 setup failed: $($p.ExitCode)" }
+          $service = Get-Service -Name MonitorIAAgent -ErrorAction Stop
+          if ($service.Status -ne 'Stopped') { Stop-Service -Name MonitorIAAgent -ErrorAction Stop }
+          $root = Join-Path $env:ProgramData 'MonitorIA'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          $sentinel = Join-Path $root 'legacy-fallback-ci-preservation.txt'
+          'not-to-be-deleted' | Set-Content -LiteralPath $sentinel
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File compat/windows-legacy/dist/package/install-compat.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Node service compatibility install failed' }
+          if ((Get-Service MonitorIAAgent).Status -ne 'Running') { throw 'Node service did not remain running' }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File compat/windows-legacy/dist/package/rollback-compat.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'XML rollback failed' }
+          if (-not (Test-Path -LiteralPath $sentinel)) { throw 'The installed Agent local data was not preserved' }
+          if (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'MonitorIA\monitoria-service.xml.bun106.bak')) {
+            throw 'Rollback left an unclaimed backup'
+          }
+          Write-Host 'WinSW install, service start, diagnose, rollback, and local state preservation passed.'
+
+      - name: Create immutable pilot-only archive with SHA256
+        shell: pwsh
+        run: |
+          Compress-Archive -Path compat/windows-legacy/dist/package/* -DestinationPath compat/windows-legacy/dist/MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip -Force
+          $hash = (Get-FileHash compat/windows-legacy/dist/MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip" | Set-Content compat/windows-legacy/dist/SHA256SUMS.txt
+          "Node: $env:NODE_VERSION; pilot-only, no release, no signing of application JS, official Node signed" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          "SHA256: $hash" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: Publish draft in PRIVATE MonitorIA repository (no public download change)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "agent-v106-node22-legacy-busybee-$($env:GITHUB_SHA.Substring(0,12))"
+          $zip = 'compat/windows-legacy/dist/MonitorIA-1.0.6-Windows-legacy-NODE-PILOT.zip'
+          $hashes = 'compat/windows-legacy/dist/SHA256SUMS.txt'
+          gh release create $tag $zip $hashes --repo BigCorps/MonitorIA --target $env:GITHUB_SHA --draft --prerelease --title 'MonitorIA 1.0.6 Node Windows legacy - PRIVATE PILOT' --notes 'EXPERIMENTAL - Windows legacy CPU compatibility for Busy Bee only. Node22 runtime from official nodejs.org SHA256 + Authenticode verified. Service installation & rollback tested on CI Windows; real non-AVX CPU and real camera NOT yet homologated. Do not distribute publicly or merge into official release.'
+          if ($LASTEXITCODE -ne 0) { throw 'Private draft release upload failed; no public release is available' }
+          Write-Host "Private draft release created: $tag"
