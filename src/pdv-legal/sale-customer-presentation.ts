@@ -3,10 +3,11 @@ import type {PdvMonitoringSale} from "./monitoring-sales";
 import type {PdvSaleVisualInfo} from "./sale-visual-evidence";
 
 export type SaleCardState="processing"|"compatible"|"difference"|"unverified"|"review_estimate";
-export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registeredUnits"|"cancelledUnits"|"hasPaymentRecord"|"isReversed"|"receivedAt"|"fiscalDetails">,visual?:Pick<PdvSaleVisualInfo,"status"|"videoStatus"|"comparison"|"localPreview"|"reviewPending">,now=Date.now()){
+export function saleCustomerPresentation(sale:Pick<PdvMonitoringSale,"registeredUnits"|"cancelledUnits"|"hasPaymentRecord"|"isReversed"|"receivedAt"|"fiscalDetails"|"localReceipt">,visual?:Pick<PdvSaleVisualInfo,"status"|"videoStatus"|"comparison"|"localPreview"|"reviewPending">,now=Date.now()){
  const comparable=fiscalUnitsComparable(sale.fiscalDetails);
  const sold=!comparable?null:sale.hasPaymentRecord===true&&!sale.isReversed?sale.registeredUnits:sale.hasPaymentRecord===false&&!sale.isReversed&&sale.registeredUnits===0?0:null;
- const make=(state:SaleCardState,title:string,found:number|null,summary:string)=>({state,title,sold,found,summary});
+ const onii=sale.localReceipt?.provider==="onii";
+ const make=(state:SaleCardState,title:string,found:number|null,summary:string)=>({state,title:onii&&state==="difference"?"Possível divergência":onii&&state==="compatible"?"Estimativa compatível":title,sold,found,summary});
  const pending=make("processing","Processando",null,"Aguardando a conclusão da conferência das imagens.");
  const estimateReview=(found:number|null,summary:string)=>make("review_estimate","Revisar estimativa",found,summary);
  const ordinary=comparable&&sale.hasPaymentRecord===true&&!sale.isReversed&&sale.cancelledUnits===0;
