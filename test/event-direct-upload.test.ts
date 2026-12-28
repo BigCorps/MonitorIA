@@ -55,3 +55,14 @@ test("production admission is explicitly enabled, exact authenticated Linux iden
  assert.equal(directAdmissionScope({...auth,agent:{...auth.agent,androidMode:"conventional"}},now,prod),null);
  assert.equal(directAdmissionScope(auth,now,{...prod,...env()})?.mode,"pilot");
 });
+
+test("5D.2 Windows requires two flags, proved install and approved release",()=>{
+ const windows={...auth,agent:{...auth.agent,platform:"win32",version:"1.1.0",installationProved:true}};
+ const prod={MONITORIA_EVENT_DIRECT_PRODUCTION_ENABLED:"1",MONITORIA_EVENT_DIRECT_WINDOWS_ENABLED:"1"};
+ assert.equal(directAdmissionScope(windows,now,prod)?.mode,"production");
+ for(const key of Object.keys(prod))assert.equal(directAdmissionScope(windows,now,{...prod,[key]:"0"}),null);
+ for(const changed of [{version:"1.0.9"},{installationProved:false},{organizationId:id(90)},{androidMode:"conventional" as const}]){
+  assert.equal(directAdmissionScope({...windows,agent:{...windows.agent,...changed}},now,prod),null);
+ }
+ assert.equal(directPilotScope(windows,true,now,env()),null);
+});
