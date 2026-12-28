@@ -104,15 +104,17 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   url:pdvSaleFrameHref(frame),
   label:labels[index]??("Imagem "+(index+1)),
  }));
- const contextVideos=visual?.videos.length?[]:await loadOniiContextVideos(org.id,sale);
- const videos:PdvMediaClip[]=(visual?.videos.length?visual.videos:contextVideos).map((video,index,list)=>{
+ const onii=sale.localReceipt?.provider==="onii";
+ const fiscalVideos=visual?.videos??[];
+ const contextVideos=onii?await loadOniiContextVideos(org.id,sale,fiscalVideos):[];
+ const videos:PdvMediaClip[]=[...fiscalVideos,...contextVideos].map((video,index)=>{
   const url=video.saleClipId?"/api/pdv/sale-clips/"+video.saleClipId:
    "/api/storage-assets/"+video.assetId;
   return {
    id:video.saleClipId??video.assetId,
    url,
    downloadUrl:url+"?download=1",
-   label:contextVideos.length||video.contextOnly?"Gravação do horário informado":list.length>1?"Vídeo da venda · trecho "+(index+1)+" de "+list.length:"Vídeo do atendimento",
+   label:video.contextOnly?(video.saleClipId?"Janela compartilhada":"Contexto do caixa")+" · "+fmt(video.startedAt)+" a "+fmt(video.endedAt):onii?"Janela fiscal estimada · "+fmt(video.startedAt)+" a "+fmt(video.endedAt):fiscalVideos.length>1?"Vídeo da venda · trecho "+(index+1)+" de "+fiscalVideos.length:"Vídeo do atendimento",
   };
  });
  const duration=sale.openedAt?
@@ -148,10 +150,10 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     </div>
     <div className={styles.stats}>
      <div><span>{sale.hasPaymentRecord===true&&!sale.isReversed?"Produtos efetivamente vendidos":"Produtos registrados no caixa"}</span><strong>{fiscalQuantityLabel(sale.fiscalDetails)??units(sale.registeredUnits)}</strong></div>
-     <div><span>Produtos cancelados</span><strong>{sale.localReceipt?.provider==="onii"?"—":fiscalQuantityLabel(sale.fiscalDetails,true)??units(sale.cancelledUnits)}</strong></div>
+     <div><span>Produtos cancelados</span><strong>{onii?"Não informado":fiscalQuantityLabel(sale.fiscalDetails,true)??units(sale.cancelledUnits)}</strong></div>
      <div><span>Valor informado</span><strong>{total}</strong></div>
-     <div><span>Produtos encontrados</span><strong>{presentation.found===null?"—":units(presentation.found)}</strong></div>
-     <div><span>Vídeo</span><strong>{videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
+     <div><span>{onii?"Possíveis produtos observados":"Produtos encontrados"}</span><strong>{presentation.found===null?"—":units(presentation.found)}</strong></div>
+     <div><span>Vídeo</span><strong>{onii&&videos.length?(fiscalVideos.length?"Janela estimada":"Só contexto"):videos.length?"Sim":visual?.videoStatus==="incomplete"?"Incompleto":"Pendente"}</strong></div>
     </div>
    </section>
 
@@ -159,7 +161,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     <div className={styles.sectionHeading}>
      <div><span>CONFERÊNCIA AUTOMÁTICA</span><h2><SaleStatusIndicator state={presentation.state} title={presentation.title}/></h2></div>
     </div>
-    <p><strong>Vendidos: {sale.hasPaymentRecord===true&&!sale.isReversed?fiscalQuantityLabel(sale.fiscalDetails)??(presentation.sold===null?"—":units(presentation.sold)):presentation.sold===null?"—":units(presentation.sold)} · Encontrados: {presentation.found===null?"—":units(presentation.found)}</strong></p>
+    <p><strong>Vendidos: {sale.hasPaymentRecord===true&&!sale.isReversed?fiscalQuantityLabel(sale.fiscalDetails)??(presentation.sold===null?"—":units(presentation.sold)):presentation.sold===null?"—":units(presentation.sold)} · {onii?"Possíveis observados":"Encontrados"}: {presentation.found===null?"—":units(presentation.found)}</strong></p>
     <p>{presentation.summary}</p>
    </section>
 
@@ -173,7 +175,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     {!videos.length?<p className={styles.footnote}>{visual?.videoStatus==="incomplete"
       ?"A gravação desta venda não ficou completa. O registro fiscal continua preservado."
       :"O vídeo desta venda está sendo preparado. Acompanhe esta página para consultar a gravação."}</p>:null}
-    {sale.localReceipt?.provider==="onii"&&videos.length>0?<p className={styles.caution}>O horário do Onii é o horário informado pelo relatório. A janela do vídeo é estimada; confira a sequência antes de concluir uma divergência.</p>:null}
+    {sale.localReceipt?.provider==="onii"&&videos.length>0?<p className={styles.caution}>O relatório Onii não confirma o horário de conclusão do pagamento nem informa cancelamentos por item. A janela fiscal é estimada. Os trechos de contexto, quando disponíveis, são gravações próximas do mesmo caixa e podem incluir outros atendimentos. Não confirmam a quantidade desta venda; confira a sequência antes de concluir uma divergência.</p>:null}
     {visual?.shared?<p className={styles.caution}>
      Este registro contém imagens de um período compartilhado por outras vendas do mesmo caixa.
      Confira o horário e a gravação antes de relacionar movimentos ao cupom.
