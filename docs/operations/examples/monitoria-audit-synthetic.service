@@ -1,0 +1,39 @@
+[Unit]
+Description=MonitorIA synthetic OAuth audit lab
+After=network.target
+
+[Service]
+Type=simple
+User=monitoria-audit-lab
+Group=monitoria-audit-lab
+StateDirectory=monitoria-audit-synthetic
+StateDirectoryMode=0700
+UMask=0077
+LoadCredential=service.json:/etc/monitoria-audit-synthetic/service.json
+StandardInput=file:%d/service.json
+ExecStart=/usr/bin/python3 -B /opt/monitoria-audit-synthetic/video_audit_synthetic_service.py
+Restart=no
+RuntimeMaxSec=2h
+TimeoutStopSec=10s
+
+CPUQuota=15%
+MemoryMax=128M
+TasksMax=16
+LimitFSIZE=67108864
+LimitNOFILE=128
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

@@ -7,12 +7,15 @@ import os
 import re
 import tempfile
 import urllib.request
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+PRODUCTION_RESOURCE = "https://monitoria.cam/mcp/auditoria"
+OAUTH_SCOPE = "video_audit.read"
 STORAGE = "xwejfayeackbrilipgrj.supabase.co"
 
 
@@ -230,20 +233,24 @@ def obtain(call, root, agent, audit_id, camera, kind, item, download=direct_get,
 
 def mcp_session(bearer):
     """Optional adapter for a vault-injected *private* OAuth token, never an admin key."""
+    return _mcp_session(bearer, PRODUCTION_RESOURCE, urllib.request.build_opener(NoRedirect),
+                        {"get_evidence", "record_transfer", "transfer_summary"}, direct_storage=True)
+
+
+def _mcp_session(bearer, endpoint, opener, allowed_tools, *, direct_storage=False):
     if not re.fullmatch(r"va_[A-Za-z0-9_-]{43}", bearer):
         raise ValueError("private_oauth_required")
-    endpoint = "https://monitoria.cam/mcp/auditoria"
-    opener = urllib.request.build_opener(NoRedirect)
     version = "2025-06-18"
 
     def send(method, params, notice=False):
         payload = {"jsonrpc": "2.0", "method": method, "params": params}
         if not notice:
             payload["id"] = os.urandom(16).hex()
-        req = urllib.request.Request(endpoint, data=json.dumps(payload).encode(), headers={
-            "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-            "X-MonitorIA-Delivery": "direct-storage-v1",
-            "MCP-Protocol-Version": version, "Authorization": "Bearer "+bearer})
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                   "MCP-Protocol-Version": version, "Authorization": "Bearer "+bearer}
+        if direct_storage:
+            headers["X-MonitorIA-Delivery"] = "direct-storage-v1"
+        req = urllib.request.Request(endpoint, data=json.dumps(payload).encode(), headers=headers)
         try:
             with opener.open(req, timeout=60) as result:
                 if notice and result.status in (200, 202, 204):
@@ -266,7 +273,7 @@ def mcp_session(bearer):
     send("notifications/initialized", {}, notice=True)
 
     def call(tool, args):
-        if tool not in ("get_evidence", "record_transfer", "transfer_summary"):
+        if tool not in allowed_tools:
             raise ValueError("unknown_tool")
         reply = send("tools/call", {"name": tool, "arguments": args})
         if reply.get("isError"):
@@ -304,62 +311,75 @@ def record_visual(call, camera, kind, audit_id, item, path, observation, checkpo
         return note
 
 
-def rotating_session(client_id, client_secret, vault, *, clock=None):
-    """vault() is an exclusive transactional context yielding a mutable secret dict.
-    It must persist both tokens atomically on exit, before issuing any MCP calls.
-    Never retry a possibly consumed refresh token after transport failure.
-    """
-    import time
-    from urllib.parse import urlencode
-    now = clock or time.time
-    resource = "https://monitoria.cam/mcp/auditoria"
-    if not re.fullmatch(r"audit-[a-zA-Z0-9_-]{12,80}", client_id) or len(client_secret) < 32:
+def _exchange(resource, opener, client_id, client_secret, **grant):
+    data = urlencode(dict(client_id=client_id, client_secret=client_secret,
+                          resource=resource, **grant)).encode()
+    req = urllib.request.Request(resource+"/token", data=data)
+    try:
+        with opener.open(req, timeout=30) as response:
+            fresh = json.load(response)
+        if (fresh["scope"] != OAUTH_SCOPE or fresh["token_type"] != "Bearer"
+                or type(fresh["expires_in"]) is not int or not 0 < fresh["expires_in"] <= 3600
+                or not re.fullmatch(r"va_[A-Za-z0-9_-]{43}", fresh["access_token"])
+                or not re.fullmatch(r"vr_[A-Za-z0-9_-]{43}", fresh["refresh_token"])
+                or fresh["refresh_token"] == grant.get("refresh_token")):
+            raise ValueError("invalid_exchange")
+        return fresh
+    except Exception:
+        raise PermissionError("reauthorization_required") from None
+
+
+def _registration(client_id, client_secret):
+    if (not isinstance(client_id, str) or not re.fullmatch(r"audit-[a-zA-Z0-9_-]{12,80}", client_id)
+            or not isinstance(client_secret, str) or len(client_secret) < 32):
         raise ValueError("invalid_registration")
+
+
+def _rotating_session(client_id, client_secret, vault, *, resource, exchange, connect, clock):
+    _registration(client_id, client_secret)
     session = None
     current = None
 
     def call(tool, args):
         nonlocal current, session
-        with vault() as state:
-            if state.get("resource") != resource or state.get("client_id") != client_id:
-                raise PermissionError("invalid_audience")
-            if state.get("uncertain"):
-                raise PermissionError("reauthorization_required")
-            bearer = state["access_token"]
-            token = None
-            if state["expires_at"] <= now()+75:
-                token = state["refresh_token"]
-                if not re.fullmatch(r"vr_[A-Za-z0-9_-]{43}", token):
-                    raise PermissionError("invalid_refresh_token")
-                # Durable intent before network. A hard stop requires reauthorization,
-                # never a second redemption of an ambiguously consumed token.
-                state["uncertain"] = True
-        if token:
-            data = urlencode(dict(grant_type="refresh_token", client_id=client_id,
-                                  client_secret=client_secret, resource=resource,
-                                  refresh_token=token)).encode()
-            req = urllib.request.Request(resource+"/token", data=data)
-            start = now()
-            try:
-                with urllib.request.build_opener(NoRedirect).open(req, timeout=30) as r:
-                    fresh = json.load(r)
-                if (fresh["scope"] != "video_audit.read" or fresh["token_type"] != "Bearer"
-                        or not 0 < fresh["expires_in"] <= 3600
-                        or not re.fullmatch(r"va_[A-Za-z0-9_-]{43}", fresh["access_token"])
-                        or not re.fullmatch(r"vr_[A-Za-z0-9_-]{43}", fresh["refresh_token"])
-                        or fresh["refresh_token"] == token):
-                    raise ValueError("invalid_exchange")
-            except Exception:
-                raise PermissionError("reauthorization_required") from None
+        # The file vault serializes refresh across workers, including the network exchange.
+        with getattr(vault, "rotation", nullcontext)():
             with vault() as state:
-                if not state.get("uncertain") or state.get("refresh_token") != token:
-                    raise PermissionError("vault_changed")
-                bearer = fresh["access_token"]
-                state.update(access_token=bearer,refresh_token=fresh["refresh_token"],
-                             expires_at=start+fresh["expires_in"],uncertain=False)
+                if state.get("resource") != resource or state.get("client_id") != client_id:
+                    raise PermissionError("invalid_audience")
+                if state.get("uncertain"):
+                    raise PermissionError("reauthorization_required")
+                bearer = state["access_token"]
+                token = None
+                if state["expires_at"] <= clock()+75:
+                    token = state["refresh_token"]
+                    if not re.fullmatch(r"vr_[A-Za-z0-9_-]{43}", token):
+                        raise PermissionError("invalid_refresh_token")
+                    # Persist intent before network I/O. An ambiguous request is never replayed.
+                    state["uncertain"] = True
+            if token:
+                start = clock()
+                fresh = exchange(client_id, client_secret, grant_type="refresh_token", refresh_token=token)
+                with vault() as state:
+                    if not state.get("uncertain") or state.get("refresh_token") != token:
+                        raise PermissionError("vault_changed")
+                    bearer = fresh["access_token"]
+                    state.update(access_token=bearer, refresh_token=fresh["refresh_token"],
+                                 expires_at=start+fresh["expires_in"], uncertain=False)
         if current != bearer:
-            session = mcp_session(bearer)
+            session = connect(bearer)
             current = bearer
         return session(tool, args)
 
     return call
+
+
+def rotating_session(client_id, client_secret, vault, *, clock=None):
+    """Production entry point. The issuer, audience and MCP URL are immutable."""
+    import time
+
+    def exchange(id_, secret, **grant):
+        return _exchange(PRODUCTION_RESOURCE, urllib.request.build_opener(NoRedirect), id_, secret, **grant)
+
+    return _rotating_session(client_id, client_secret, vault, resource=PRODUCTION_RESOURCE,
+                             exchange=exchange, connect=mcp_session, clock=clock or time.time)
