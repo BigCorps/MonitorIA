@@ -1,0 +1,72 @@
+.layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 18px;
+}
+.content, .codeBox, .details {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+.content { padding: 22px; color: #cbd5e1; font-size: .91rem; line-height: 1.6; }
+.content p { margin: 0; }
+.content strong { color: #fff; }
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.address, .codeBox code {
+  overflow-wrap: anywhere;
+  user-select: all;
+  color: #d9f99d;
+}
+.button, .primary, .danger {
+  border-radius: 11px;
+  padding: 10px 14px;
+  min-height: 42px;
+  border: 1px solid #334155;
+  font: inherit;
+  font-size: .81rem;
+  font-weight: 750;
+  background: #0f172a;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+.primary { border-color: #bef264; color: #1a2e05; background: #bef264; }
+.danger { color: #fecaca; background: #fb71850c; border-color: #fb71854a; }
+.layout button:disabled { cursor: wait; opacity: .55; }
+.layout button:enabled:hover { filter: brightness(1.16); }
+.layout button:focus-visible { outline: 2px solid #bef264; outline-offset: 3px; }
+.codeBox {
+  background: #bef2640d;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid #bef2644d;
+  border-radius: 15px;
+  font-size: .8rem;
+}
+.codeBox code { font-size: 1rem; }
+.notice { color: #86efac; }
+.notice:empty { position: absolute; }
+.error { color: #fecaca; }
+.error a { text-decoration: underline; }
+.caption, .details { font-size: .81rem; color: #a8b8cf; line-height: 1.5; }
+.details { gap: 3px; font-variant-numeric: tabular-nums; }
+.list { margin: 0; padding: 0; list-style: none; }
+.list li { padding: 18px 22px; box-sizing: border-box; }
+.list li + li { border-top: 1px solid #ffffff13; }
+@media (max-width: 940px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .content, .list li { padding: 16px; }
+  .layout section > header { flex-wrap: wrap; gap: 10px; }
+}
