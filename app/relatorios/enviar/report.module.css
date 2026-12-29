@@ -1,0 +1,25 @@
+.page{background:radial-gradient(ellipse at top,#143c3c 0,transparent 56%),#071322;min-height:100dvh;display:grid;place-items:center;padding:36px 16px;color:#142d3c}
+.wrap{width:min(100%,530px);min-width:0}
+.brand{color:#fff;display:flex;gap:11px;align-items:center;font-size:1.13rem;font-weight:750;margin-bottom:21px}
+.brand span{background:#86efac;color:#052e2b;display:grid;place-items:center;width:38px;height:38px;border-radius:12px;font-weight:950}
+.card{background:white;border-radius:24px;box-shadow:0 18px 50px #0002;padding:clamp(22px,5vw,38px)}
+.eyebrow{color:#087564;font-size:.7rem;letter-spacing:.12em;font-weight:800}
+.card h1{margin:9px 0 12px;font-size:clamp(1.5rem,4.6vw,1.95rem);line-height:1.16;letter-spacing:-.04em}
+.card p{font-size:.93rem;line-height:1.55;color:#455d6d;margin:0}
+.form,.form label{display:grid;grid-template-columns:minmax(0,1fr);gap:21px}
+.form label{gap:8px;font-weight:650;font-size:.86rem}
+.form input,.form select{font:inherit;font-weight:400;font-size:1rem;background:#fff;border:1px solid #acbfca;color:#152d3f;border-radius:11px;padding:13px;width:100%;min-width:0}
+.primary{cursor:pointer;border:0;border-radius:12px;background:#086856;color:#fff;font:inherit;font-size:.95rem;font-weight:700;padding:15px}
+.primary:hover{background:#074f42}
+.primary:disabled{opacity:.55;cursor:not-allowed}
+.card :focus-visible{outline:3px solid #0ba991;outline-offset:3px}
+.error,.success{font-size:.89rem;border-radius:14px;padding:16px;line-height:1.5;overflow-wrap:anywhere}
+.error{background:#fff1ee;color:#982a16}
+.success{background:#e9faf2;color:#095847}
+.success p{font-size:.84rem;margin:4px 0}
+.success dl{margin:10px 0 0}
+.success dl>div{display:flex;justify-content:space-between;gap:8px;margin-top:3px}
+.success dd{font-weight:700;margin:0}
+.session{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;color:#536779;margin-top:22px;padding-top:18px;border-top:1px solid #dce6e8;font-size:.77rem}
+.session button,.card a{background:none;color:#086856;text-decoration:underline;font:inherit;padding:4px 0;border:none;cursor:pointer}
+.foot{color:#a8bbc7;font-size:.8rem;text-align:center;margin:22px 0 0}

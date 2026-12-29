@@ -6,6 +6,7 @@ import styles from "./admin.module.css";
 export type AdminSectionKey =
   | "overview"
   | "customers"
+  | "reports"
   | "finance"
   | "referrals"
   | "ai"
@@ -29,6 +30,7 @@ const NAV: Array<{
 }> = [
   { key: "overview", label: "Visão Geral", href: "/dashboard/admin", icon: "◫" },
   { key: "customers", label: "Clientes", href: "/dashboard/admin/customers", icon: "◎" },
+  { key: "reports", label: "Relatórios", href: "/dashboard/admin/relatorios", icon: "⇧" },
   { key: "referrals", label: "Indicações", href: "/dashboard/admin/indicacoes", icon: "↗" },
   { key: "finance", label: "Financeiro", href: "/dashboard/admin/finance", icon: "R$" },
   { key: "ai", label: "IA & custos", href: "/dashboard/admin/ai", icon: "✦" },
