@@ -6,14 +6,20 @@ import {loadLocalPdvCaptureGrants} from "@/src/pdv/local-receipt-clip-queue";
 import {consumeRateLimit} from "@/src/lib/rate-limit";
 import {planOniiArchiveWindows,ONII_SHARED_CONTEXT_CODE,ONII_SHARED_CONTEXT_SUMMARY} from "@/src/pdv/onii-archive-plan";
 import {oniiClosedArchiveDays,oniiDayWindow,validOniiDay} from "@/src/pdv/onii-daily-archive";
+import {handleRubiPairPublication,rubiPublicationConfig} from "@/src/pdv-legal/rubi-pair-publication-service";
+export const maxDuration=90;
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const tokenConfig=z.object({keyHash:z.string().regex(/^[0-9a-f]{64}$/),day:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),expiresAt:z.string().datetime({offset:true}),cameraId:z.string().uuid()}).strict();
 const archiveConfig=z.object({version:z.literal(1),keyHash:z.string().regex(/^[0-9a-f]{64}$/),firstDay:z.string().refine(validOniiDay),cameraId:z.string().uuid()}).strict();
 const saleId=z.string().regex(/^[a-f0-9]{24}$/i);
+const pairClip=z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/),byteSize:z.number().int().min(10000).max(100*1024*1024),durationSeconds:z.number().min(137).max(143)}).strict();
+const pairComplete=pairClip.extend({etag:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/)}).strict();
 const action=z.discriminatedUnion("action",[
  z.object({action:z.literal("claim"),saleId}).strict(),
+ z.object({action:z.literal("rubi_pair_prepare"),saleId,clips:z.tuple([pairClip,pairClip])}).strict(),
+ z.object({action:z.literal("rubi_pair_publish"),saleId,clips:z.tuple([pairComplete,pairComplete])}).strict(),
  z.object({action:z.literal("complete"),saleId,claimToken:z.string().uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/),byteSize:z.number().int().min(10000).max(100*1024*1024),durationSeconds:z.number().min(130).max(150)}).strict()
 ]);
 /** Dedicated capability, not an Agent or user credential. Online authorization
@@ -84,6 +90,16 @@ export async function GET(request:Request){
   }
   const planned=await loadWindows(auth);if(!planned)return reply({ok:false,error:"unavailable"},503);
   const {windows,receipts}=planned;
+  // The optional Rubi-only queue includes fiscal clips already ready in the
+  // legacy flow. The worker retains its own pair receipts; no fiscal row is changed.
+  const params=new URL(request.url).searchParams;
+  if(params.get("rubiPair")==="1"){
+   if(!auth.daily||!auth.day||!rubiPublicationConfig(grant))return reply({ok:false,error:"unavailable"},404);
+   const offset=params.get("offset")??"0";
+   if(!/^(?:0|[1-9][0-9]{0,4})$/.test(offset)||Number(offset)>10000)return reply({ok:false,error:"invalid"},400);
+   const at=Number(offset),jobs=windows.slice(at,at+32);
+   return reply({ok:true,jobs,nextOffset:at+jobs.length<windows.length?at+jobs.length:null});
+  }
   if(!windows.length)return reply({ok:true,jobs:[],ready:0,receipts,eligible:0});
   // Bound IN URL size independently of the number of fiscal rows in a day.
   const ready=new Set<string>();
@@ -104,6 +120,15 @@ export async function POST(request:Request){
   const v=parsed.data,{db,grant}=auth;
   const planned=await loadWindows(auth);if(!planned)return reply({ok:false,error:"unavailable"},503);
   const w=planned.windows.find(x=>x.saleId===v.saleId);if(!w)return reply({ok:false,error:"window_unavailable"},404);
+  if(v.action==="rubi_pair_prepare"||v.action==="rubi_pair_publish"){
+   if(!auth.daily||!auth.day||!rubiPublicationConfig(grant))return reply({ok:false,error:"unavailable"},404);
+   if(v.action==="rubi_pair_publish"){
+    const rate=await consumeRateLimit({scope:"rubi-pair-publication",subject:grant.moduleId,limit:4,windowSeconds:60});
+    if(!rate.allowed)return reply({ok:false,error:"pair_pending"},429);
+   }
+   const result=await handleRubiPairPublication(grant,w,v.clips,v.action==="rubi_pair_publish",request.signal);
+   return result?reply({ok:true,...result}):reply({ok:false,error:"pair_pending"},409);
+  }
   const find=()=>db.from("pdv_sale_clips").select("id,status,claim_token,lease_expires_at,attempts,requested_start_at,requested_end_at,expires_at,content_sha256,byte_size").eq("organization_id",grant.organizationId).eq("local_module_id",grant.moduleId).eq("sale_id",v.saleId).eq("camera_id",grant.cameraId).eq("agent_id",grant.agentId).eq("zone_id",grant.zoneId).eq("terminal_id",grant.terminalId).eq("part_index",0);
   let pre=await find().maybeSingle();if(pre.error)return reply({ok:false,error:"unavailable"},503);
   if(v.action==="claim"){

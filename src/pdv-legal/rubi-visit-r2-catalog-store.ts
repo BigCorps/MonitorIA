@@ -69,7 +69,8 @@ export function openRubiAuthorityStore(config:StoreProfile,deadline:AbortSignal,
  return openStore(config,deadline,AUTHORITY,write===true);
 }
 
-/** Separate read-only signed fiscal association namespace. No writer here. */
-export function openRubiAssociationStore(config:StoreProfile,deadline:AbortSignal){
- return openStore(config,deadline,ASSOCIATION,false);
+/** Separate signed fiscal association namespace. Ordinary reader is read-only;
+ * the explicitly provisioned publisher alone selects write=true. */
+export function openRubiAssociationStore(config:StoreProfile,deadline:AbortSignal,write=false){
+ return openStore(config,deadline,ASSOCIATION,write===true);
 }
