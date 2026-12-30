@@ -51,10 +51,10 @@ export function validateRubiHeaders(raw:readonly string[],o:VisitObject,expected
  * authority MUST be refreshed and both consumers confirmed before receipt.
  * No local source may be removed on this return value.
  */
-export async function verifyRubiVisitObject(
+export async function indexRubiVisitObject(
  allowed:readonly VisitScope[], expected:ExpectedVisit, open:OpenGet,
  signal:AbortSignal, clock:()=>number=Date.now,
-):Promise<boolean>{
+):Promise<readonly string[]|null>{
  let opened:RawGet|undefined;
  try{
   // Snapshot before asynchronous I/O; no request/body-derived authorization.
@@ -70,20 +70,35 @@ export async function verifyRubiVisitObject(
     allowed[0]?.camera===allowed[1]?.camera||
     !allowed.every(s=>scopeFields.every(k=>id(s[k]))&&SHA.test(s.scope)&&
       s.organization===o.organization&&s.unit===o.unit&&s.establishment===o.establishment&&s.repository===o.repository)||
-    allowed.filter(s=>scopeFields.every(k=>s[k]===o[k])).length!==1)return false;
+    allowed.filter(s=>scopeFields.every(k=>s[k]===o[k])).length!==1)return null;
   const key=visitObjectKey(o);
   opened=await open(key,`"${o.etag}"`,signal);
-  if(!ongoing()||opened.status!==200)return false;
+  if(!ongoing()||opened.status!==200)return null;
   validateRubiHeaders(opened.headers,o,e.byteSize);
   const hash=createHash("sha256");let count=0;
+  const BLOCK=65536,blocks:string[]=[];let block=createHash("sha256"),used=0;
   for await(const chunk of opened.body){
-   if(!ongoing()||!(chunk instanceof Uint8Array)||!chunk.length||count+chunk.length>e.byteSize)return false;
+   if(!ongoing()||!(chunk instanceof Uint8Array)||!chunk.length||count+chunk.length>e.byteSize)return null;
    count+=chunk.length;hash.update(chunk);
+   for(let at=0;at<chunk.length;){
+    const n=Math.min(BLOCK-used,chunk.length-at);
+    block.update(chunk.subarray(at,at+n));used+=n;at+=n;
+    if(used===BLOCK){blocks.push(block.digest("hex"));block=createHash("sha256");used=0;}
+   }
   }
   const valid=ongoing()&&count===e.byteSize&&hash.digest("hex")===e.sha256;
   opened.close();opened=undefined;
-  return valid&&ongoing();
- }catch{return false;}finally{try{opened?.close();}catch{/* no publication or release */}}
+  if(used)blocks.push(block.digest("hex"));
+  return valid&&ongoing()?Object.freeze(blocks):null;
+ }catch{return null;}finally{try{opened?.close();}catch{/* no publication or release */}}
+}
+
+/** Existing boolean contract remains observation-only; never a receipt. */
+export async function verifyRubiVisitObject(
+ allowed:readonly VisitScope[], expected:ExpectedVisit, open:OpenGet,
+ signal:AbortSignal, clock:()=>number=Date.now,
+):Promise<boolean>{
+ return (await indexRubiVisitObject(allowed,expected,open,signal,clock))!==null;
 }
 
 const SIGNED_FIELDS=new Set(["X-Amz-Algorithm","X-Amz-Credential","X-Amz-Date","X-Amz-Expires","X-Amz-SignedHeaders","X-Amz-Signature","X-Amz-Content-Sha256","x-id"]);

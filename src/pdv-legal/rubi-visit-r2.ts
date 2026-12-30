@@ -7,7 +7,7 @@
 import {S3Client,GetObjectCommand} from "@aws-sdk/client-s3";
 import {getSignedUrl} from "@aws-sdk/s3-request-presigner";
 import {request} from "node:https";
-import {verifyRubiVisitObject,validatedRubiGet,type ExpectedVisit,type VisitScope,type OpenGet,type RawGet} from "./rubi-visit-r2-contract";
+import {verifyRubiVisitObject,indexRubiVisitObject,validatedRubiGet,type ExpectedVisit,type VisitScope,type OpenGet,type RawGet} from "./rubi-visit-r2-contract";
 import {respondRubiVisitRange,type AuthorizePlayback,type RubiPlaybackTarget,type OpenRange} from "./rubi-visit-r2-playback";
 
 type R2Config=Readonly<{
@@ -76,4 +76,13 @@ export async function serveRubiVisitPlayback(config:R2Config,target:RubiPlayback
    return await respondRubiVisitRange({enabled:true,target,scope:transport.scope,method:request.method,headers:request.headers},
      authorize,transport.openRange,transport.signal);
  }catch{return gone();}finally{transport?.close();}
+}
+
+/** Same conditional full-object transport produces the immutable index used
+ * by the private catalog. Not an acceptance or source-removal receipt. */
+export async function indexRubiVisitStorage(config:R2Config,expected:ExpectedVisit,deadline:AbortSignal):Promise<readonly string[]|null>{
+ const transport=createTransport(config,deadline);
+ if(!transport)return null;
+ try{return await indexRubiVisitObject(transport.scope,expected,transport.open,transport.signal);}
+ catch{return null;}finally{transport.close();}
 }

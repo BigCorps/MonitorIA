@@ -9,6 +9,7 @@ import {loadPdvMonitoringSales} from "@/src/pdv-legal/monitoring-sales";
 import {evidenceContext,evidenceListHref,evidenceWindow} from "@/src/lib/evidence-navigation-context";
 import {parseCameraSelection} from "@/src/lib/camera-selection";
 import {loadAdjacentPdvSales,pdvSaleDetailHref,loadFilteredAdjacentPdvSales} from "@/src/pdv-legal/sale-adjacent-navigation";
+import {loadRubiPanelPair} from "@/src/pdv-legal/rubi-panel-service";
 import {loadOniiContextVideos} from "@/src/pdv/onii-context-video";
 import {fiscalQuantityLabel} from "@/src/pdv-legal/fiscal-quantity";
 import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
@@ -105,6 +106,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   label:labels[index]??("Imagem "+(index+1)),
  }));
  const onii=sale.localReceipt?.provider==="onii";
+ const rubiPair=onii?await loadRubiPanelPair(user.id,org.id,sale):null;
  const fiscalVideos=visual?.videos??[];
  const contextVideos=onii?await loadOniiContextVideos(org.id,sale,fiscalVideos):[];
  const videos:PdvMediaClip[]=[...fiscalVideos,...contextVideos].map((video,index)=>{
@@ -181,6 +183,20 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      Confira o horário e a gravação antes de relacionar movimentos ao cupom.
     </p>:null}
    </section>
+
+   {rubiPair?<section className={styles.panel} aria-label="Conferência privada das duas câmeras">
+    <div className={styles.sectionHeading}><div><h2>{rubiPair.kind==="approximate_window"?"Prévia aproximada das duas câmeras":"Visita com origem e intervalo verificados"}</h2></div></div>
+    <p>{fmt(new Date(rubiPair.startMs).toISOString())} a {fmt(new Date(rubiPair.endMs).toISOString())}</p>
+    <p className={styles.caution}>{rubiPair.kind==="approximate_window"
+      ?"Esta é uma janela estimada, pode conter outros atendimentos e não comprova uma visita completa."
+      :"O vínculo temporal desta visita foi verificado. Isso não comprova retirada, entrega, quantidade ou pagamento."}</p>
+    <details><summary>Assistir às duas gravações privadas</summary>
+     <div className={styles.videoSections}>
+      <div><strong>Geral</strong><video controls playsInline preload="none" className={styles.saleVideo} src={rubiPair.generalPath}>Vídeo indisponível.</video></div>
+      <div><strong>Caixa</strong><video controls playsInline preload="none" className={styles.saleVideo} src={rubiPair.checkoutPath}>Vídeo indisponível.</video></div>
+     </div>
+    </details>
+   </section>:null}
 
    <section className={styles.panel} aria-label="Itens do cupom">
     <h2>Itens informados pelo caixa</h2>

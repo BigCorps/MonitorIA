@@ -11,6 +11,7 @@ import { MOTION_HEIGHT, MOTION_WIDTH } from "../motion.js";
 import { shouldRestartStalledRtsp, v104RtspContinuityEnabled, RTSP_WATCHDOG_INTERVAL_MS } from "../v104/rtsp-continuity.js";
 const MOTION_FRAME_BYTES = MOTION_WIDTH * MOTION_HEIGHT;
 import type { CapturedFrame } from "../types.js";
+import { beginRubiClosureJournal, rubiClosureEnabled } from "./rubi-closure-journal.js";
 import { receiptHoldForEvidenceRoot } from "./receipt-evidence-hold.js";
 import { GlobalVideoDiskBudget, protectVideoFiles } from "./disk-budget.js";
 import {
@@ -311,6 +312,15 @@ export class CameraTimeline {
     this.integrationSegmentPrefix=prefix.split("%")[0]!;
     const output = path.join(this.directory, prefix);
 
+    // The existing muxer reports completed segments through a separate
+    // pipe only for the configured Rubi pair. These are close observations,
+    // not independent civil timestamps. No second RTSP connection/decoder.
+    const journal = rubiClosureEnabled(this.options.cameraId)
+      ? beginRubiClosureJournal({cameraId:this.options.cameraId,directory:this.directory,
+          prefix:this.integrationSegmentPrefix,protect:protectVideoFiles,
+          report:()=>this.options.log("Observação privada de fechamento Rubi interrompida; sem prova civil.")})
+      : null;
+
     // Um único input RTSP produz dois outputs: raw gray para movimento e
     // segmentos H.264/H.265 originais para a timeline. Não existe filtro fps:
     // o throttle é pelo relógio local, corrigindo repetição/congelamento da 1.0.1.
@@ -321,12 +331,23 @@ export class CameraTimeline {
       "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",
       "-map", "0:v:0", "-an", "-c:v", "copy",
       "-f", "segment", "-segment_time", String(SEGMENT_SECONDS), "-segment_format", "mpegts",
-      "-reset_timestamps", "1", "-y", output,
+      "-reset_timestamps", "1",
+      ...(journal ? ["-segment_list_type","csv","-segment_list","pipe:3"] : []),
+      "-y", output,
     ];
 
     const child = spawn(this.options.ffmpegPath, args, {
-      stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+      stdio: journal ? ["ignore", "pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"], windowsHide: true,
     });
+    if (journal) {
+      const csv = child.stdio[3];
+      if (csv) {
+        csv.on("data",(chunk:Buffer)=>journal.ingest(chunk));
+        csv.on("error",()=>journal.fail());
+        csv.on("end",()=>{void journal.finish();});
+      } else journal.fail();
+      child.once("close",()=>{void journal.finish();});
+    }
     this.process = child;
     this.stderr = "";
     this.pending = Buffer.alloc(0);
