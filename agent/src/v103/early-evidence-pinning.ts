@@ -9,6 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { constants } from "node:fs";
 
 import { CircularClipBuffer } from "../clip-buffer.js";
 import {
@@ -16,6 +17,7 @@ import {
   type TimelineBuiltClip,
   type TimelineClipRequest,
 } from "../v102/timeline.js";
+import { receiptHoldForEvidenceRoot } from "../v102/receipt-evidence-hold.js";
 import { protectVideoFiles } from "../v102/disk-budget.js";
 import { closedSegmentsV103 } from "./timeline-segment-timing.js";
 
@@ -240,9 +242,18 @@ async function createSession(
     timeline,
     eventId,
   );
-  await mkdir(directory, {
-    recursive: true,
-  });
+  // A held existing event has an immutable previous attempt, possibly partial.
+  // Its recovery must reconcile generations rather than overwrite manifests.
+  const hold = await receiptHoldForEvidenceRoot(evidenceRoot(timeline));
+  try {
+    await mkdir(directory, { recursive: !hold });
+  } catch (error) {
+    if (hold && error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+      timelineLog(timeline, "Evidência privada existente; reconciliação de geração pendente.");
+      return null;
+    }
+    throw error;
+  }
 
   const session: PinSession = {
     eventId,
@@ -331,13 +342,15 @@ async function pinThrough(
       protectVideoFiles([segment.path]);
 
     try {
+      const hold = await receiptHoldForEvidenceRoot(evidenceRoot(timeline));
       await copyFile(
         segment.path,
         destination,
+        hold ? constants.COPYFILE_EXCL : 0,
       );
       const info = await stat(destination);
       if (info.size !== segment.bytes || info.size <= 0) {
-        await rm(destination, { force: true });
+        if (!hold && !await receiptHoldForEvidenceRoot(evidenceRoot(timeline))) await rm(destination, { force: true });
         throw new Error("v109_pin_source_changed_during_copy");
       }
 
@@ -677,7 +690,7 @@ async function releaseSession(
     restored?.delete(eventId);
   }
 
-  if (removeDirectory) {
+  if (removeDirectory && !await receiptHoldForEvidenceRoot(evidenceRoot(timeline))) {
     try {
       await rm(
         pinDirectory(timeline, eventId),
@@ -753,7 +766,7 @@ async function restorePinnedProtection(
       ? Date.now() - updatedAt
       : Number.POSITIVE_INFINITY;
 
-    if (ageMs > STALE_DELETE_MS) {
+    if (ageMs > STALE_DELETE_MS && !await receiptHoldForEvidenceRoot(root)) {
       await rm(directory, {
         recursive: true,
         force: true,
@@ -876,7 +889,7 @@ export function installV103EarlyEvidencePinning() {
         );
       if (!marker) return frame;
 
-      let session =
+      let session: PinSession | null | undefined =
         sessionMap(this).get(
           marker.eventId,
         );
@@ -888,6 +901,8 @@ export function installV103EarlyEvidencePinning() {
           frame.capturedAt,
         );
       }
+
+      if (!session) return frame;
 
       if (marker.label === "end") {
         session.endedAt =
@@ -934,7 +949,7 @@ export function installV103EarlyEvidencePinning() {
       maxAllowedSeconds?: number | null,
     ) {
       if (eligibleTimelines.has(this)) {
-        let session =
+        let session: PinSession | null | undefined =
           sessionMap(this).get(eventId);
 
         if (!session) {
@@ -945,6 +960,7 @@ export function installV103EarlyEvidencePinning() {
           );
         }
 
+        if (!session) return;
         session.endedAt = endedAt;
         if (session.periodicTimer) {
           clearInterval(

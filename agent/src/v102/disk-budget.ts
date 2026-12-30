@@ -1,5 +1,6 @@
 import { readdir, rm, stat, statfs } from "node:fs/promises";
 import path from "node:path";
+import { receiptHoldForEvidenceRoot } from "./receipt-evidence-hold.js";
 import { v104RtspContinuityEnabled } from "../v104/rtsp-continuity.js";
 
 const GB = 1024 ** 3;
@@ -91,6 +92,7 @@ export type VideoDiskFile = {
   kind: "timeline" | "evidence";
   protected: boolean;
   persistentPinning: boolean;
+  receiptHeld: boolean;
 };
 
 async function scanVideoTree(root: string, kind: VideoDiskFile["kind"]) {
@@ -100,12 +102,15 @@ async function scanVideoTree(root: string, kind: VideoDiskFile["kind"]) {
     cameraId: string | null,
     inheritedProtected = false,
     inheritedPersistentPinning = false,
+    inheritedReceiptHold = false,
   ) => {
     let entries;
     try { entries = await readdir(current, { withFileTypes: true }); }
     catch { return; }
 
     let protectedHere = inheritedProtected;
+    const receiptHeldHere = inheritedReceiptHold ||
+      (kind === "evidence" && cameraId !== null && path.dirname(current) === root && await receiptHoldForEvidenceRoot(current));
     const persistentPinningHere =
       inheritedPersistentPinning ||
       isPersistentPinningDirectoryV103(current, kind);
@@ -125,6 +130,7 @@ async function scanVideoTree(root: string, kind: VideoDiskFile["kind"]) {
           cameraId ?? entry.name,
           protectedHere,
           persistentPinningHere,
+          receiptHeldHere,
         );
         continue;
       }
@@ -138,9 +144,10 @@ async function scanVideoTree(root: string, kind: VideoDiskFile["kind"]) {
           cameraId: cameraId ?? "unknown",
           kind,
           protected:
-            protectedHere ||
+            protectedHere || receiptHeldHere ||
             runtimeProtectedPaths.has(path.resolve(full)),
           persistentPinning: persistentPinningHere,
+          receiptHeld: receiptHeldHere,
         });
       } catch { /* removido em paralelo */ }
     }
@@ -221,6 +228,11 @@ export class GlobalVideoDiskBudget {
   }
 
   private async removeFile(file: VideoDiskFile): Promise<boolean> {
+    // Recheck the scoped hold at the removal boundary: a scan is not a
+    // receipt and a newly protected camera must not be evicted by a stale list.
+    if (file.kind === "evidence" && (file.receiptHeld || await receiptHoldForEvidenceRoot(
+      path.join(this.dataRoot, "event-video-evidence", file.cameraId)
+    ))) return false;
     const removed = await removeVideoFileWithoutCrashingV104(file.path);
     // Locked files remain on disk and remain counted in the budget.
     // Never claim to have recovered space that Windows did not release.
@@ -380,6 +392,7 @@ export class GlobalVideoDiskBudget {
       evidenceBytes: evidence.reduce((sum, f) => sum + f.bytes, 0),
       persistentPinningBytes: persistentPinning.reduce((sum, f) => sum + f.bytes, 0),
       persistentPinningFiles: persistentPinning.length,
+      receiptHeldEvidenceBytes: evidence.filter(f => f.receiptHeld).reduce((sum, f) => sum + f.bytes, 0),
       files: files.length,
       evidenceFiles: evidence.length,
       evidenceClips: evidence.filter((file) => file.path.toLowerCase().endsWith(".mp4")).length,

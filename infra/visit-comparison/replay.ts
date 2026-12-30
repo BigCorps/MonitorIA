@@ -7,7 +7,7 @@ import {z} from "zod";
 import {measureDoorMotion} from "../../src/lib/visit-door";
 import {screenCues,screenAttempts,screenComparison,type ScreenSource,type Cue} from "../../src/lib/visit-screen";
 import {parseOniiVisitFile} from "../../src/pdv/onii-visit-file";
-import {oniiScreenBaskets} from "../../src/pdv/onii-visit-screen";
+import {oniiScreenBaskets,oniiScreenCalendar,oniiRolloverWindow,outsideRolloverContext} from "../../src/pdv/onii-visit-screen";
 import {oniiLocalDay} from "../../src/pdv/onii-daily-archive";
 import {MAX_CSV_BYTES} from "../../src/pdv/csv-sales-diagnostic";
 
@@ -19,6 +19,10 @@ const version=z.number().int().positive();
 const config=z.object({
   scope:z.object({organizationId:z.string(),moduleId:z.string(),terminalId:z.string(),
     branchCode:z.string(),exportStore:z.string(),headers:z.array(z.string()).max(100)}),
+  // Explicit local operator selection; no default, production grant or route.
+  rubiRolloverReview:z.object({enabled:z.literal(true),primaryDay:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    adjacentDay:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    organizationId:z.string(),moduleId:z.string(),terminalId:z.string(),branchCode:z.string()}).strict().optional(),
   singleUnitSkus:z.array(z.string().min(1).max(80)).max(10000).default([]),
   profiles:z.object({
     entrance:z.object({version,zones:z.object({door:zone,aisle:zone,shelf:zone,freezer:zone,cooler:zone})}),
@@ -99,7 +103,7 @@ const readings=z.object({
     at:z.number().nonnegative(),end:z.number().nonnegative(),samples:shape.min(3),review:z.literal(true)}).nullable(),
   support:z.object({removed:z.literal(true).nullable(),at:z.number().nonnegative().nullable(),samples:shape}).nullable()
 });
-function top(path:string,from:number,zones:Config["profiles"]["checkout"]["zones"]){
+function top(path:string,from:number,zones:Config["profiles"]["checkout"]["zones"],format=time){
   const p=spawnSync("python3",["-IB",fileURLToPath(new URL("replay_counter.py",import.meta.url)),path],
     {input:JSON.stringify(zones),encoding:"utf8",timeout:240000,maxBuffer:131072});
   if(p.status!==0) throw Error("counter_decode");
@@ -119,12 +123,22 @@ function top(path:string,from:number,zones:Config["profiles"]["checkout"]["zones
     at:from+Math.round(signal.at*1000)}]:[];
   return {hints,source:{role:"checkout",from,to:from+Math.round(result.frames*1000/result.fps),cues} as ScreenSource,
     summary:{peak:result.peak,samples:result.samples,cleared:result.cleared,edge:result.edge,
-      supportMovement:support?.removed&&support.at!==null?time(from+Math.round(support.at*1000)):null,
-      at:result.at!==null?time(from+Math.round(result.at*1000)):null}};
+      supportMovement:support?.removed&&support.at!==null?format(from+Math.round(support.at*1000)):null,
+      at:result.at!==null?format(from+Math.round(result.at*1000)):null}};
 }
 async function main(){
-  const [manifest,root,sales]=process.argv.slice(2);
+  const [manifest,root,sales,adjacentSales,...extra]=process.argv.slice(2);
   const cfg=config.parse(JSON.parse(readFileSync(file(manifest,1024*1024),"utf8")));
+  const roll=cfg.rubiRolloverReview;
+  if(extra.length||Boolean(roll)!==Boolean(adjacentSales)||
+    (roll&&(roll.organizationId!==cfg.scope.organizationId||roll.moduleId!==cfg.scope.moduleId||
+      roll.terminalId!==cfg.scope.terminalId||roll.branchCode!==cfg.scope.branchCode)))
+    throw Error("invalid_rollover_selection");
+  const rolloverWindow=roll?oniiRolloverWindow(roll,Date.now()):null;
+  const label=(ms:number)=>roll?oniiLocalDay(ms)+" "+time(ms):time(ms);
+  if(rolloverWindow&&cfg.clips.some(c=>{
+    const at=Date.parse(c.from);return !Number.isSafeInteger(at)||at<rolloverWindow.from||at>=rolloverWindow.to;
+  }))throw Error("day_mismatch");
   if(new Set(cfg.clips.map(c=>c.name)).size!==cfg.clips.length) throw Error("duplicate_source");
   const sources:ScreenSource[]=[];
   const counters=[];
@@ -135,27 +149,33 @@ async function main(){
     const path=file(resolve(root,clip.name),512*1024*1024),from=Date.parse(clip.from);
     if(!Number.isSafeInteger(from)) throw Error("clock");
     const result=clip.role==="entrance"?await wide(path,from,cfg.profiles.entrance.zones):
-      top(path,from,cfg.profiles.checkout.zones);
+      top(path,from,cfg.profiles.checkout.zones,label);
     sources.push(result.source);
     for(const h of result.hints) {
       if(h.at<h.start||h.end<h.at||h.start<result.source.from||h.end>=result.source.to||
          (h.kind==="overhead_detail")!==(clip.role==="checkout")) throw Error("hint_outside_source");
       hints.push({...h,clip:sources.length-1});
     }
-    if(result.summary) counters.push({from:time(from),...result.summary});
+    if(result.summary) counters.push({from:label(from),...result.summary});
   }
   hints.sort((a,b)=>a.start-b.start);
   const nearby=reviewNeighbors(hints);
-  const pointers=hints.map((h,id)=>({id,kind:h.kind,region:h.region,pattern:h.pattern,start:time(h.start),
-    end:time(h.end),at:time(h.at),samples:h.samples,...nearby[id]}));
+  const pointers=hints.map((h,id)=>({id,kind:h.kind,region:h.region,pattern:h.pattern,start:label(h.start),
+    end:label(h.end),at:label(h.at),samples:h.samples,...nearby[id]}));
   const visual={counters,pointers,entrance:sources.filter(s=>s.role==="entrance").map(s=>({
-    from:time(s.from),to:time(s.to),doorMotion:s.cues.filter(c=>c.kind==="door").map(c=>time(c.at)),
+    from:label(s.from),to:label(s.to),doorMotion:s.cues.filter(c=>c.kind==="door").map(c=>label(c.at)),
     zones:[...new Set(s.cues.map(c=>c.kind))]
   }))};
   const data=parseOniiVisitFile(readFileSync(file(sales,MAX_CSV_BYTES)),sales,cfg.scope);
-  if(sources.some(s=>oniiLocalDay(s.from)!==data.snapshot.localDate||
+  // No fiscal cells leave the existing parser. One file per civil date;
+  // crossing midnight is allowed only with the explicit second report.
+  const calendar=roll?oniiScreenCalendar([
+    data,parseOniiVisitFile(readFileSync(file(adjacentSales!,MAX_CSV_BYTES)),adjacentSales!,cfg.scope),
+  ],cfg.scope,roll,Date.now()):null;
+  if(calendar?sources.some(s=>s.from<calendar.window.from||s.to>calendar.window.to):
+    sources.some(s=>oniiLocalDay(s.from)!==data.snapshot.localDate||
       oniiLocalDay(s.to-1)!==data.snapshot.localDate)) throw Error("day_mismatch");
-  const baskets=oniiScreenBaskets(data);
+  const baskets=calendar?.baskets??oniiScreenBaskets(data);
   const index=new Map(baskets.map(b=>[b.key,b]));
   const later=screenAttempts(baskets,120000);
   const span=120000;
@@ -163,25 +183,32 @@ async function main(){
   const routeIndex=indexHintTimes(hints,baskets.map(b=>b.at),span);
   const unitSkus=new Set(cfg.singleUnitSkus);
   const units=(key:string)=>index.get(key)!.lines.reduce((q,l)=>q+l.milli,0n);
-  const successful=baskets.filter(b=>b.state==="paid");
+  const successful=calendar?[]:baskets.filter(b=>b.state==="paid");
   const counts=Object.fromEntries(["ecommerce","tef","unknown"].map(ch=>[ch,
     successful.filter(b=>b.channel===ch).length]));
-  console.log(JSON.stringify({mode:"private_partial_review_only",visual,counts,
-    sharedPointers:routeIndex.matches.flatMap((n,i)=>n>1?[i]:[]),
-    attempts:baskets.length,paid:successful.length,
+  // Separate civil dates; never sum reports or present the context day as
+  // another total of the requested day. All candidates still contend jointly.
+  const report=calendar?{primaryDay:calendar.primaryDay,adjacentDay:calendar.adjacentDay,
+    days:calendar.summaries,fiscalCompleteness:"not_certified"}:{
+    counts,attempts:baskets.length,paid:successful.length,
     paidCents:String(data.snapshot.transactions.reduce((n,t)=>n+BigInt(t.paidCents??0),0n)),
-    commercialMilli:String(successful.reduce((s,b)=>s+units(b.key),0n)),
-    retries:later.map(r=>({time:time(index.get(r.attempt)!.at),kind:r.kind,
-      later:r.candidate&&time(index.get(r.candidate.key)!.at),relation:r.candidate?.relation})),
-    covered:rows.map(r=>({time:time(r.at),channel:r.channel,path:r.path,state:r.state,
+    commercialMilli:String(successful.reduce((s,b)=>s+units(b.key),0n))};
+  const edge=(at:number)=>!!calendar&&outsideRolloverContext(calendar.window,at,span);
+  console.log(JSON.stringify({mode:"private_partial_review_only",visual,...report,
+    sharedPointers:routeIndex.matches.flatMap((n,i)=>n>1?[i]:[]),
+    retries:later.map(r=>({time:label(index.get(r.attempt)!.at),kind:edge(index.get(r.attempt)!.at)?"outside_selected_reports":r.kind,
+      later:!edge(index.get(r.attempt)!.at)&&r.candidate?label(index.get(r.candidate.key)!.at):null,
+      relation:edge(index.get(r.attempt)!.at)?null:r.candidate?.relation})),
+    covered:rows.map(r=>({time:label(r.at),channel:r.channel,path:r.path,state:r.state,
       commercialMilli:r.state==="paid"?String(units(r.key)):null,
       zones:[...new Set(r.route.map(c=>c.kind))],
-      supportMovement:r.route.filter(c=>c.kind==="support").map(c=>time(c.at)),
-      doorAfter:r.route.filter(c=>c.kind==="door"&&c.at>r.at).map(c=>time(c.at)),
-      counterShapes:r.counterCandidate?.shapes??null,counterAmbiguous:r.counterAmbiguous,
-      counterContext:r.otherView.map(c=>({at:time(c.at),edge:c.edge,cleared:c.cleared,shapes:c.shapes})),
+      supportMovement:r.route.filter(c=>c.kind==="support").map(c=>label(c.at)),
+      doorAfter:r.route.filter(c=>c.kind==="door"&&c.at>r.at).map(c=>label(c.at)),
+      counterShapes:edge(r.at)?null:r.counterCandidate?.shapes??null,counterAmbiguous:r.counterAmbiguous||edge(r.at),
+      counterContext:r.otherView.map(c=>({at:label(c.at),edge:c.edge,cleared:c.cleared,shapes:c.shapes})),
       routePointers:routeIndex.forTime(r.at),
-      comparison:screenComparison(index.get(r.key)!,r,unitSkus),exitUnits:null,decision:r.decision}))},null,2));
+      comparison:edge(r.at)?"outside_selected_reports":screenComparison(index.get(r.key)!,r,unitSkus),
+      exitUnits:null,decision:r.decision}))},null,2));
 }
 main().catch((e:unknown)=>{
   // Never log paths, raw validation errors, spreadsheet cells or subprocess output.
