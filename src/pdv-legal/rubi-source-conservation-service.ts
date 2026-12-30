@@ -14,7 +14,11 @@ export async function handleRubiSourceConservation(grant:Grant,from:string,v:Sou
  const signal=AbortSignal.any([outer,AbortSignal.timeout(50000)]);
  const live=async()=>!signal.aborted&&!!await rubiLiveCaptureScope(c.config.scope,c.config.bindings,p.firstCloseMs,signal);
  if(!await live())return null;
- if(etag===undefined)return {kind:"source_prepare" as const,key:p.key,scopeDigest:p.scopeDigest,sourceRelease:false as const};
+ // Public verification material is returned only to the already authorized
+ // daily capability. The VM pins this key against its configured scope; the
+ // private signing key never leaves the backend.
+ if(etag===undefined)return {kind:"source_prepare" as const,key:p.key,scopeDigest:p.scopeDigest,
+   authorityPublicKeySpkiHex:Buffer.from(c.config.authorityPublicKeySpki).toString("hex"),sourceRelease:false as const};
  const media=c.config.media;
  const client=new S3Client({region:"auto",endpoint:"https://"+media.accountId+".r2.cloudflarestorage.com",forcePathStyle:true,
    credentials:{accessKeyId:media.accessKeyId,secretAccessKey:media.secretAccessKey},maxAttempts:1,
