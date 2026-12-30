@@ -8,6 +8,7 @@ import { pdvVisualEstimateDiffersFromFiscal, pdvReceiptVisualEstimate } from "./
 /** Somente as vendas mínimas de uma câmera vinculada, nunca o DTO fiscal. */
 export type PdvMonitoringSale = Readonly<{
   key: string;
+  localRevision?:number;
   localReceipt?:Readonly<{provider:"syndata"|"onii";moduleId:string;saleId:string}>;
   fiscalDetails?:LocalFiscalDetails;
   cameraId: string;

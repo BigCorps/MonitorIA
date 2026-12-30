@@ -57,6 +57,23 @@ def linux_user(identity):
 def strict(obj, fields):
     if not isinstance(obj,dict) or set(obj)!=set(fields): raise ValueError('invalid_fields')
 
+LITE_MODE = 'push_android_lite'
+LITE_RUNTIME = 'cloud-ordinary-976ec26b'
+
+def is_lite(row):
+    return row['sources'][0].get('ingestMode') == LITE_MODE
+
+def media_unit(row):
+    identity=row['installationId']
+    return f'monitoria-lite@{identity}.service' if is_lite(row) else f'monitoria-cloud-media-{identity}.service'
+
+def lite_unit():
+    # Read the same template in a checkout and on a staged VM. Never accept
+    # a template path from an installation or a provisioning request.
+    source=Path(__file__).resolve().parent.parent/'android-lite/monitoria-lite@.service'
+    if not source.is_file(): source=Path('/opt/monitoria-lite/monitoria-lite@.service')
+    return source.read_text()
+
 def validate(spec):
     strict(spec,['sshCidr','installations'])
     network=ipaddress.ip_network(spec['sshCidr'],strict=True)
@@ -86,6 +103,18 @@ def validate(spec):
             for address in backend['addresses']: public_v4(address)
         if not isinstance(row['sources'],list) or len(row['sources'])!=1: raise ValueError('source_limit')
         for source in row['sources']:
+            if isinstance(source,dict) and source.get('ingestMode')==LITE_MODE:
+                strict(source,['sourceId','protocol','ingestMode','ingressPort'])
+                checked_uuid(source['sourceId'])
+                if source['sourceId'] in cameras: raise ValueError('duplicate_camera')
+                cameras.add(source['sourceId'])
+                if source['protocol']!='ml1' or row.get('agentRuntime')!=LITE_RUNTIME or 'monitoria.cam' not in hosts:
+                    raise ValueError('invalid_lite_installation')
+                port=source['ingressPort']
+                if type(port)!=int or not 21000<=port<=21999 or port in ingress_ports:
+                    raise ValueError('invalid_or_duplicate_ingress')
+                ingress_ports.add(port)
+                continue
             if set(source) not in ({'sourceId','protocol','address','port'}, {'sourceId','protocol','address','port','ingestMode','ingressPort'}, {'sourceId','protocol','port','ingestMode','ingressPort'}):
                 raise ValueError('invalid_source_contract')
             checked_uuid(source['sourceId'])
@@ -133,10 +162,16 @@ def render(spec, destination):
         mount=mount_unit(identity);target='monitoria-cloud-'+identity+'.target'
         interfaces.append('"'+interface+'"')
         source=row['sources'][0]
+        lite=is_lite(row)
+        listener=media_unit(row)
         is_push=source.get('ingestMode') in ('push_rtmp','push_rtmp_link')
         is_link=source.get('ingestMode')=='push_rtmp_link'
-        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|({(source['address'],source['port'])} if not is_push else set()))
-        if is_push:
+        pairs=sorted({(b,443) for h in row['backend'] for b in h['addresses']}|({(source['address'],source['port'])} if not (is_push or lite) else set()))
+        if lite:
+            port=source['ingressPort']
+            ingress_dnat.append(f'    iifname != "mch*" fib daddr type local tcp dport {port} dnat to 10.254.{slot}.2:{port}')
+            ingress_forward.append(f'    iifname != "mch*" oifname "{interface}" ct status dnat ip daddr 10.254.{slot}.2 tcp dport {port} ct state new limit rate 30/minute burst 8 packets accept')
+        elif is_push:
             # Link-based RTMP has a high-entropy, exact-path publishing capability.
             # The ingress is public but stays installation/port isolated and rate limited.
             # Legacy source-IP-pinned installations remain untouched.
@@ -194,7 +229,7 @@ Requires=monitoria-cloud-firewall.service {mount}
 After=monitoria-cloud-firewall.service {mount} network-online.target
 Wants=network-online.target
 PartOf={target}
-Before=monitoria-cloud-agent-{identity}.service monitoria-cloud-media-{identity}.service
+Before=monitoria-cloud-agent-{identity}.service {listener}
 [Service]
 Type=oneshot
 RemainAfterExit=yes
@@ -237,7 +272,12 @@ TimeoutStopSec=45
 StandardOutput=null
 StandardError=null
 '''
-        for kind in ('agent','media'):
+        if lite:
+            preflight=f'ExecStartPre=/usr/bin/python3 -sEB /opt/monitoria-lite/gateway.py %i --check 10.254.{slot}.2 {port}'
+            template=lite_unit()
+            if template.count('ExecStart=')!=1: raise ValueError('invalid_lite_template')
+            put('/etc/systemd/system/'+listener,template.replace('ExecStart=',preflight+'\nExecStart='),0o644)
+        for kind in (('agent',) if lite else ('agent','media')):
             # Bun os.networkInterfaces()/getifaddrs needs AF_NETLINK on Linux.
             # MediaMTX does not enumerate interfaces; keep its narrower sandbox.
             address_families = 'AF_INET AF_UNIX AF_NETLINK' if kind == 'agent' else 'AF_INET AF_UNIX'
@@ -268,13 +308,15 @@ CPUQuota=50%
             put('/etc/systemd/system/'+unit,common+extra+'[Install]\nWantedBy='+target+'\n',0o644)
         put('/etc/systemd/system/'+target,f'''[Unit]
 Description=Persistent customer runtime {identity}
-Requires={network_unit} monitoria-cloud-agent-{identity}.service monitoria-cloud-media-{identity}.service
+Requires={network_unit} monitoria-cloud-agent-{identity}.service {listener}
 After={network_unit}
 [Install]
 WantedBy=multi-user.target
 ''',0o644)
         tenant_origin='' if is_link else (f"ip saddr {source['address']} " if is_push else '')
         tenant_input=(f"    {tenant_origin}ip daddr 10.254.{slot}.2 tcp dport 1935 ct state new limit rate 12/minute accept\n" if is_push else '')
+        if lite:
+            tenant_input=f'    iifname "{peer}" ip daddr 10.254.{slot}.2 tcp dport {port} ct state new limit rate 30/minute burst 8 packets accept'
         put(config+'/namespace.nft',f"""table inet monitoria_tenant {{
   set approved {{ type ipv4_addr . inet_service; elements = {{ {elements} }} }}
   chain output {{ type filter hook output priority 0; policy drop;
@@ -413,6 +455,7 @@ def apply_locked(spec):
         for prior in old['installations']:
             if prior['installationId'] not in current: raise ValueError('customer_removal_requires_rollback')
             new=current[prior['installationId']]
+            if is_lite(prior)!=is_lite(new): raise ValueError('lite_requires_new_namespace')
             if any(new[k]!=prior[k] for k in ['organizationId','networkSlot','storageGiB']): raise ValueError('identity_or_volume_resize_forbidden')
     previous={r['installationId']:r for r in old['installations']} if (ROOT/'inventory.json').exists() else {}
     for row in spec['installations']:
@@ -512,7 +555,8 @@ def health():
         identity=row['installationId'];state='/var/lib/monitoria-cloud/'+identity
         units={}
         for kind in ['agent','media']:
-            output=subprocess.run(['systemctl','show',f'monitoria-cloud-{kind}-{identity}.service','-p','ActiveState','-p','NRestarts','-p','MemoryCurrent','-p','CPUUsageNSec'],capture_output=True,text=True)
+            unit=media_unit(row) if kind=='media' else f'monitoria-cloud-{kind}-{identity}.service'
+            output=subprocess.run(['systemctl','show',unit,'-p','ActiveState','-p','NRestarts','-p','MemoryCurrent','-p','CPUUsageNSec'],capture_output=True,text=True)
             units[kind]=dict(line.split('=',1) for line in output.stdout.splitlines() if '=' in line)
         active=any(unit.get('ActiveState')=='active' for unit in units.values())
         isolated=subprocess.run(['ip','netns','exec','mc-'+identity,'nft','list','table','inet','monitoria_tenant'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
@@ -534,7 +578,7 @@ def health():
         print('MonitorIA capacity: '+','.join(capacity['blocked']+capacity['warnings']), file=sys.stderr)
     if not result['isolationHealthy']: raise ValueError('isolation_lost_runtime_stopped')
 
-def runtime(identity, rollback=False):
+def runtime(identity, rollback=False, pair_lite=False):
     local_root();checked_uuid(identity)
     spec=validate(json.loads((ROOT/'inventory.json').read_text()))
     if not any(r['installationId']==identity for r in spec['installations']): raise ValueError('unknown_installation')
@@ -542,16 +586,31 @@ def runtime(identity, rollback=False):
     if rollback:
         call(['systemctl','disable','--now',target]);return
     row=next(r for r in spec['installations'] if r['installationId']==identity)
-    if not (ROOT/identity/'relay.json').is_file() or not Path(agent_executable(row)).is_file() or not Path(MEDIA).is_file(): raise ValueError('local_artifacts_and_source_required')
+    if pair_lite and not is_lite(row): raise ValueError('not_a_lite_installation')
+    if is_lite(row):
+        # The Linux Agent must be paired before a Lite key can be issued.
+        # Only the final activation may start the ingress listener.
+        if not pair_lite:
+            config=Path('/etc/monitoria-lite')/identity
+            if not config.is_dir() or config.is_symlink() or config.stat().st_uid!=0 or config.stat().st_mode & 0o077:
+                raise ValueError('private_lite_config_required')
+            for name in ['privkey.pem','fullchain.pem','gateway.json']:
+                path=config/name
+                if not path.is_file() or path.is_symlink() or path.stat().st_uid!=0 or path.stat().st_mode & 0o077:
+                    raise ValueError('private_lite_config_required')
+    elif not (ROOT/identity/'relay.json').is_file() or not Path(agent_executable(row)).is_file() or not Path(MEDIA).is_file(): raise ValueError('local_artifacts_and_source_required')
     if row.get('agentRuntime') and not verify_agent_runtime(row['agentRuntime']): raise ValueError('agent_runtime_digest_mismatch')
     firewall()
     call(['systemctl','enable','monitoria-cloud-firewall.service','monitoria-cloud-health.timer','monitoria-cloud-connectivity.timer'])
     call(['systemctl','start','monitoria-cloud-firewall.service','monitoria-cloud-health.timer','monitoria-cloud-connectivity.timer'])
+    if pair_lite:
+        call(['systemctl','start','monitoria-cloud-agent-'+identity+'.service'])
+        return
     call(['systemctl','enable','--now',target])
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command',choices=['render','apply','firewall','health','activate','rollback'])
+    parser.add_argument('command',choices=['render','apply','firewall','health','activate','prepare-lite-pair','rollback'])
     parser.add_argument('--spec',type=Path);parser.add_argument('--output',type=Path);parser.add_argument('--installation')
     args=parser.parse_args()
     if args.command in ['render','apply']:
@@ -560,7 +619,7 @@ def main():
         else: apply(spec)
     elif args.command=='firewall':firewall()
     elif args.command=='health':health()
-    else:runtime(args.installation,args.command=='rollback')
+    else:runtime(args.installation,args.command=='rollback',args.command=='prepare-lite-pair')
 
 if __name__=='__main__':
     try: main()

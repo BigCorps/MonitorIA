@@ -36,22 +36,29 @@ async function withAssociation<T>(c:Config,lookup:string,signal:AbortSignal,
 }
 /** Called only for the exact existing authorized fiscal detail, not on list
  * cards. No extra reads for disabled config, other orgs or other providers. */
-export async function loadRubiPanelPair(principal:string,org:string,sale:PdvMonitoringSale):Promise<RubiPanelPair|null>{
+export async function loadRubiPanelPair(principal:string,org:string,sale:PdvMonitoringSale):Promise<RubiPanelPair|{kind:"unavailable"}|null>{
  try{
-  const c=rubiPanelConfig();if(!c||org!==c.config.bindings.organizationId)return null;
+  const r=sale.localReceipt;if(!r)return null;
+  const c=rubiPanelConfig({organizationId:org,moduleId:r.moduleId,provider:r.provider,terminalId:sale.terminalId});
+  if(!c||org!==c.config.bindings.organizationId)return null;
   const fiscal=anchor(c,org,sale);if(!fiscal)return null;
   const signal=AbortSignal.timeout(9000);
   if(!await rubiLivePrincipal(org)(principal,signal))return null;
-  return await withAssociation(c,fiscal.lookup,signal,async({association:a,revision},fresh)=>{
+  const pair=await withAssociation(c,fiscal.lookup,signal,async({association:a,revision},fresh)=>{
    if(!matches(fiscal,a))return null;
    return withRubiPanelPlayback(c.config,a.kind,c.preview,a.authorityRevision,a.untilMs,fresh,signal,async authorize=>{
     const g=await authorize({...a.slot,principal,role:"ordinary"},signal);if(!g)return null;
     const e=g.pair[0].expected;
     // Only the time interval and same-origin opaque route are returned.
+    const lookup=c.config.bindings.provider===undefined?a.lookup:c.scopeDigest+"."+a.lookup;
     return {kind:a.kind,startMs:e.captureStartMs,endMs:e.captureEndMs,
-     generalPath:path(a.lookup,revision,"ordinary"),checkoutPath:path(a.lookup,revision,"onii")};
+     generalPath:path(lookup,revision,"ordinary"),checkoutPath:path(lookup,revision,"onii")};
    });
   });
+  if(pair)return pair;
+  // No exposed scope or media details for an incomplete signed association.
+  // Keep legacy behavior unchanged when the pilot has no published window.
+  return c.config.bindings.provider!==undefined?{kind:"unavailable"}:null;
  }catch{return null;}
 }
 /** Private GET/HEAD handler. An opaque UI URL is not an authorization token.
@@ -59,11 +66,13 @@ export async function loadRubiPanelPair(principal:string,org:string,sale:PdvMoni
  * authority, catalog and live permissions through the existing Range gate. */
 export async function serveRubiPanelPair(request:Request,params:{lookup:string;revision:string;role:string}):Promise<Response>{
  try{
-  const {lookup,revision,role}=params;
-  if(!SHA.test(lookup)||!SHA.test(revision)||(role!=="ordinary"&&role!=="onii")||
+  const {revision,role}=params;
+  const parts=params.lookup.split("."),lookup=parts.at(-1)!;
+  if(parts.length>2||!parts.every(part=>SHA.test(part))||!SHA.test(revision)||(role!=="ordinary"&&role!=="onii")||
    (request.method!=="GET"&&request.method!=="HEAD")||new URL(request.url).search||
    request.headers.get("sec-fetch-site")==="cross-site")return rubiPanelUnavailable();
-  const c=rubiPanelConfig();if(!c)return rubiPanelUnavailable();
+  const c=rubiPanelConfig(parts.length===2?{scopeDigest:parts[0]}:undefined);
+  if(!c||parts.length===2&&c.scopeDigest!==parts[0])return rubiPanelUnavailable();
   const user=await getAuthenticatedUser();if(!user)return rubiPanelUnavailable();
   const org=await getCurrentOrganization(user.id);
   if(org?.id!==c.config.bindings.organizationId)return rubiPanelUnavailable();

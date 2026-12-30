@@ -230,10 +230,24 @@ class PinnedAgentRuntimeTests(unittest.TestCase):
             exe = pathlib.Path(d) / 'monitoria-agent'; exe.write_bytes(b'pilot-v2'); exe.chmod(0o755)
             good = {'t': {'directory': d, 'sha256': cloudctl.file_sha256(exe)}}
             with mock.patch.dict(cloudctl.AGENT_RUNTIMES, good, clear=True):
-                self.assertTrue(cloudctl.verify_agent_runtime('t'))
-                exe.chmod(0o777); self.assertFalse(cloudctl.verify_agent_runtime('t')); exe.chmod(0o755)
-                exe.write_bytes(b'official-1.0.6'); self.assertFalse(cloudctl.verify_agent_runtime('t'))
-                self.assertFalse(cloudctl.verify_agent_runtime('missing'))
+                # Keep the real owner check on every runner. Simulate only the UID
+                # of this disposable fixture when a non-root runner cannot chown.
+                self.assertEqual(cloudctl.verify_agent_runtime('t'), exe.stat().st_uid == 0)
+                real_stat = pathlib.Path.stat
+                def with_owner(path, *args, **kwargs):
+                    actual = real_stat(path, *args, **kwargs)
+                    if path != exe: return actual
+                    fields = list(actual)
+                    fields[4] = fixture_uid
+                    return os.stat_result(fields)
+                with mock.patch.object(pathlib.Path, 'stat', with_owner):
+                    fixture_uid = 1000
+                    self.assertFalse(cloudctl.verify_agent_runtime('t'))
+                    fixture_uid = 0
+                    self.assertTrue(cloudctl.verify_agent_runtime('t'))
+                    exe.chmod(0o777); self.assertFalse(cloudctl.verify_agent_runtime('t')); exe.chmod(0o755)
+                    exe.write_bytes(b'official-1.0.6'); self.assertFalse(cloudctl.verify_agent_runtime('t'))
+                    self.assertFalse(cloudctl.verify_agent_runtime('missing'))
         self.assertFalse(cloudctl.verify_agent_runtime('cloud-link-782dd740', '/nonexistent'))
 
     @unittest.skipUnless(os.geteuid() == 0, 'chown requires root')

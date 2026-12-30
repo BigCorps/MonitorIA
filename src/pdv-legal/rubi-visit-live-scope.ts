@@ -1,5 +1,5 @@
 /** Existing MonitorIA session, selected organization, camera/Agent/profile
- * entitlement and Onii terminal gate. No write, no credential handling, no
+ * entitlement and approved module terminal gate. No write, no credential handling, no
  * historical remap, no authorization derived from the catalog. */
 import "server-only";
 import {createClient} from "@/src/lib/supabase/server";
@@ -44,7 +44,7 @@ export function rubiLiveBinding(scope:readonly VisitScope[],bindings:RubiBinding
   return rubiLiveCaptureScope(scope,bindings,a.expected[0].captureStartMs,outer);
  };
 }
-/** Same live tenant, cameras, entitlement and Onii linkage for preservation;
+/** Same live tenant, cameras, entitlement and fiscal linkage for preservation;
  * the supplied observed boundary is only a conservative scope filter, not
  * a verified civil capture instant or a synthetic visit. */
 export async function rubiLiveCaptureScope(scope:readonly VisitScope[],bindings:RubiBindings,capture:number,outer:AbortSignal){
@@ -72,7 +72,7 @@ export async function rubiLiveCaptureScope(scope:readonly VisitScope[],bindings:
     admin.from("agents").select("id").eq("organization_id",org).eq("site_id",site).neq("status","disabled").in("id",agents).limit(3).abortSignal(signal)
    ]);
    if(signal.aborted||[g,m,t,z,c,p,r,l,ag].some(v=>v.error)||g.data?.enabled!==true||!m.data||!t.data||!z.data||
-    m.data.provider!=="onii"||m.data.agent_id!==bindings.cameras[1].agentId||m.data.branch_code!==bindings.branchCode||
+    m.data.provider!==(bindings.provider??"onii")||m.data.agent_id!==bindings.cameras[1].agentId||m.data.branch_code!==bindings.branchCode||
     t.data.camera_id!==cams[1]||t.data.zone_id!==bindings.zoneId||z.data.zone_type!=="service"||
     z.data.camera_profile_id!==bindings.cameras[1].profileId||!c.data||!p.data||!r.data||!l.data||!ag.data||
     c.data.length!==2||p.data.length!==2||r.data.length!==2||l.data.length!==2||ag.data.length!==agents.length)return null;

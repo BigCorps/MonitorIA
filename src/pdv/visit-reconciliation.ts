@@ -1,13 +1,34 @@
 import {createHash} from "node:crypto";
 import {indexVisitJourneys} from "../lib/visit-journeys";
-import {settledVisitDay, visitDayCoverage, type FiscalClosure, type VisitDay} from "../lib/visit-day";
+import {settledVisitDay, visitDayCoverage, type FiscalClosure, type VisitDay,type ActiveVisitDay} from "../lib/visit-day";
 import {visitGoods,type GoodsReview} from "../lib/visit-goods";
-import type {OniiDailySnapshot,OniiTransaction} from "./onii-daily-snapshot";
-import {oniiVisitFields,sameScope,visitCapabilities,type FieldReport,type Scope,type VisitContext} from "./visit-capabilities";
+import type {OniiDailySnapshot} from "./onii-daily-snapshot";
+import {oniiVisitFields,sameScope,visitCapabilities,type FieldReport,type Scope,type Matrix,type Outcome,type VisitContext} from "./visit-capabilities";
 
 type VisitBatch=Parameters<typeof indexVisitJourneys>[1];
 type Observed=Extract<ReturnType<typeof visitGoods>,{state:"observed"}>;
-type RecordLine={transaction:OniiTransaction; report:FieldReport; at:number};
+// Internal projections only. Never accept these grants, outcomes or links from
+// the recorder, a browser or spreadsheet. The fiscal adapter owns reconciliation
+// of totals and revisions prior to handing over the entire civil day.
+type BasketLine=Readonly<{sku:string;quantityMilli:string;occurrences:number;cancelledMilli?:string|null}>;
+type Basket=Readonly<{identity:string;paidQuantityMilli:string|null;attemptedQuantityMilli:string|null;items:readonly BasketLine[]}>;
+type RecordLine={transaction:Basket; report:FieldReport; at:number};
+export type VisitFiscalSnapshot=Readonly<{
+  version:1; organizationId:string; siteId:string; bindingRevision:string;
+  source:ActiveVisitDay["plan"]["source"]; day:ActiveVisitDay["day"];
+  declared:Matrix; observed:Matrix;
+  // A list of sales alone never attests to a window without any sales.
+  completeLedger:boolean; validUntilMs:number;
+  transactions:readonly (Basket & Readonly<{
+    atMs:number; outcome:Outcome; observed:Matrix; itemCancellationObserved:boolean|null;
+    // Revision of the entire normalized source record, including amounts.
+    revision:string;
+  }>)[];
+}>;
+export type FiscalVisitSettlement=Omit<VisitSettlement,"snapshot"> & {snapshot:VisitFiscalSnapshot};
+export function visitFiscalRevision(snapshot:VisitFiscalSnapshot) {
+  return createHash("sha256").update("visit-fiscal-v1\0").update(JSON.stringify(snapshot)).digest("hex");
+}
 
 export type VisitSettlement=Readonly<{
   scope:Scope; closure:FiscalClosure; snapshot:OniiDailySnapshot;
@@ -31,27 +52,38 @@ export function oniiVisitRevision(snapshot:OniiDailySnapshot) {
 function paidBasket(rows:readonly RecordLine[],allowed:ReadonlySet<string>) {
   const items=new Map<string,bigint>();
   let total=0n;
-  for(const {transaction:t} of rows) {
-    if(t.status!=="Sucesso" || !t.items.length) return null;
-    let sum=0n;
+  let cancelled=0n;
+  for(const {transaction:t,report} of rows) {
+    if(report.kind!=="transaction" || report.outcome!=="paid" || !t.items.length) return null;
+    let sum=0n, removed=0n;
     for(const item of t.items) {
       if(!item.sku.trim() || !allowed.has(item.sku) || !/^[1-9]\d{0,13}$/.test(item.quantityMilli) ||
          !Number.isSafeInteger(item.occurrences) || item.occurrences<1) return null;
       const quantity=BigInt(item.quantityMilli);
       if(quantity%1000n) return null;
-      const milli=quantity*BigInt(item.occurrences);
-      items.set(item.sku,(items.get(item.sku)??0n)+milli/1000n);
-      sum+=milli;
+      const n=BigInt(item.occurrences);
+      const c=item.cancelledMilli;
+      // Unknown cancellation history can only supply a confirmed net basket.
+      if(c==null ? report.itemCancellationObserved!==null :
+          report.itemCancellationObserved===null || !/^(0|[1-9]\d{0,13})$/.test(c)) return null;
+      const removedMilli=c==null?0n:BigInt(c);
+      if(removedMilli>quantity || removedMilli%1000n) return null;
+      const net=(quantity-removedMilli)*n;
+      if(net) items.set(item.sku,(items.get(item.sku)??0n)+net/1000n);
+      sum+=quantity*n;
+      removed+=removedMilli*n;
     }
-    if(sum.toString()!==t.paidQuantityMilli || sum.toString()!==t.attemptedQuantityMilli) return null;
-    total+=sum/1000n;
+    if((removed>0n)!==(report.itemCancellationObserved===true) ||
+       (sum-removed).toString()!==t.paidQuantityMilli || sum.toString()!==t.attemptedQuantityMilli) return null;
+    total+=(sum-removed)/1000n;
+    cancelled+=removed/1000n;
   }
-  if(total>BigInt(Number.MAX_SAFE_INTEGER)) return null;
-  return {items,total:Number(total)};
+  if(total>BigInt(Number.MAX_SAFE_INTEGER) || cancelled>BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return {items,total:Number(total),...(cancelled?{cancelledUnits:Number(cancelled)}:{})};
 }
 
 const hold=(reason:string)=>({state:"hold",reason} as const);
-function compare(scope:Scope,g:Observed,rows:RecordLine[],allowed:ReadonlySet<string>) {
+function compare(scope:Scope,g:Observed,rows:RecordLine[],allowed:ReadonlySet<string>,window:FieldReport) {
   const range={minimum:g.minimum,maximum:g.maximum,returned:g.returned};
   if(g.minimum!==g.maximum) return {...hold("uncertain_movement"),...range};
   if(!g.corroborated) return {...hold("independent_check"),...range};
@@ -61,11 +93,6 @@ function compare(scope:Scope,g:Observed,rows:RecordLine[],allowed:ReadonlySet<st
     independentCountsReady:true,quantitiesComparable:true};
   const review=(reason:string)=>({state:"review",reason,...range} as const);
   if(!rows.length) {
-    // Onii day admission verified the export contract. This only says that
-    // no transaction was found in this fully covered window.
-    const fields={saleId:"confirmed",paymentStatus:"confirmed",transactionAt:"confirmed"} as const;
-    const window:FieldReport={scope,kind:"window",declared:fields,observed:fields,
-      candidateCount:0,allRevisionsSettled:true};
     return visitCapabilities(scope,window,context).reviewExitWithoutSale
       ? review("no_compatible_sale") : hold("incomplete_window");
   }
@@ -76,12 +103,18 @@ function compare(scope:Scope,g:Observed,rows:RecordLine[],allowed:ReadonlySet<st
     if(r.outcome==="paid") paid.push(row);
     else if(!visitCapabilities(scope,r,context).reviewInterruptedPurchase) return hold("unresolved_attempt");
   }
-  if(!paid.length) return review(rows.every(r=>r.transaction.status==="Cancelada")
-    ? "cancelled_only" : "no_successful_attempt");
+  if(!paid.length) {
+    const only=(outcome:Outcome)=>rows.every(({report:r})=>r.kind==="transaction" && r.outcome===outcome);
+    return review(only("cancelled")?"cancelled_only":only("reversed")?"reversed_only":"no_successful_attempt");
+  }
   const basket=paidBasket(paid,allowed);
-  if(!basket || !paid.every(row=>visitCapabilities(scope,row.report,context).compareUnits))
-    return hold("incomparable_units");
-  const summary={...range,paidUnits:basket.total,paidReceipts:paid.length};
+  if(!basket || !paid.every(({report:r})=>{
+    const caps=visitCapabilities(scope,r,context);
+    return caps.compareUnits && caps.data.itemLines==="confirmed" &&
+      (r.kind!=="transaction" || r.itemCancellationObserved!==true || caps.reviewItemCancellation);
+  })) return hold("incomparable_units");
+  const summary={...range,paidUnits:basket.total,paidReceipts:paid.length,
+    ...(basket.cancelledUnits?{cancelledUnits:basket.cancelledUnits}:{})};
   if(g.minimum>basket.total)
     return {...review("more_units_observed"),...summary,excess:g.minimum-basket.total};
   if(g.minimum<basket.total) return {...hold("fewer_units_observed"),...summary};
@@ -113,6 +146,44 @@ function unique<T extends {sessionId:string}>(rows:readonly T[],expected:Readonl
 /** Read-only and private. Original fiscal results and the legacy delivery
  * path are never mutated. All inputs are from authenticated internal sources. */
 export function reviewOniiVisits(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:VisitSettlement) {
+  return review(day,batch,reviews,f,active=>{
+    const snapshot=f.snapshot;
+    if(active.sourceRevision!==oniiVisitRevision(snapshot)) return hold("source_revision_changed");
+    const reports=oniiVisitFields(active.plan,snapshot.localDate,{scope:f.scope,snapshot});
+    if(reports.length!==snapshot.transactions.length) return hold("incomplete_fiscal_window");
+    const lines=snapshot.transactions.map((t,i)=>({transaction:t,report:reports[i],at:Date.parse(t.sourceTransactionAt)}));
+    const fields={saleId:"confirmed",paymentStatus:"confirmed",transactionAt:"confirmed"} as const;
+    return {state:"ready",lines,window:{scope:f.scope,kind:"window",declared:fields,observed:fields,
+      candidateCount:0,allRevisionsSettled:true}};
+  });
+}
+
+export function reviewFiscalVisits(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:FiscalVisitSettlement) {
+  return review(day,batch,reviews,f,active=>{
+    const s=f.snapshot,source=active.plan.source;
+    if(s.version!==1 || s.organizationId!==f.scope.organization || s.siteId!==f.scope.site ||
+       s.bindingRevision!==f.scope.bindingRevision || s.day.fromMs!==active.day.fromMs || s.day.toMs!==active.day.toMs ||
+       (["moduleId","provider","branchCode","terminalId","timeZone"] as const).some(k=>source[k]!==s.source[k]))
+      throw Error("visit_source_mismatch");
+    if(!Number.isSafeInteger(s.validUntilMs) || s.validUntilMs<=active.plan.checkedAtMs) return hold("expired_fiscal_source");
+    if(!s.transactions.length || s.transactions.length>20000 || s.completeLedger!==true)
+      return hold("incomplete_fiscal_window");
+    if(active.sourceRevision!==visitFiscalRevision(s)) return hold("source_revision_changed");
+    const ids=new Set<string>(),lines:RecordLine[]=[];
+    for(const t of s.transactions){
+      if(!Number.isSafeInteger(t.atMs) || t.atMs<s.day.fromMs || t.atMs>=s.day.toMs ||
+         !t.identity.trim() || !t.revision.trim() || ids.has(t.identity)) return hold("invalid_transaction");
+      ids.add(t.identity);
+      lines.push({at:t.atMs,transaction:t,report:{scope:f.scope,kind:"transaction",declared:s.declared,
+        observed:t.observed,outcome:t.outcome,itemCancellationObserved:t.itemCancellationObserved}});
+    }
+    return {state:"ready",lines,window:{scope:f.scope,kind:"window",declared:s.declared,observed:s.observed,
+      candidateCount:0,allRevisionsSettled:true}};
+  });
+}
+
+function review(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:Omit<VisitSettlement,"snapshot">,
+  read:(day:ActiveVisitDay)=>{state:"ready";lines:RecordLine[];window:FieldReport}|ReturnType<typeof hold>) {
   if(day.mode!=="compare") return {state:"off"} as const;
   const {scope,window}=day.plan;
   if(!sameScope(scope,f.scope)) throw Error("visit_scope_mismatch");
@@ -144,13 +215,9 @@ export function reviewOniiVisits(day:VisitDay,batch:VisitBatch,reviews:readonly 
     }
   }
 
-  const snapshot=f.snapshot;
-  if(day.sourceRevision!==oniiVisitRevision(snapshot)) return hold("source_revision_changed");
-  const reports=oniiVisitFields(day.plan,snapshot.localDate,{scope:f.scope,snapshot});
-  // Full civil day only. The canonical normalizer orders transactions by ID.
-  if(reports.length!==snapshot.transactions.length) return hold("incomplete_fiscal_window");
-  const lines=snapshot.transactions.map((t,i)=>({transaction:t,report:reports[i],at:Date.parse(t.sourceTransactionAt)}))
-    .sort((a,b)=>a.at-b.at);
+  const ledger=read(day);
+  if(ledger.state==="hold") return ledger;
+  const lines=ledger.lines.sort((a,b)=>a.at-b.at);
   // Count claims including unreviewed and ambiguous sessions before assigning
   // any receipt. Prefix sums avoid expanding the visit x receipt product.
   const delta=new Int32Array(lines.length+1);
@@ -191,7 +258,7 @@ export function reviewOniiVisits(day:VisitDay,batch:VisitBatch,reviews:readonly 
     const rows=lines.slice(lo,hi);
     if(keys.size!==link.transactionKeys.length || rows.length!==keys.size ||
        !rows.every(r=>keys.has(r.transaction.identity))) return block("changed_candidates");
-    return {sessionId,...compare(scope,g,rows,f.unitSkus)};
+    return {sessionId,...compare(scope,g,rows,f.unitSkus,ledger.window)};
   });
   return {state:"review_only",coverage:indexed.state,assessmentKey:scope.assessmentKey,
     individualAttribution:"unconfirmed",results} as const;
