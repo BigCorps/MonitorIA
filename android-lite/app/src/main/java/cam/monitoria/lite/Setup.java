@@ -59,7 +59,7 @@ public final class Setup extends Activity {
         box.setBackgroundColor(Color.WHITE);
         scroll.addView(box);
         setContentView(scroll);
-        text("MonitorIA   /   PILOTO",14,0xff006c64);
+        text("MonitorIA   /   LITE",14,0xff006c64);
         text("Câmeras da loja",28,0xff10293f);
         state = text("",18,0xff006c64);
         button("Pausar o envio",0xff405c72, this::pause);
@@ -83,7 +83,7 @@ public final class Setup extends Activity {
             return false;
         });
         consent = new CheckBox(this);
-        consent.setText("Autorizar o envio dos canais da loja à MonitorIA, sem áudio, inclusive após reiniciar.");
+        consent.setText("Autorizar o envio dos canais sem áudio pela rede da loja (Wi-Fi ou cabo sem tarifa por uso), inclusive após reiniciar.");
         consent.setSaveEnabled(false);
         box.addView(consent);
         connect = button("Salvar e conectar",0xff006c64, this::apply);

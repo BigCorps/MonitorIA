@@ -18,7 +18,7 @@ final class Control {
             port = obj.getInt("port");
             JSONArray array = obj.getJSONArray("channels");
             if (!obj.getBoolean("enabled") || array.length() > 4 || array.length() == 0 ||
-                !host.matches("[a-z0-9.-]+\\.monitoria\\.cam") || port < 1024 || port > 65535)
+                !host.matches("[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\\.monitoria\\.cam") || port < 21000 || port > 21999)
                 throw new IOException();
             for (int i=0; i<array.length(); i++) {
                 JSONObject row = array.getJSONObject(i);
@@ -28,9 +28,9 @@ final class Control {
             }
         }
     }
-    static Plan poll(String key, JSONArray status, boolean cooling) throws Exception {
+    static Plan poll(android.net.Network network, String key, JSONArray status, boolean cooling) throws Exception {
         if (!Uplink.validKey(key)) throw new Uplink.Denied();
-        HttpsURLConnection req = (HttpsURLConnection) new URL("https://monitoria.cam/api/agent/lite").openConnection();
+        HttpsURLConnection req = (HttpsURLConnection) network.openConnection(new URL("https://monitoria.cam/api/agent/lite"));
         try {
             req.setInstanceFollowRedirects(false);
             req.setUseCaches(false);

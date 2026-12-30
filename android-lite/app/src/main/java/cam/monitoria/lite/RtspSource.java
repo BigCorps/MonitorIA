@@ -159,8 +159,15 @@ public final class RtspSource implements Closeable {
         Response r = response(readByte());
         if (r.status == 401 && digest == null) {
             digest = new Digest(r.headers.get("www-authenticate"));
-            send(method, url, extra);
-            r = response(readByte());
+            // An incomplete first authenticated exchange is ambiguous. Do not send
+            // the same login from every worker while the recorder is counting failures.
+            try {
+                send(method, url, extra);
+                r = response(readByte());
+            } catch (IOException uncertain) {
+                if (closed) throw uncertain;
+                throw new AuthException();
+            }
         }
         r.check();
         return r;
@@ -204,6 +211,11 @@ public final class RtspSource implements Closeable {
             if (b > 126 || (b < 32 && b != 9 && b != 10 && b != 13) ||
                     text.length() >= MAX_HEAD || now() > deadline) throw invalid();
             text.append((char)b);
+            // Reject a refusal immediately, before parsing CSeq or the response body.
+            if (text.length() == 12 &&
+                (text.toString().equals("RTSP/1.0 403") ||
+                 (digest != null && text.toString().equals("RTSP/1.0 401"))))
+                throw new AuthException();
             suffix = (suffix << 8) | b;
             if (suffix == 0x0d0a0d0a) break;
         }

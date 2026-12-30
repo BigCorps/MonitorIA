@@ -149,7 +149,7 @@ public final class UplinkTest {
             Thread thread = new Thread(peer, "fake-ml1");
             thread.setDaemon(true);
             thread.start();
-            try (Uplink client = new Uplink()) {
+            try (Uplink client = new Uplink(new java.net.Socket(), InetAddress::getByName)) {
                 try {
                     client.connect(host, listener.getLocalPort(), KEY, 5);
                     check(mode == Case.VIDEO, "unauthorized session");

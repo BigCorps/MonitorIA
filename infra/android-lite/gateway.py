@@ -280,13 +280,23 @@ class Gateway:
             await close(writer)
 
 
+def check_pair(cfg, pair):
+    # A newly issued key or a configuration reload must still cover the exact pair.
+    ids = pair.split(',')
+    actual = {ch["cameraId"] for ch in cfg["channels"].values()}
+    if len(ids) != 2 or len(set(ids)) != 2 or not set(ids) <= actual:
+        raise ValueError
+
+
 async def main():
     folder = Path(os.environ["CREDENTIALS_DIRECTORY"])
     cfg = load_config(folder, sys.argv[1])
     context = tls_context(folder)
     if len(sys.argv) > 2:
-        if sys.argv[2:] != ["--check", cfg["bind"], str(cfg["port"])]:
+        if len(sys.argv) not in (5, 6) or sys.argv[2:5] != ["--check", cfg["bind"], str(cfg["port"])]:
             raise ValueError
+        if len(sys.argv) == 6:
+            check_pair(cfg, sys.argv[5])
         return
     await Gateway(cfg).serve(context)
 

@@ -11,11 +11,15 @@ Piloto privado para ligar um gravador em rede local ao fluxo de duas câmeras us
 | Backend | Autoriza cada canal pela organização, unidade, agente Linux, câmera e vigência comercial. Recebe contadores do aparelho. Nenhuma credencial do gravador passa pelo backend. |
 | Rubi 2.0 | O par entrada e caixa usa as regras de continuidade da visita, evidências independentes, confronto fiscal e leitura privada no Cloudflare R2. Câmeras adicionais não se tornam automaticamente um terceiro ângulo da visita. |
 
-O serviço tem aviso no Android e botão para parar. Começa após consentimento explícito. No retorno de uma falha de rede usa espera progressiva. Uma recusa da senha interrompe as tentativas até uma nova entrada de senha. O app usa o Android Keystore e não exporta os campos de configuração. Nova chave, usuário ou endereço exigem a senha novamente.
+O serviço tem aviso no Android e botão para parar. Começa após consentimento explícito. No retorno de uma falha de rede usa espera progressiva. Uma recusa da senha ou a falta de confirmação na primeira resposta com senha interrompe as tentativas até uma nova entrada de senha. O app usa o Android Keystore e não exporta os campos de configuração. Nova chave, usuário ou endereço exigem a senha novamente.
+
+O aplicativo usa a mesma rede local Wi-Fi ou Ethernet para o gravador, a resolução de nome, o controle e o envio de vídeo. A rede precisa oferecer internet e estar identificada pelo Android como não tarifada. Redes celulares ou VPN não recebem o vídeo. Se a rede ficar indisponível, o envio aguarda o retorno.
 
 O processo mantém buffers limitados por canal. A cada dois segundos verifica se o Android indica pouca memória. Nesse caso libera as conexões e aguarda pelo menos 60 segundos após o último aviso para tentar retomar. **Não há cópia local para recuperar perdas** quando a internet cai, o caixa suspende o serviço ou o envio é pausado. Uma lacuna de vídeo deve aparecer como cobertura insuficiente. O protocolo local do DVR pode trafegar sem cifragem na rede da loja. Usar apenas em rede confiável e com usuário dedicado de visualização.
 
 ## Preparar antes do AnyDesk
+
+Começar pelo [diagnóstico da VM](../infra/android-lite/PREFLIGHT.md) e conferir o [procedimento de assinatura](SIGNING.md). O pacote interno `cam.monitoria.lite` possui identidade separada do de laboratório e do aplicativo anterior.
 
 1. Validar a versão de Android e a permissão de instalar APK no equipamento. Conferir a assinatura usada para atualizações. Não desativar proteções do caixa. Separar um acesso local ao DVR com somente visualização dos canais contratados.
 2. Em ambiente aprovado, revisar a migration `20261230230500_android_lite_relay.sql` e o [procedimento da VM](../infra/android-lite/README.md). Reservar o DNS de serviço e uma porta de entrada exclusiva de 21000 a 21999 na VM. O gravador não recebe nenhuma porta pública. Confirmar o certificado TLS com a versão do Android da loja.
@@ -28,14 +32,14 @@ O processo mantém buffers limitados por canal. A cada dois segundos verifica se
 
 1. Instalar o pacote interno autorizado. Confirmar se a rede local alcança o gravador via Wi-Fi ou Ethernet. Informar o código, endereço privado, porta e usuário. O gravador pode receber outro IP por DHCP. O app não faz varredura e exige atualização local se o endereço mudar.
 2. Pedir ao responsável que digite a senha **no próprio caixa**. A tela pode escurecer no AnyDesk enquanto o campo de senha está em foco. Tocar em outro campo ao terminar. Confirmar o envio e permitir as notificações. Não usar o código de criptografia do Hik-Connect como senha.
-3. Conferir a imagem real e o papel de cada canal antes de vincular na VM. Para Pombal, a hipótese é caixa 01 e entrada 05. Validar pela imagem. Aceitar a qualidade secundária apenas se as mãos, itens e saída forem distinguíveis. O painel pode alterar cada canal para o fluxo principal. Validar que não foi adicionado áudio.
+3. Conferir a imagem real e o papel de cada canal antes de vincular na VM. Identificar o caixa e a entrada pela imagem, sem presumir a ordem de instalação. Aceitar a qualidade secundária apenas se as mãos, itens e saída forem distinguíveis. O painel pode alterar cada canal para o fluxo principal. Validar que não foi adicionado áudio.
 4. Voltar ao aplicativo do caixa, manter uma venda normal e conferir a memória do processo, os horários, a continuidade nas duas câmeras e a recepção na VM. Conferir retomada após pausa autorizada. O indicador de envio do Android sozinho não confirma que o vídeo foi armazenado. Se houver impacto no atendimento, pausar e retirar o aplicativo. Não reiniciar o PDV durante a operação da loja.
 
 ## Conferência depois da instalação
 
 A cada minuto o aparelho solicita a configuração e cada fluxo ativo renova sua autorização na VM. Uma recusa explícita encerra o envio na verificação seguinte. Em indisponibilidade do backend, a autorização anterior dura no máximo 120 segundos. Para dois canais ativos, são cerca de 4.320 consultas de controle ao dia, além das reconexões. O vídeo segue direto para a VM. Alterar a qualidade ou pausar não requer a senha. Revogar é definitivo e requer novo código local. A validade de piloto pode ser renovada no painel por até 30 dias de cada vez.
 
-- O ponto de entrada privado é `runPrivateVisitReview` em `src/pdv/visit-private-review.ts`. O executor na VM fornece o dia fiscal completo, permissões vigentes, dados da conferência fiscal e o conjunto de visitas observadas com as evidências de entrada, saída, devoluções e caixa. O caminho antigo de Onii permanece separado. Para TouchPay, vincular conta, revisão, unidade, PDV e identificador da máquina. Para Linvix, confirmar terminal e horário de conclusão. A branch de conferência fiscal não foi incorporada nem ativada por este piloto.
+- O executor privado `dailyVisitWorker` em `src/pdv/visit-daily-review.ts` chama `runPrivateVisitReview`. O executor na VM fornece o dia fiscal completo, permissões vigentes, dados da conferência fiscal e o conjunto de visitas observadas com as evidências de entrada, saída, devoluções e caixa. O caminho antigo de Onii permanece separado. Para TouchPay, vincular conta, revisão, unidade, PDV e identificador da máquina. Para Linvix, confirmar terminal e horário de conclusão. Os leitores reutilizados da revisão `99310cd` estão ligados ao executor por `touchPayDayReader` e `linvixDayReader`. Nenhuma configuração de credenciais, rotina de importação ou ativação da outra branch veio junto. O serviço fiscal entrega a autorização e o resumo independente do fechamento. Usar um banco SQLite local privado por executor e um destino que confirme a gravação pela chave idempotente recebida. Sem a confirmação, reprocessar o mesmo trabalho. Não gravar segredo, planilha, recebimento nem mídia nesse banco.
 - Uma unidade comercial por item deve estar confirmada. Em caso de produtos vendidos por peso, sobreposição entre visitas, vídeo parcial, relógio incerto ou relatório incompleto, manter pendência. Só registrar cancelamento ou estorno explicitamente atestado pelo sistema de vendas. Saídas sem venda compatível e excesso observado são motivos para revisão humana, sem identificação civil ou acusação automática.
 - `MONITORIA_RUBI_PRIVATE_PANEL_ENABLED` controla o painel existente. Para outra unidade, usar um perfil próprio habilitado na lista privada `MONITORIA_VISIT_PRIVATE_PANEL_PROFILES`, com provedor explícito no vínculo. A autoridade independente, o catálogo, o conteúdo e a associação à revisão fiscal precisam estar íntegros. O leitor de R2 não emite provas. O detalhe fiscal exibe somente pares autorizados e verificados. Uma visita sem recibo fica na revisão privada. Não simular uma venda para exibi-la.
 - A ativação da coleta na VM, o fechamento real, a emissão das provas e a publicação fiscal para cada unidade continuam sujeitos aos controles existentes. Não há agendamento novo, migração executada ou liberação automática.
@@ -53,7 +57,7 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -d "$work" \
 java -cp "$work" cam.monitoria.lite.RtspSourceTest
 java -cp "$work" cam.monitoria.lite.UplinkTest
 (cd infra/android-lite && python3 -B -m unittest -v)
-node --import tsx --test test/android-lite-*.test.ts test/visit-*.test.ts test/rubi-integration-ci.test.ts
+node --import tsx --test test/{touchpay-client,linvix-daily,pdv-xlsx-sales-diagnostic}.test.ts test/android-lite-*.test.ts test/visit-*.test.ts test/rubi-integration-ci.test.ts
 NODE_OPTIONS=--max-old-space-size=5550 npm run check
 ```
 

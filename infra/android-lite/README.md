@@ -6,6 +6,20 @@ A entrada ML1 existe porque o MediaMTX aceito no piloto cloud atual não termina
 
 ## Antes do acesso remoto ao caixa
 
+Executar o [diagnóstico de capacidade e versão](PREFLIGHT.md) antes de reservar disco. O receptor de vídeo simples mantém o volume original. Para uma visita com caixa e entrada, usar a configuração adicional abaixo desde o primeiro provisionamento. O valor de exemplo supõe duas câmeras limitadas a 512 kbps cada.
+
+```json
+{
+  "storageGiB": 44,
+  "liteVisit": {"kbps": [512, 512]}
+}
+```
+
+Esse estado permite o pareamento e impede o recebimento de vídeo. A instalação exige que o executável aprovado contenha suporte ao diário. Se a checagem falhar, manter a instalação parada até homologar e fixar um binário compatível. Nunca alterar o hash para aceitar o binário local. Se as duas câmeras já estiverem cadastradas, informar também `checkout` e `entrance` em `liteVisit` com seus UUIDs reais desde o início.
+
+Quando os IDs forem conhecidos apenas após o pareamento, parar só o serviço `monitoria-cloud-agent-<namespace>.service` dessa instalação. Acrescentar os dois UUIDs no objeto `liteVisit`, mantendo os demais campos intactos. Revisar a renderização e aplicar pelo procedimento aprovado. Essa transição ocorre uma única vez. O Agent recebe exatamente os dois IDs no ambiente. O receptor exige que os dois constem na configuração privada. As taxas devem cobrir os dois fluxos selecionados e ser reavaliadas antes de elevar a qualidade. A reserva não ativa o arquivo de 30 horas. É preciso validar sua localização, sua duração e a coleta de cada câmera antes do uso fiscal.
+
+
 1. Identificar a organização, a unidade e **os IDs das câmeras já atribuídas ao Agent** no backend. O ID da instalação Lite é independente do UUID do namespace da VM. Reservar portas e canal por câmera (até quatro canais autorizados entre 1 e 8 por instalação), por exemplo canal 1 para caixa e 5 para entrada, conforme autorização e ângulos verificados. Não inferir o ponto de venda pela ordem das câmeras. Começar pelo canal 1.
 2. Usar Linux, Python 3.11+, systemd com `LoadCredential` e namespace `mc-<namespaceId>` dedicado ao piloto e ao Agent pareado. Seguir o [isolamento da VM](../../docs/operations/CLOUD-ASSISTED-VPS-RUNBOOK.md). O perfil `push_android_lite` representa uma fonte multiplexada de uma única unidade e admite de 1 a 4 canais nos IDs de câmera da mesma organização, unidade e Agent, conferidos pela API em cada autorização. O inventário do host permanece sem segredos ou IDs de câmeras individuais. Não converter instalação legada.
 3. Conferir alias `10.253.0.1/32` em `lo`, usado porque o Agent exige IPv4 privado. Cada leitor usa apenas `rtsp://10.253.0.1:<porta>/stream0`, com `SO_BINDTODEVICE=lo`. Não encaminhar essas portas externamente. O acesso local é restrito pela namespace. Não permitir outros aplicativos ou usuários nessa rede. Fechar o tráfego lateral com nftables.

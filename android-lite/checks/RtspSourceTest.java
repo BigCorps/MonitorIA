@@ -216,6 +216,17 @@ public final class RtspSourceTest {
             d.reply(401, CHALLENGE + "\r\n", "");
             d.finish(true);
         }
+        for (String reply : new String[]{"RTSP/1.0 401 Refused\r\nCSeq: 2\r\nContent-Length: 100\r\n\r\n",
+                "RTSP/1.0 403 Refused\r\nCSeq: 99\r\n\r\n", "RTSP/1.0 401", ""}) {
+            try (Dvr d = new Dvr()) {
+                d.request("DESCRIBE " + URI);
+                d.reply(401, CHALLENGE + "\r\n", "");
+                check(d.request("DESCRIBE " + URI).contains("Authorization: Digest"));
+                d.write(reply);
+                d.peer.shutdownOutput();
+                d.finish(true);
+            }
+        }
         try (Dvr d = new Dvr()) {
             d.request("DESCRIBE " + URI);
             d.reply(401, "WWW-Authenticate: Basic realm=\"local\"\r\n", "");

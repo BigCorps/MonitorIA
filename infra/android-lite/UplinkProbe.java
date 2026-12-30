@@ -24,7 +24,7 @@ public final class UplinkProbe {
         context.init(null, trust.getTrustManagers(), null);
         SSLContext.setDefault(context);
 
-        try (DataInputStream data = new DataInputStream(System.in); Uplink up = new Uplink()) {
+        try (DataInputStream data = new DataInputStream(System.in); Uplink up = new Uplink(new java.net.Socket(), InetAddress::getByName)) {
             up.connect(host, Integer.parseInt(args[1]), data.readUTF(), 1);
             up.start(data.readUTF());
             byte[] packet = new byte[13];

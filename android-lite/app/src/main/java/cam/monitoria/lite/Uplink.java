@@ -7,7 +7,13 @@ import javax.net.ssl.*;
 
 /** ML1. TLS authenticated before the first byte. The peer cannot ask for a LAN connection. */
 final class Uplink implements Closeable, RtspSource.Sink {
-    private final Socket socket = new Socket();
+    private final Socket socket;
+    interface Resolver { InetAddress resolve(String host) throws IOException; }
+    private final Resolver resolver;
+    Uplink(Socket socket, Resolver resolver) {
+        this.socket = socket;
+        this.resolver = resolver;
+    }
     private DataOutputStream out;
     private long lastFlush;
     volatile long bytes;
@@ -20,8 +26,8 @@ final class Uplink implements Closeable, RtspSource.Sink {
 
     void connect(String host, int port, String key, int channel) throws IOException {
         if (!validKey(key) || channel < 1 || channel > 8 || port < 1024 || port > 65535 ||
-            host.length() > 253 || !host.matches("[a-z0-9.-]+\\.monitoria\\.cam")) throw new IOException();
-        socket.connect(new InetSocketAddress(host, port), 8000);
+            !host.matches("[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\\.monitoria\\.cam")) throw new IOException();
+        socket.connect(new InetSocketAddress(resolver.resolve(host), port), 8000);
         socket.setSoTimeout(12000);
         SSLSocket tls = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
             .createSocket(socket, host, port, true);

@@ -69,25 +69,49 @@ function excelDate(value:string,date1904:boolean,format:string){
  const iso=d.toISOString(),hasDate=/[dy]/i.test(format),hasTime=/[hs]/i.test(format);
  return hasDate?(hasTime?iso.slice(0,23).replace("T"," "):iso.slice(0,10)):iso.slice(11,23);
 }
-export function readSalesXlsxRows(bytes:Uint8Array):string[][]{
+// The generic reader remains single-sheet and merge-free. Linvix 1004 has two
+// named sheets and merges only the seller and payment labels, never item values.
+function linvixMerges(ws:Xml){
+ const seen=new Map<number,string>();
+ if(children(ws,"mergeCells").length>1)throw invalid();
+ for(const entry of children(child(ws,"mergeCells"),"mergeCell")){
+  const match=/^([JB])([1-9]\d*):([KM])\2$/.exec(entry.attrs.ref??"");
+  if(!match||!["JK","BM"].includes(match[1]+match[3])||seen.has(+match[2]))throw invalid();
+  seen.set(+match[2],match[1]);
+ }
+ return seen;
+}
+function readWorkbook(bytes:Uint8Array,layout:"single"|"linvix-1004"):string[][][]{
  try{
   const zip=entries(bytes),workbook=xml(zip.get("xl/workbook.xml")),rels=xml(zip.get("xl/_rels/workbook.xml.rels"));
   const sheets=children(child(workbook,"sheets"),"sheet");
-  if(local(workbook)!=="workbook"||sheets.length!==1||!["visible",undefined].includes(sheets[0].attrs.state))throw invalid();
+  const names=layout==="linvix-1004"?["Vendas Detalhadas","Totalizadores"]:null;
+  if(local(workbook)!=="workbook"||children(workbook,"sheets").length!==1||sheets.length!==(names?.length??1)||
+    sheets.some((s,i)=>!["visible",undefined].includes(s.attrs.state)||(names&&names[i]!==s.attrs.name)))throw invalid();
   const relationships=children(rels,"Relationship");
   if(relationships.some(r=>r.attrs.TargetMode==="External"))throw invalid();
-  const sheet=relationships.filter(r=>r.attrs.Id===sheets[0].attrs["r:id"]&&r.attrs.Type?.endsWith("/worksheet"));
-  if(sheet.length!==1)throw invalid();
-  const target=sheet[0].attrs.Target?.replace(/^\/xl\//,"");
-  if(!/^worksheets\/sheet[0-9]+\.xml$/.test(target??""))throw invalid();
+  const targets=sheets.map(s=>{
+   const rel=relationships.filter(r=>r.attrs.Id===s.attrs["r:id"]);
+   if(!s.attrs["r:id"]||rel.length!==1||!rel[0].attrs.Type?.endsWith("/worksheet"))throw invalid();
+   const target=rel[0].attrs.Target?.replace(/^\/xl\//,"");
+   if(!/^worksheets\/sheet[0-9]+\.xml$/.test(target??""))throw invalid();
+   return target;
+  });
+  if(new Set(targets).size!==targets.length)throw invalid();
   const shared=zip.has("xl/sharedStrings.xml")?children(xml(zip.get("xl/sharedStrings.xml")),"si").map(rich):[];
   const styles=zip.has("xl/styles.xml")?xml(zip.get("xl/styles.xml")):undefined;
   const custom=new Map(children(child(styles,"numFmts"),"numFmt").map(x=>[x.attrs.numFmtId,x.attrs.formatCode]));
   const formats=children(child(styles,"cellXfs"),"xf").map(x=>x.attrs.numFmtId??"0");
   const date1904=["1","true"].includes(child(workbook,"workbookPr")?.attrs.date1904??"");
-  const ws=xml(zip.get("xl/"+target)),data=child(ws,"sheetData");if(local(ws)!=="worksheet"||!data||child(ws,"mergeCells"))throw invalid();
-  const rows:string[][]=[];let last=0,decodedChars=0;
+  let decodedChars=0;
+  return targets.map((target,sheetIndex)=>{
+  const ws=xml(zip.get("xl/"+target)),data=child(ws,"sheetData");
+  const allowMerges=layout==="linvix-1004"&&sheetIndex===0;
+  if(local(ws)!=="worksheet"||!data||children(ws,"sheetData").length!==1||(!allowMerges&&child(ws,"mergeCells")))throw invalid();
+  const merges=allowMerges?linvixMerges(ws):undefined;
+  const rows:string[][]=[];let last=0;
   for(const row of children(data,"row")){
+   if(names&&["1","true"].includes(row.attrs.hidden))throw invalid();
    const index=Number(row.attrs.r);if(!Number.isInteger(index)||index<=last||index>MAX_SALES_ROWS+9)throw invalid();last=index;
    const values:string[]=[];let prior=0;
    for(const c of children(row,"c")){
@@ -106,12 +130,26 @@ export function readSalesXlsxRows(bytes:Uint8Array):string[][]{
     }else if(!["n","str","b","d"].includes(t))throw invalid();
     decodedChars+=value.length;if(value.length>8192||decodedChars>MAX_EXPANDED)throw invalid();while(values.length<col-1)values.push("");values.push(value.trim());
    }
+   const merge=merges?.get(index);
+   if(merge==="J"&&(!/^\d{2}\/\d{2}\/\d{4}$/.test(values[4]??"")||values[10]))throw invalid();
+   if(merge==="B"&&(values[0]!=="Pagamento:"||values.slice(2,13).some(Boolean)))throw invalid();
+   merges?.delete(index);
    if(values.some(Boolean)){rows.push(values);if(rows.length>MAX_SALES_ROWS)throw invalid();}
   }
+  if(merges?.size)throw invalid();
   // Fill omitted trailing blanks without silently dropping populated extra columns.
   const width=Math.max(0,...rows.map(r=>r.length));for(const row of rows)while(row.length<width)row.push("");
   return rows;
+  });
  }catch{throw invalid();}
+}
+export function readSalesXlsxRows(bytes:Uint8Array):string[][]{
+ return readWorkbook(bytes,"single")[0];
+}
+/** Internal to the Linvix adapter. Raw rows can contain personal data. */
+export function readLinvixXlsxRows(bytes:Uint8Array){
+ const [details,totals]=readWorkbook(bytes,"linvix-1004");
+ return {details,totals};
 }
 export function diagnoseSalesXlsx(bytes:Uint8Array){
  return diagnoseSalesTables([{delimiter:"XLSX",rows:readSalesXlsxRows(bytes)}],"Excel (.xlsx)");

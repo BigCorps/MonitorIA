@@ -96,6 +96,14 @@ public final class Relay extends Service {
             clear();
             return;
         }
+        if (!active.isEmpty()) {
+            Network network = active.values().iterator().next().network;
+            if (!eligible(getSystemService(ConnectivityManager.class).getNetworkCapabilities(network))) {
+                clear();
+                summary = "Envio pausado até o retorno da rede da loja";
+                return;
+            }
+        }
         StringBuilder text = new StringBuilder();
         for (Worker w : active.values()) {
             Uplink out = w.current;
@@ -121,7 +129,8 @@ public final class Relay extends Service {
         if (!running) return;
         int delay = 60;
         try {
-            Control.Plan plan = Control.poll(config.getString("key"),health(),coolingUntil > SystemClock.elapsedRealtime());
+            Network network = localNetwork(config.getString("ip"));
+            Control.Plan plan = Control.poll(network, config.getString("key"),health(),coolingUntil > SystemClock.elapsedRealtime());
             synchronized (this) {
                 if (!running || !Vault.enabled(this)) return;
                 if (protectCheckout()) {
@@ -132,19 +141,25 @@ public final class Relay extends Service {
                 Iterator<Worker> it = active.values().iterator();
                 while (it.hasNext()) {
                     Worker w = it.next();
-                    if (!w.isAlive() || !Integer.valueOf(w.stream).equals(plan.channels.get(w.channel)) ||
+                    if (!network.equals(w.network) || !w.isAlive() || !Integer.valueOf(w.stream).equals(plan.channels.get(w.channel)) ||
                         plan.port != w.plan.port || !plan.host.equals(w.plan.host)) {
                         w.cancel(); it.remove();
                     }
                 }
                 for (Map.Entry<Integer,Integer> e : plan.channels.entrySet()) {
                     if (!active.containsKey(e.getKey())) {
-                        Worker worker = new Worker(plan,e.getKey(),e.getValue());
+                        Worker worker = new Worker(plan,network,e.getKey(),e.getValue());
                         active.put(e.getKey(),worker);
                         worker.start();
                     }
                 }
             }
+        } catch (NoEligibleNetwork unavailable) {
+            synchronized (this) {
+                clear();
+                summary = "Aguardando Wi-Fi ou cabo da loja com internet e sem tarifa por uso";
+            }
+            delay = 20;
         } catch (Uplink.Denied denied) {
             synchronized (this) {
                 clear();
@@ -162,6 +177,16 @@ public final class Relay extends Service {
     }
     private synchronized boolean activeEmpty() { return active.isEmpty(); }
 
+    private static final class NoEligibleNetwork extends IOException {}
+    private static boolean eligible(NetworkCapabilities cap) {
+        return cap != null && !cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            && !cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            && (cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+             || cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            && cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            && cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+    }
+
     /** Only an on-link address on Ethernet or Wi-Fi. Never use a mobile network or an arbitrary route. */
     private Network localNetwork(String ip) throws IOException {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
@@ -170,31 +195,30 @@ public final class Relay extends Service {
         for (Network network : cm.getAllNetworks()) {
             NetworkCapabilities cap = cm.getNetworkCapabilities(network);
             LinkProperties link = cm.getLinkProperties(network);
-            if (cap == null || link == null || cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-                !(cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                  cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) continue;
+            if (link == null || !eligible(cap)) continue;
             for (RouteInfo route : link.getRoutes()) {
                 if (!route.isDefaultRoute() && (route.getGateway() == null || route.getGateway().isAnyLocalAddress()) && route.matches(addr)) {
-                    if (match != null && !network.equals(match)) throw new IOException();
+                    if (match != null && !network.equals(match)) throw new NoEligibleNetwork();
                     match = network;
                 }
             }
         }
-        if (match == null) throw new IOException();
+        if (match == null) throw new NoEligibleNetwork();
         return match;
     }
 
     private final class Worker extends Thread {
         final Control.Plan plan;
+        final Network network;
         final int channel, stream;
         volatile boolean cancelled;
         volatile RtspSource source;
         volatile Uplink current;
         volatile int retries;
         volatile String stage = "Conectando";
-        Worker(Control.Plan plan, int channel, int stream) {
+        Worker(Control.Plan plan, Network network, int channel, int stream) {
             super("camera-" + channel);
-            this.plan = plan; this.channel = channel; this.stream = stream;
+            this.plan = plan; this.network = network; this.channel = channel; this.stream = stream;
         }
         boolean sending() {
             Uplink out = current;
@@ -242,7 +266,12 @@ public final class Relay extends Service {
                 stage = "Verifique a rede local do gravador";
                 String ip = config.getString("ip");
                 Network lan = localNetwork(ip);
-                final Uplink up = new Uplink();
+                if (!lan.equals(network)) throw new NoEligibleNetwork();
+                final Uplink up = new Uplink(lan.getSocketFactory().createSocket(), host -> {
+                    for (InetAddress addr : lan.getAllByName(host))
+                        if (addr instanceof java.net.Inet4Address) return addr;
+                    throw new java.net.UnknownHostException();
+                });
                 current = up;
                 if (!allowed()) return;
                 stage = "Conectando à MonitorIA";
@@ -267,7 +296,7 @@ public final class Relay extends Service {
                 synchronized (Relay.this) {
                     if (allowed()) {
                         Vault.refuse(Relay.this);
-                        block("Acesso ao gravador recusado. Confira o usuário e a senha antes de retomar.");
+                        block("Acesso recusado ou sem confirmação. Confira a rede e as credenciais antes de retomar.");
                     }
                 }
                 throw bad;

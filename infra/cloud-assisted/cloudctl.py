@@ -74,6 +74,28 @@ def lite_unit():
     if not source.is_file(): source=Path('/opt/monitoria-lite/monitoria-lite@.service')
     return source.read_text()
 
+GIB = 1024**3
+
+def lite_visit_size(kbps):
+    # Kept standalone on the VM. Equality with the preflight is regression tested.
+    hour = sum(kbps) * 450000
+    media = (hour * (31 * 60 + 35) * 6 + 299) // 300
+    need = 22 * GIB + 65536 + 128 * 1024**2 + GIB + media
+    return (need * 10 + 9 * GIB - 1) // (9 * GIB)
+
+def lite_pair(visit):
+    pending=isinstance(visit,dict) and set(visit)=={'kbps'}
+    if not pending: strict(visit, ['checkout', 'entrance', 'kbps'])
+    rates=visit['kbps']
+    if (not isinstance(rates,list) or len(rates)!=2 or
+        not all(type(x)==int and 1<=x<=100000 for x in rates)):
+        raise ValueError('lite_visit_rates')
+    if pending: return []  # Reserve once, before camera IDs are assigned during pairing.
+    pair=[visit['checkout'],visit['entrance']]
+    if not all(isinstance(v,str) and checked_uuid(v) for v in pair) or len(set(pair))!=2:
+        raise ValueError('lite_visit_pair')
+    return pair
+
 def validate(spec):
     strict(spec,['sshCidr','installations'])
     network=ipaddress.ip_network(spec['sshCidr'],strict=True)
@@ -84,6 +106,8 @@ def validate(spec):
     ids=set(); slots=set(); cameras=set(); ingress_ports=set()
     for row in rows:
         base=['installationId','organizationId','networkSlot','storageGiB','backend','sources']
+        if 'liteVisit' in row:
+            base.append('liteVisit')
         if 'agentRuntime' in row:
             strict(row,base+['agentRuntime'])
             if row['agentRuntime'] not in AGENT_RUNTIMES: raise ValueError('unknown_agent_runtime')
@@ -91,7 +115,14 @@ def validate(spec):
         checked_uuid(row['installationId']);checked_uuid(row['organizationId'])
         slot=row['networkSlot'];size=row['storageGiB']
         if type(slot)!=int or not 1<=slot<=200 or slot in slots or row['installationId'] in ids: raise ValueError('duplicate_or_invalid_identity')
-        if type(size)!=int or not 2<=size<=8: raise ValueError('storage_limit')
+        if 'liteVisit' in row:
+            visit=row['liteVisit']
+            pair=lite_pair(visit)
+            if set(pair) & cameras: raise ValueError('duplicate_camera')
+            cameras.update(pair)
+            if type(size)!=int or not lite_visit_size(visit['kbps'])<=size<=4096:
+                raise ValueError('lite_visit_storage')
+        elif type(size)!=int or not 2<=size<=8: raise ValueError('storage_limit')
         ids.add(row['installationId']);slots.add(slot)
         if not isinstance(row['backend'],list) or not 1<=len(row['backend'])<=12: raise ValueError('backend_required')
         hosts=set()
@@ -115,6 +146,7 @@ def validate(spec):
                     raise ValueError('invalid_or_duplicate_ingress')
                 ingress_ports.add(port)
                 continue
+            if 'liteVisit' in row: raise ValueError('lite_visit_requires_lite')
             if set(source) not in ({'sourceId','protocol','address','port'}, {'sourceId','protocol','address','port','ingestMode','ingressPort'}, {'sourceId','protocol','port','ingestMode','ingressPort'}):
                 raise ValueError('invalid_source_contract')
             checked_uuid(source['sourceId'])
@@ -272,8 +304,16 @@ TimeoutStopSec=45
 StandardOutput=null
 StandardError=null
 '''
+        closure=''
+        if 'liteVisit' in row:
+            pair=','.join(lite_pair(row['liteVisit']))
+            if pair: closure='Environment=MONITORIA_RUBI_CLOSURE_CAMERA_IDS='+pair+'\n'
         if lite:
             preflight=f'ExecStartPre=/usr/bin/python3 -sEB /opt/monitoria-lite/gateway.py %i --check 10.254.{slot}.2 {port}'
+            if closure:
+                preflight+=' '+pair
+            elif 'liteVisit' in row:
+                preflight='ExecStartPre=/usr/bin/false'  # Pairing only, ingress is forbidden.
             template=lite_unit()
             if template.count('ExecStart=')!=1: raise ValueError('invalid_lite_template')
             put('/etc/systemd/system/'+listener,template.replace('ExecStart=',preflight+'\nExecStart='),0o644)
@@ -298,7 +338,7 @@ Environment=MONITORIA_FFMPEG_PATH={BIN}/ffmpeg/ffmpeg
 Environment=MONITORIA_FFPROBE_PATH={BIN}/ffmpeg/ffprobe
 Environment=LD_LIBRARY_PATH={BIN}/ffmpeg/lib
 Environment=MONITORIA_LOG_LEVEL=error
-{('Environment=MONITORIA_ORDINARY_PROFILE_SYNC=1' + chr(10)) if row.get('agentRuntime')=='cloud-ordinary-976ec26b' else ''}MemoryMax=1024M
+{closure}{('Environment=MONITORIA_ORDINARY_PROFILE_SYNC=1' + chr(10)) if row.get('agentRuntime')=='cloud-ordinary-976ec26b' else ''}MemoryMax=1024M
 CPUQuota=100%
 ''') if kind=='agent' else f'''LoadCredential=relay.json:{config}/relay.json
 ExecStart={MEDIA} ${{CREDENTIALS_DIRECTORY}}/relay.json
@@ -446,6 +486,29 @@ def apply(spec):
         fcntl.flock(lock,fcntl.LOCK_EX)
         apply_locked(spec)
 
+def lite_runtime_check(row):
+    # Fail before any reservation if the pinned binary lacks journal support.
+    name=row['agentRuntime']
+    if not verify_agent_runtime(name): raise ValueError('agent_runtime_digest_mismatch')
+    required={b'MONITORIA_RUBI_CLOSURE_CAMERA_IDS', b'.rubi-closure-v1', b'camera.set-rtsp'}
+    with open(agent_executable(row),'rb') as source:
+        tail=b''
+        while required:
+            chunk=source.read(1024*1024)
+            if not chunk: raise ValueError('lite_runtime_missing_closure')
+            chunk=tail+chunk
+            required={k for k in required if k not in chunk}
+            tail=chunk[-64:]
+
+def lite_disk_check(required):
+    volumes=Path('/var/lib/monitoria-cloud-volumes')
+    if volumes.is_symlink(): raise ValueError('symlink_rejected')
+    volume=volumes if volumes.exists() else Path('/var/lib')
+    for path,floor in [(Path('/'),24),(Path('/var/lib'),20),(volume,20)]:
+        shared=path.stat().st_dev==volume.stat().st_dev
+        if shutil.disk_usage(path).free-(required if shared else 0)<floor*GIB:
+            raise ValueError('lite_host_reserve_required')
+
 def apply_locked(spec):
     local_root();validate(spec)
     # Never silently remove an existing customer from an aggregate inventory.
@@ -455,6 +518,15 @@ def apply_locked(spec):
         for prior in old['installations']:
             if prior['installationId'] not in current: raise ValueError('customer_removal_requires_rollback')
             new=current[prior['installationId']]
+            if new.get('liteVisit')!=prior.get('liteVisit'):
+                before=prior.get('liteVisit')
+                after=new.get('liteVisit')
+                if (not isinstance(before,dict) or set(before)!={'kbps'} or not after or not lite_pair(after)
+                   or before['kbps']!=after['kbps'] or {**prior,'liteVisit':after}!=new):
+                    raise ValueError('lite_visit_requires_new_namespace')
+                unit='monitoria-cloud-agent-'+new['installationId']+'.service'
+                if subprocess.run(['systemctl','is-active','--quiet',unit]).returncode!=3:
+                    raise ValueError('stop_pairing_agent_before_assignment')
             if is_lite(prior)!=is_lite(new): raise ValueError('lite_requires_new_namespace')
             if any(new[k]!=prior[k] for k in ['organizationId','networkSlot','storageGiB']): raise ValueError('identity_or_volume_resize_forbidden')
     previous={r['installationId']:r for r in old['installations']} if (ROOT/'inventory.json').exists() else {}
@@ -462,7 +534,13 @@ def apply_locked(spec):
         if row!=previous.get(row['installationId']) and subprocess.run(['systemctl','is-active','--quiet','monitoria-cloud-'+row['installationId']+'.target']).returncode==0:
             raise ValueError('stop_target_before_reconfiguration')
     required=sum(r['storageGiB']*1024**3 for r in spec['installations'] if not Path('/var/lib/monitoria-cloud-volumes/'+r['installationId']+'.img').exists())
-    if shutil.disk_usage('/var/lib').free-required<20*1024**3: raise ValueError('host_disk_reserve_required')
+    pairs=[r for r in spec['installations'] if 'liteVisit' in r]
+    if pairs and (required or any(r['installationId'] not in previous for r in spec['installations'])):
+        lite_disk_check(required)
+        for pair in pairs:
+            if pair['installationId'] not in previous:
+                lite_runtime_check(pair)
+    elif shutil.disk_usage('/var/lib').free-required<20*1024**3: raise ValueError('host_disk_reserve_required')
     ROOT.mkdir(mode=0o700,exist_ok=True);os.chmod(ROOT,0o700)
     for row in spec['installations']:
         identity=row['installationId'];user=linux_user(identity)
@@ -587,6 +665,10 @@ def runtime(identity, rollback=False, pair_lite=False):
         call(['systemctl','disable','--now',target]);return
     row=next(r for r in spec['installations'] if r['installationId']==identity)
     if pair_lite and not is_lite(row): raise ValueError('not_a_lite_installation')
+    if 'liteVisit' in row:
+        if not pair_lite and not lite_pair(row['liteVisit']): raise ValueError('lite_visit_pair_pending')
+        lite_runtime_check(row)
+        lite_disk_check(0)
     if is_lite(row):
         # The Linux Agent must be paired before a Lite key can be issued.
         # Only the final activation may start the ingress listener.
@@ -599,7 +681,7 @@ def runtime(identity, rollback=False, pair_lite=False):
                 if not path.is_file() or path.is_symlink() or path.stat().st_uid!=0 or path.stat().st_mode & 0o077:
                     raise ValueError('private_lite_config_required')
     elif not (ROOT/identity/'relay.json').is_file() or not Path(agent_executable(row)).is_file() or not Path(MEDIA).is_file(): raise ValueError('local_artifacts_and_source_required')
-    if row.get('agentRuntime') and not verify_agent_runtime(row['agentRuntime']): raise ValueError('agent_runtime_digest_mismatch')
+    if 'liteVisit' not in row and row.get('agentRuntime') and not verify_agent_runtime(row['agentRuntime']): raise ValueError('agent_runtime_digest_mismatch')
     firewall()
     call(['systemctl','enable','monitoria-cloud-firewall.service','monitoria-cloud-health.timer','monitoria-cloud-connectivity.timer'])
     call(['systemctl','start','monitoria-cloud-firewall.service','monitoria-cloud-health.timer','monitoria-cloud-connectivity.timer'])
