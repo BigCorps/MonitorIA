@@ -16,6 +16,7 @@ test("Rubi candidate: fiscal rollover, R2 contract, authenticated Range, catalog
     "test/rubi-visit-authority.test.mts",
     "test/rubi-panel-association.test.mts",
     "test/rubi-pair-pilot.test.mts",
+    "test/rubi-source-conservation.test.mts",
   ], { cwd: process.cwd(), encoding: "utf8", timeout: 180_000, maxBuffer: 4 * 1024 * 1024 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, (result.stdout ?? "") + "\n" + (result.stderr ?? ""));

@@ -40,12 +40,20 @@ export function rubiLivePrincipal(organizationId:string):CheckPrincipal{
 }
 export function rubiLiveBinding(scope:readonly VisitScope[],bindings:RubiBindings):CheckBinding{
  return async(a,outer)=>{
+  if(a.expected.length!==2||a.expected.some((x,i)=>x.object.camera!==scope[i]?.camera||x.object.organization!==bindings.organizationId))return null;
+  return rubiLiveCaptureScope(scope,bindings,a.expected[0].captureStartMs,outer);
+ };
+}
+/** Same live tenant, cameras, entitlement and Onii linkage for preservation;
+ * the supplied observed boundary is only a conservative scope filter, not
+ * a verified civil capture instant or a synthetic visit. */
+export async function rubiLiveCaptureScope(scope:readonly VisitScope[],bindings:RubiBindings,capture:number,outer:AbortSignal){
   try{
    if(process.env.MONITORIA_AGENT_PDV_PILOT_ENABLED!=="true"||scope.length!==2||outer.aborted)return null;
    const signal=AbortSignal.any([outer,AbortSignal.timeout(5000)]);
    const now=Date.now(),org=bindings.organizationId,site=bindings.siteId;
    const cams=scope.map(s=>s.camera),agents=[...new Set(bindings.cameras.map(c=>c.agentId))],profiles=bindings.cameras.map(c=>c.profileId);
-   if(cams[0]===cams[1]||scope.some(s=>s.organization!==org)||a.expected.some((x,i)=>x.object.camera!==cams[i]||x.object.organization!==org))return null;
+   if(cams[0]===cams[1]||scope.some(s=>s.organization!==org)||!Number.isSafeInteger(capture)||capture<=0)return null;
    const admin=createAdminClient();
    // Bounded set queries rather than one query per clip. The fields are
    // the same ones used by local-receipt-clip-queue and onii-screen.sql.
@@ -69,7 +77,7 @@ export function rubiLiveBinding(scope:readonly VisitScope[],bindings:RubiBinding
     z.data.camera_profile_id!==bindings.cameras[1].profileId||!c.data||!p.data||!r.data||!l.data||!ag.data||
     c.data.length!==2||p.data.length!==2||r.data.length!==2||l.data.length!==2||ag.data.length!==agents.length)return null;
    if(parseTemporalZone(bindings.cameras[1].profileId,bindings.zoneId,z.data.polygon).context.polygonHash!==bindings.zonePolygonHash)return null;
-   const capture=a.expected[0].captureStartMs,activated=parse(m.data.activated_at),visible=parse(m.data.sales_visible_from);
+   const activated=parse(m.data.activated_at),visible=parse(m.data.sales_visible_from);
    if(!Number.isFinite(activated)||activated>capture||m.data.sales_visible_from!==null&&(!Number.isFinite(visible)||visible>capture))return null;
    let deadline=Number.MAX_SAFE_INTEGER;
    for(let i=0;i<2;i++){
@@ -81,5 +89,4 @@ export function rubiLiveBinding(scope:readonly VisitScope[],bindings:RubiBinding
    }
    return !signal.aborted&&deadline>Date.now()?deadline:null;
   }catch{return null;}
- };
 }

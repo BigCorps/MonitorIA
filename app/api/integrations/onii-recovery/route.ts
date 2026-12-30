@@ -7,6 +7,7 @@ import {consumeRateLimit} from "@/src/lib/rate-limit";
 import {planOniiArchiveWindows,ONII_SHARED_CONTEXT_CODE,ONII_SHARED_CONTEXT_SUMMARY} from "@/src/pdv/onii-archive-plan";
 import {oniiClosedArchiveDays,oniiDayWindow,validOniiDay} from "@/src/pdv/onii-daily-archive";
 import {handleRubiPairPublication,rubiPublicationConfig} from "@/src/pdv-legal/rubi-pair-publication-service";
+import {handleRubiSourceConservation} from "@/src/pdv-legal/rubi-source-conservation-service";
 export const maxDuration=90;
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -16,7 +17,12 @@ const archiveConfig=z.object({version:z.literal(1),keyHash:z.string().regex(/^[0
 const saleId=z.string().regex(/^[a-f0-9]{24}$/i);
 const pairClip=z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/),byteSize:z.number().int().min(10000).max(100*1024*1024),durationSeconds:z.number().min(137).max(143)}).strict();
 const pairComplete=pairClip.extend({etag:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/)}).strict();
+const source=z.object({role:z.enum(["GERAL","CAIXA"]),sha256:z.string().regex(/^[a-f0-9]{64}$/),
+ byteSize:z.number().int().min(13).max(8*1024*1024),firstCloseMs:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+ lastCloseMs:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).strict();
 const action=z.discriminatedUnion("action",[
+ z.object({action:z.literal("rubi_source_prepare"),source}).strict(),
+ z.object({action:z.literal("rubi_source_confirm"),source,etag:z.string().regex(/^[a-f0-9]{32}$/)}).strict(),
  z.object({action:z.literal("claim"),saleId}).strict(),
  z.object({action:z.literal("rubi_pair_prepare"),saleId,clips:z.tuple([pairClip,pairClip])}).strict(),
  z.object({action:z.literal("rubi_pair_publish"),saleId,clips:z.tuple([pairComplete,pairComplete])}).strict(),
@@ -118,6 +124,13 @@ export async function POST(request:Request){
   const raw=await request.text();if(raw.length>2048)return reply({ok:false,error:"invalid"},400);
   const parsed=action.safeParse(JSON.parse(raw));if(!parsed.success)return reply({ok:false,error:"invalid"},400);
   const v=parsed.data,{db,grant}=auth;
+  if(v.action==="rubi_source_prepare"||v.action==="rubi_source_confirm"){
+   if(!auth.daily||auth.day||!rubiPublicationConfig(grant))return reply({ok:false,error:"unavailable"},404);
+   const rate=await consumeRateLimit({scope:"rubi-source-conservation",subject:grant.moduleId,limit:4,windowSeconds:60});
+   if(!rate.allowed)return reply({ok:false,error:"source_pending"},429);
+   const result=await handleRubiSourceConservation(grant,auth.captureFrom,v.source,v.action==="rubi_source_confirm"?v.etag:undefined,request.signal);
+   return result?reply({ok:true,...result}):reply({ok:false,error:"source_pending"},409);
+  }
   const planned=await loadWindows(auth);if(!planned)return reply({ok:false,error:"unavailable"},503);
   const w=planned.windows.find(x=>x.saleId===v.saleId);if(!w)return reply({ok:false,error:"window_unavailable"},404);
   if(v.action==="rubi_pair_prepare"||v.action==="rubi_pair_publish"){

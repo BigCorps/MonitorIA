@@ -74,3 +74,8 @@ export function openRubiAuthorityStore(config:StoreProfile,deadline:AbortSignal,
 export function openRubiAssociationStore(config:StoreProfile,deadline:AbortSignal,write=false){
  return openStore(config,deadline,ASSOCIATION,write===true);
 }
+
+/** Only independently authenticated raw source escrow receipts. */
+export function openRubiSourceReceiptStore(config:StoreProfile,deadline:AbortSignal,write=false){
+ return openStore(config,deadline,/^origens\/recibos\/v1\/[a-f0-9]{64}\.json$/,write===true);
+}
