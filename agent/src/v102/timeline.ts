@@ -11,6 +11,8 @@ import { MOTION_HEIGHT, MOTION_WIDTH } from "../motion.js";
 import { shouldRestartStalledRtsp, v104RtspContinuityEnabled, RTSP_WATCHDOG_INTERVAL_MS } from "../v104/rtsp-continuity.js";
 const MOTION_FRAME_BYTES = MOTION_WIDTH * MOTION_HEIGHT;
 import type { CapturedFrame } from "../types.js";
+import { beginRubiClosureJournal, rubiClosureEnabled } from "./rubi-closure-journal.js";
+import { receiptHoldForEvidenceRoot } from "./receipt-evidence-hold.js";
 import { GlobalVideoDiskBudget, protectVideoFiles } from "./disk-budget.js";
 import {
   VIDEO_MAX_CLIP_BYTES,
@@ -310,6 +312,15 @@ export class CameraTimeline {
     this.integrationSegmentPrefix=prefix.split("%")[0]!;
     const output = path.join(this.directory, prefix);
 
+    // The existing muxer reports completed segments through a separate
+    // pipe only for the configured Rubi pair. These are close observations,
+    // not independent civil timestamps. No second RTSP connection/decoder.
+    const journal = rubiClosureEnabled(this.options.cameraId)
+      ? beginRubiClosureJournal({cameraId:this.options.cameraId,directory:this.directory,
+          prefix:this.integrationSegmentPrefix,protect:protectVideoFiles,
+          report:()=>this.options.log("Observação privada de fechamento Rubi interrompida; sem prova civil.")})
+      : null;
+
     // Um único input RTSP produz dois outputs: raw gray para movimento e
     // segmentos H.264/H.265 originais para a timeline. Não existe filtro fps:
     // o throttle é pelo relógio local, corrigindo repetição/congelamento da 1.0.1.
@@ -320,12 +331,23 @@ export class CameraTimeline {
       "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",
       "-map", "0:v:0", "-an", "-c:v", "copy",
       "-f", "segment", "-segment_time", String(SEGMENT_SECONDS), "-segment_format", "mpegts",
-      "-reset_timestamps", "1", "-y", output,
+      "-reset_timestamps", "1",
+      ...(journal ? ["-segment_list_type","csv","-segment_list","pipe:3"] : []),
+      "-y", output,
     ];
 
     const child = spawn(this.options.ffmpegPath, args, {
-      stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+      stdio: journal ? ["ignore", "pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"], windowsHide: true,
     });
+    if (journal) {
+      const csv = child.stdio[3];
+      if (csv) {
+        csv.on("data",(chunk:Buffer)=>journal.ingest(chunk));
+        csv.on("error",()=>journal.fail());
+        csv.on("end",()=>{void journal.finish();});
+      } else journal.fail();
+      child.once("close",()=>{void journal.finish();});
+    }
     this.process = child;
     this.stderr = "";
     this.pending = Buffer.alloc(0);
@@ -692,8 +714,13 @@ const fps = den ? num / den : null;
     if (!selected.length) throw new Error("A timeline não possui segmentos para fixar a evidência.");
 
     const sourceDirectory = this.evidenceSourceDirectory(eventId);
-    await rm(sourceDirectory, { recursive: true, force: true });
-    await mkdir(sourceDirectory, { recursive: true });
+    if (await receiptHoldForEvidenceRoot(this.evidenceRoot)) {
+      // Cannot overwrite an earlier unresolved generation, even after restart.
+      await mkdir(sourceDirectory, { recursive: false });
+    } else {
+      await rm(sourceDirectory, { recursive: true, force: true });
+      await mkdir(sourceDirectory, { recursive: true });
+    }
     await writeFile(path.join(sourceDirectory, ".building"), new Date().toISOString(), "utf8");
 
     // Protege os segmentos do ring durante a cópia. Sem isto, a poda global
@@ -763,14 +790,27 @@ const fps = den ? num / den : null;
       eventId,
       ...window,
     };
-    const pinned = await this.pinEvidenceSources(eventId, request);
+    const hold = await receiptHoldForEvidenceRoot(this.evidenceRoot);
     const sourceDirectory = this.evidenceSourceDirectory(eventId);
+    let pinned: Segment[];
+    try { pinned = await this.pinEvidenceSources(eventId, request); }
+    catch (error) {
+      if (hold && error && typeof error === "object" && "code" in error && error.code === "EEXIST") return;
+      throw error;
+    }
+    if (hold || await receiptHoldForEvidenceRoot(this.evidenceRoot)) {
+      // The receipt-aware generation assembler is not wired yet. The old
+      // writer replaces the final path and discards source originals.
+      await rm(path.join(sourceDirectory, ".building"), { force: true });
+      return;
+    }
     const releaseWorker = await acquireEvidenceWorker();
     let completed = false;
 
     try {
       const built = await this.buildPinnedClip(request, pinned);
       await mkdir(this.evidenceRoot, { recursive: true });
+      if (await receiptHoldForEvidenceRoot(this.evidenceRoot)) throw new Error("receipt_hold_generation_pending");
       await rm(finalPath, { force: true });
       await rename(built.path, finalPath);
       await writeFile(`${finalPath}.json`, `${JSON.stringify({
@@ -786,7 +826,7 @@ const fps = den ? num / den : null;
       this.options.log(`Vídeo local do evento ${eventId} fixado independentemente da IA.`);
     } finally {
       releaseWorker();
-      if (completed) {
+      if (completed && !await receiptHoldForEvidenceRoot(this.evidenceRoot)) {
         await rm(sourceDirectory, { recursive: true, force: true });
       } else {
         // Mantém TS + job.json para a recuperação periódica; remove apenas a
@@ -801,6 +841,7 @@ const fps = den ? num / den : null;
     if (this.evidenceRecoveryBusy || !this.evidenceRoot) return;
     this.evidenceRecoveryBusy = true;
     try {
+      if (await receiptHoldForEvidenceRoot(this.evidenceRoot)) return;
       let entries;
       try { entries = await readdir(this.evidenceRoot, { withFileTypes: true }); }
       catch { return; }
@@ -851,6 +892,7 @@ const fps = den ? num / den : null;
           releaseWorker();
         }
         const finalPath = this.evidencePath(String(job.eventId));
+        if (await receiptHoldForEvidenceRoot(this.evidenceRoot)) throw new Error("receipt_hold_generation_pending");
         await rm(finalPath, { force: true });
         await rename(built.path, finalPath);
         await writeFile(`${finalPath}.json`, `${JSON.stringify({
@@ -862,7 +904,7 @@ const fps = den ? num / den : null;
           recoveredAt: new Date().toISOString(),
         }, null, 2)}\n`, "utf8");
         await rm(path.dirname(built.path), { recursive: true, force: true });
-        await rm(sourceDirectory, { recursive: true, force: true });
+        if (!await receiptHoldForEvidenceRoot(this.evidenceRoot)) await rm(sourceDirectory, { recursive: true, force: true });
         this.options.log(`Vídeo local ${job.eventId} recuperado após reinício.`);
       } catch (error) {
         await rm(path.join(sourceDirectory, ".building"), { force: true }).catch(() => undefined);
@@ -896,6 +938,9 @@ const fps = den ? num / den : null;
   }
 
   async removePreservedClip(eventId: string) {
+    // Existing clip ACK is not an independently verified R2 receipt for
+    // this generation and every consumer. Never release in hold mode yet.
+    if (await receiptHoldForEvidenceRoot(this.evidenceRoot)) return;
     const file = this.evidencePath(eventId);
     await Promise.all([
       rm(file, { force: true }),
