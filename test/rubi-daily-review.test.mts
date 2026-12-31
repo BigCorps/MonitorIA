@@ -74,3 +74,33 @@ test("card fiscal figures are labeled as time references, not a verified visit",
  assert.ok(m.includes("Vendidos no horário: 2"));assert.ok(m.includes("Encontrados no caixa: 3"));assert.ok(m.includes("Cancelados: 1"));
  assert.deepEqual(periodSummaryMetrics(undefined),[]);
 });
+
+test("a visit crossing from the previous day competes for a midnight receipt without creating a duplicate card",()=>{
+ const from="2026-12-31T00:00:00-03:00",to="2027-01-01T00:00:00-03:00";
+ const visible={...w("today","00:00:00","00:02:00"),started_at:from,ended_at:"2026-12-31T00:02:00-03:00"};
+ const previous={...w("previous","23:58:00","23:59:59"),ended_at:"2026-12-31T00:03:00-03:00"};
+ const fact={...f("1","00:01:00","Sucesso","tef"),at:"2026-12-31T00:01:00-03:00"};
+ const result=dailyCandidates([visible],[fact],true,{from,to,competitors:[previous]});
+ assert.deepEqual([...result],[[visible.id,{kind:"ambiguous",count:1}]]);
+ assert.equal(dailyCandidates([visible],[fact],true,{from,to,competitors:[]}).get(visible.id)?.kind,"sale");
+});
+test("an unresolved overlapping period blocks unique attribution without appearing as a second card",()=>{
+ const from=at("00:00:00"),to="2026-12-31T00:00:00-03:00";
+ const visible=w("a","12:00:00","12:02:00"),other={...w("b","12:00:30","12:01:30"),status:"open"};
+ const r=dailyCandidates([visible],[f("f","12:01:00","Sucesso","tef")],true,{from,to,competitors:[other]});
+ assert.deepEqual([...r],[["a",{kind:"ambiguous",count:1}]]);
+});
+test("a visit ending on or after the following midnight cannot be reconciled with only the first day's file",()=>{
+ const from=at("00:00:00"),to="2026-12-31T00:00:00-03:00";
+ const crosses={...w("a","23:58:00","23:59:00"),ended_at:"2026-12-31T00:03:00-03:00"};
+ const edge={...w("b","23:50:00","23:59:00"),ended_at:to};
+ const regular=w("c","23:54:00","23:55:00");
+ const result=dailyCandidates([crosses,edge,regular],[],true,{from,to,competitors:[]});
+ assert.deepEqual([...result.values()].map(x=>x.kind),["ambiguous","ambiguous","unmatched"]);
+});
+test("out-of-day facts never get attributed to a period in the selected report",()=>{
+ const from=at("00:00:00"),to="2026-12-31T00:00:00-03:00";
+ const edge={...w("a","23:58:00","23:59:59"),ended_at:to};
+ const result=dailyCandidates([edge],[{...f("f","00:00:00","Sucesso","tef"),at:to}],true,{from,to,competitors:[]});
+ assert.deepEqual(result.get("a"),{kind:"ambiguous",count:0});
+});
