@@ -3,12 +3,19 @@
 export type DailyFact=Readonly<{id:string;at:string;status:string;channel:string|null}>;
 export type DailyWindow=Readonly<{id:string;started_at:string;ended_at:string;status:string;session_type?:string;chapter_count:number;probable_people_count?:number|null;thumbnail_asset_id?:string|null}>;
 export type DailyCandidate=Readonly<{kind:"sale"|"cancelled"|"pending"|"ambiguous"|"unmatched";count:number;factId?:string}>;
-export function dailyCandidates(windows:readonly DailyWindow[],facts:readonly DailyFact[],complete:boolean){
+/** Competing observations can reserve a timestamp without creating a second
+ * visible period. A report for one civil day cannot resolve a crossing visit. */
+export type DailyCandidateScope=Readonly<{from:string;to:string;competitors:readonly DailyWindow[]}>;
+export function dailyCandidates(windows:readonly DailyWindow[],facts:readonly DailyFact[],complete:boolean,scope?:DailyCandidateScope){
  const matches=new Map<string,DailyCandidate>();
- const intervals=windows.map(w=>({id:w.id,from:Date.parse(w.started_at),to:Date.parse(w.ended_at)}));
+ const unique=new Map([...windows,...(scope?.competitors??[])].map(w=>[w.id,w]));
+ const intervals=[...unique.values()].map(w=>({id:w.id,from:Date.parse(w.started_at),to:Date.parse(w.ended_at)}));
+ const from=scope?Date.parse(scope.from):-Infinity,to=scope?Date.parse(scope.to):Infinity;
+ const scopeValid=from<to;
+ const contains=(at:number)=>scopeValid&&at>=from&&at<to;
  const counts=new Map<string,number>(),byWindow=new Map<string,DailyFact[]>();
  // An application transaction timestamp is not a pickup timestamp.
- const eligible=facts.filter(f=>f.channel==="tef"&&Number.isFinite(Date.parse(f.at)));
+ const eligible=facts.filter(f=>f.channel==="tef"&&Number.isFinite(Date.parse(f.at))&&contains(Date.parse(f.at)));
  for(const f of eligible){
   const at=Date.parse(f.at);
   const candidates=intervals.filter(w=>w.from<=at&&at<=w.to&&w.from<w.to);
@@ -17,7 +24,8 @@ export function dailyCandidates(windows:readonly DailyWindow[],facts:readonly Da
  }
  for(const w of windows){
   const list=byWindow.get(w.id)??[];
-  const valid=Number.isFinite(Date.parse(w.started_at))&&Date.parse(w.started_at)<Date.parse(w.ended_at);
+  const start=Date.parse(w.started_at),end=Date.parse(w.ended_at);
+  const valid=Number.isFinite(start)&&Number.isFinite(end)&&start<end&&contains(start)&&end<to;
   const f=list[0];
   const kind:DailyCandidate["kind"]=!complete||!valid||list.length>1||(f&&counts.get(f.id)!==1)?"ambiguous":
     !f?"unmatched":f.status==="Sucesso"?"sale":f.status==="Cancelada"?"cancelled":f.status==="Pendente"?"pending":"ambiguous";
