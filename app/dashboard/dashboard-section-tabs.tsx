@@ -16,6 +16,7 @@ type Props = {
   group: DashboardNavigationGroupId;
   density?: "comfortable" | "compact";
   className?: string;
+  dailyFiscalReview?: boolean;
 };
 
 function itemIsActive(
@@ -201,13 +202,14 @@ export function DashboardSectionTabs({
   group,
   density = "comfortable",
   className = "",
+  dailyFiscalReview = false,
 }: Props) {
   const pathname = usePathname();
   const { mode } = useDashboardSourceContext();
   const navigation = dashboardNavigationGroups[group];
   const notice =
     group === "monitoring"
-      ? monitoringNotice(pathname, mode)
+      ? dailyFiscalReview&&pathname.startsWith("/dashboard/sessions")?{title:"Conferência do relatório diário",text:"As câmeras acompanham o dia normalmente. A conferência das transações é apresentada depois da importação do relatório diário, sem presumir ausência de compra.",tone:"neutral" as const}:monitoringNotice(pathname, mode)
       : null;
 
   const { primaryItems, advancedItems } = useMemo(() => {

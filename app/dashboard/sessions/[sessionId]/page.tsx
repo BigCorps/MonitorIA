@@ -23,7 +23,10 @@ import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
+import {loadRubiDailyReview,rubiDailyScope,rubiLocalDay} from "@/src/pdv-legal/rubi-daily-review-service";
+import {candidateTitles} from "@/src/pdv-legal/rubi-daily-review";
 import {loadRubiReviewObservations} from "@/src/pdv-legal/rubi-observation-review-service";
+import {PdvSaleMedia} from "../../events/pdv-sale/sale-media";
 import saleStyles from "../../events/pdv-sale/sale-details.module.css";
 import { loadStoredVisualResult } from "@/src/pdv-legal/visual-dashboard";
 
@@ -63,6 +66,10 @@ export default async function SessionDetailPage({
     loadRubiReviewObservations(user.id,organization.id,session),
   ]);
 
+  const scope=rubiDailyScope(organization.id);
+  const review=scope&&scope.config.scope[0].camera===session.cameraId?await loadRubiDailyReview(user.id,organization.id,rubiLocalDay(new Date(session.startedAt))):null;
+  const fiscalCandidate=review?.state==="report"?review.candidates.get(session.id):null;
+  const reviewTitle=review?fiscalCandidate?candidateTitles[fiscalCandidate.kind]:review.state==="awaiting"?"Aguardando relatório diário":"Vínculo fiscal em revisão":null;
   return (
     <main className="dashboard-shell">
       <DashboardSidebar
@@ -84,8 +91,8 @@ export default async function SessionDetailPage({
                   session.sessionType,
                 ).toUpperCase()}
               </span>
-              <h1>{session.title}</h1>
-              <p>{session.summary}</p>
+              <h1>{reviewTitle??session.title}</h1>
+              <p>{reviewTitle?"Conferência do período nas duas câmeras":session.summary}</p>
             </div>
 
             <Link className="panel-primary-action" href="/dashboard/events">
@@ -94,7 +101,8 @@ export default async function SessionDetailPage({
           </header>
         </div>
 
-        <DashboardSectionTabs group="monitoring" />
+        <DashboardSectionTabs group="monitoring" dailyFiscalReview={Boolean(reviewTitle)}/>
+        {reviewTitle?<section className={saleStyles.panel}><h2>{reviewTitle}</h2><p className={saleStyles.caution}>{review?.state==="awaiting"?"A captura visual pode ser revisada agora. A classificação depende do relatório diário que chega após as 00h01.": "O relatório apresenta transações do dia; a coincidência de horário não comprova que sejam desta visita. A ausência de coincidência não significa ausência de compra."}</p></section>:null}
         {pdv ? <PdvSessionEvidence organizationId={organization.id} sessionId={sessionId}
           cameraId={pdv.cameraId} zoneId={pdv.zoneId} branchId={pdv.branchId} terminalId={pdv.terminalId}
           storedResult={visualResult} reason={pdv.coverage.reason} gapCount={pdv.coverage.gaps.length} clips={pdv.clips} /> : null}
@@ -108,10 +116,10 @@ export default async function SessionDetailPage({
               ? "Origem e intervalo do par verificados. O vínculo fiscal e as quantidades permanecem em revisão."
               : "Gravações aproximadas do período, para conferência. Os limites de entrada e saída e o sincronismo ainda não estão comprovados."}
               {" "}A falta de vínculo não comprova ausência de pagamento.</p>
-            <div className={saleStyles.videoSections}>
-              <div><strong>Geral</strong><video controls playsInline preload="none" className={saleStyles.saleVideo} src={rubiSession.generalPath}>Vídeo indisponível.</video></div>
-              <div><strong>Caixa</strong><video controls playsInline preload="none" className={saleStyles.saleVideo} src={rubiSession.checkoutPath}>Vídeo indisponível.</video></div>
-            </div>
+            <PdvSaleMedia period images={[]} posterUrl={null} videos={[
+              {id:"geral",label:"Câmera Geral",url:rubiSession.generalPath},
+              {id:"caixa",label:"Câmera Caixa",url:rubiSession.checkoutPath},
+            ]}/>
           </> : <p className={saleStyles.caution}>Os vídeos da Geral e do Caixa estão aguardando montagem ou conferência de disponibilidade. Esta situação não confirma compra ou falta de pagamento.</p>}
         </section> : null}
 
