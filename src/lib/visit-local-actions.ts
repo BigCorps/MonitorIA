@@ -9,7 +9,7 @@ export type LocalActionSource = FeedReference & Readonly<{
 const uuid=z.string().uuid(), digest=z.string().regex(/^[a-f0-9]{64}$/);
 const confidence=z.number().min(0).max(1);
 const track=z.object({localTrackId:z.string().min(1).nullable(),confidence});
-const timed=z.object({offsetSeconds:z.number().min(0).max(3600),confidence});
+const timed=z.object({zoneIds:z.array(z.string()).optional(),offsetSeconds:z.number().min(0).max(3600),confidence});
 const relation=timed.extend({subjectType:z.string(),subjectTrackId:z.string().nullish(),
   objectType:z.string(),objectTrackId:z.string().nullish(),relationType:z.string()});
 
@@ -27,7 +27,7 @@ const receipt=z.discriminatedUnion("reason",[base.extend({
   resolution:z.literal("qwen"), reason:z.literal("qwen_supported_candidate"),
   canonical:z.object({
     primaryEventType:z.string(), tags:z.array(z.string()),requiresReview:z.literal(true),reviewReasons:z.array(z.string()),
-    people:z.array(track),objects:z.array(track.extend({state:z.string().nullish()})),
+    people:z.array(track),objects:z.array(track.extend({state:z.string().nullish(),zoneIds:z.array(z.string()).optional(),label:z.string().nullish()})),
     entityRelations:z.array(relation),observations:z.array(timed.extend({type:z.string()})),
   }),
 })]);
@@ -47,6 +47,34 @@ export function reviewLocalActions(day:VisitDay,source:LocalActionSource) {
     coverage=visitDayCoverage(day,source.video);
     if(!coverage.entrance.contains(source)) return hold("unverified_interval");
   } catch { return hold("unverified_interval"); }
+  const checked=checkReceipt(source);
+  if(checked.state==="hold")return checked;
+  const {data,times}=checked;
+  const {eventId,metrics}=data;
+  // Only retain a time reference for inconclusive station metadata. There is
+  // no action, actor, item, qualified chapter or inference request here.
+  if(data.reason==="market_review_pending") {
+    if(metrics.qwen!=="inconclusive" || times.length!==3 || times[2]-times[0]<2000 ||
+       times[2]-times[0]>8000) return hold("uncertain_anchors");
+    const range={fromMs:times[0],toMs:times[2]+1};
+    if(!coverage.checkout.contains(range)) return hold("unverified_interval");
+    return {state:"locate_only",assessmentKey:day.plan.scope.assessmentKey,eventId,range} as const;
+  }
+  if(source.provenance!=="local_verified" || metrics.qwen!=="completed") return hold("unqualified_source");
+  const cue=checkSequence(data,times,source.fromMs);
+  if(cue.state==="hold")return cue;
+  const {action,fromMs,toMs}=cue;
+  // Half-open interval includes the last anchor. No product, actor or zone
+  // identity leaves this adapter. The producer's zone describes the actor's feet.
+  return {state:"review_only",assessmentKey:day.plan.scope.assessmentKey,
+    windows:[{eventId,action,fromMs,toMs}]} as const;
+}
+
+type StationSource=Pick<LocalActionSource,"eventId"|"profileRevision"|"fromMs"|"toMs"|"ordinaryResult">;
+
+// A receipt can be structurally consistent without having a grant to publish
+// an action. Authorization and synchronized video remain in reviewLocalActions.
+function checkReceipt(source:StationSource){
   const result=receipt.safeParse(source.ordinaryResult);
   if(!result.success) return hold("incomplete_receipt");
   const {eventId,profileRevision,metrics,anchors}=result.data;
@@ -61,17 +89,11 @@ export function reviewLocalActions(day:VisitDay,source:LocalActionSource) {
      times.some((t,i)=>!Number.isFinite(t) || t<fromMs || t>=toMs || (i>0 && t<=times[i-1])) ||
      times[times.length-1]-times[0]>metrics.coverage.sampledMs+1) return hold("invalid_anchors");
 
-  // Only retain a time reference for inconclusive station metadata. There is
-  // no action, actor, item, qualified chapter or inference request here.
-  if(result.data.reason==="market_review_pending") {
-    if(metrics.qwen!=="inconclusive" || times.length!==3 || times[2]-times[0]<2000 ||
-       times[2]-times[0]>8000) return hold("uncertain_anchors");
-    const range={fromMs:times[0],toMs:times[2]+1};
-    if(!coverage.checkout.contains(range)) return hold("unverified_interval");
-    return {state:"locate_only",assessmentKey:day.plan.scope.assessmentKey,eventId,range} as const;
-  }
-  if(source.provenance!=="local_verified" || metrics.qwen!=="completed") return hold("unqualified_source");
-  const event=result.data.canonical;
+  return {state:"parsed",data:result.data,times} as const;
+}
+
+function checkSequence(data:Extract<z.infer<typeof receipt>,{resolution:"qwen"}>,times:number[],fromMs:number){
+  const {canonical:event,anchors}=data;
   const tags=event.tags.filter(t=>t.startsWith("market_merchandise_") || t.startsWith("market_concealment_"));
   if(tags.length!==1 || ![removal,returned].includes(tags[0]) ||
      !event.reviewReasons.includes("market_local_merchandise_candidate")) return hold("ambiguous_action");
@@ -94,13 +116,29 @@ export function reviewLocalActions(day:VisitDay,source:LocalActionSource) {
   // Relation offsets are relative to the receipt start, not the first sample.
   const near=(ms:number,offset:number)=>Math.abs(ms-fromMs-offset*1000)<=1;
   const last=times.findIndex(t=>near(t,terminal.offsetSeconds));
+  const observation=event.observations.find(o=>o.type===kind && o.confidence>=.8 && near(times[last],o.offsetSeconds));
   if(last<first+2 || times[last]-times[first]<2000 || times[last]-times[first]>8000 ||
-     !event.observations.some(o=>o.type===kind && o.confidence>=.8 && near(times[last],o.offsetSeconds)) ||
+     !observation ||
      (action==="return" && !relations.some(r=>r.relationType==="carries" && near(times[first],r.offsetSeconds))))
     return hold("unsupported_sequence");
 
-  // Half-open interval includes the last anchor. No product, actor or zone
-  // identity leaves this adapter. The producer's zone describes the actor's feet.
-  return {state:"review_only",assessmentKey:day.plan.scope.assessmentKey,
-    windows:[{eventId,action,fromMs:times[first],toMs:times[last]+1}]} as const;
+  return {state:"candidate",action,fromMs:times[first],toMs:times[last]+1,
+    product:products[0],relations,observation} as const;
+}
+
+// A private, single-camera search hint only. This does not mint local_verified,
+// review_only or an inventory fact. The caller must independently bind the
+// frozen profile, the exact detector frames and the actor's interior zone.
+export function stationGestureHint(source:StationSource){
+  const checked=checkReceipt(source);
+  if(checked.state!=="parsed"||checked.data.resolution!=="qwen"||checked.data.metrics.qwen!=="completed")return null;
+  const cue=checkSequence(checked.data,checked.times,source.fromMs);
+  if(cue.state!=="candidate")return null;
+  const {product,relations,observation,action,fromMs,toMs}=cue;
+  // Only native labels produced by project_market_review. The object's local
+  // handle is tied to one frame and is never a SKU or a durable identifier.
+  if(!product.label||!["garrafa de produto","lata de produto","embalagem de produto","produto visível"].includes(product.label))return null;
+  const zone=product.zoneIds?.[0];
+  if(!zone||[product,observation,...relations].some(v=>v.zoneIds?.length!==1||v.zoneIds[0]!==zone))return null;
+  return {action,fromMs,toMs,zone} as const;
 }

@@ -10,6 +10,8 @@ import {handleRubiPairPublication,rubiPublicationConfig} from "@/src/pdv-legal/r
 import {handleRubiSourceConservation} from "@/src/pdv-legal/rubi-source-conservation-service";
 import {handleRubiObservationIngest,rubiObservationEnabled} from "@/src/pdv-legal/rubi-observation-ingest";
 import {listRubiPeriodReviewJobs,handleRubiPeriodReviewPair,periodReviewEnabled} from "@/src/pdv-legal/rubi-period-review-service";
+import {handleRubiProduct} from "@/src/pdv-legal/rubi-product-ingest";
+import {PRODUCT_MAX} from "@/src/pdv-legal/rubi-product-review";
 import {OBSERVATION_MAX} from "@/src/pdv-legal/rubi-observation-wire";
 export const maxDuration=90;
 export const runtime="nodejs";
@@ -137,15 +139,23 @@ export async function POST(request:Request){
   const auth=await scope(request);if(!auth)return reply({ok:false,error:"unauthorized"},401);
   // Larger input is isolated to the explicit opt-in observation transport.
   // The legacy POST parser and its 2 KiB contract remain unchanged.
-  if(new URL(request.url).searchParams.get("rubiObservation")==="1"){
+  const params=new URL(request.url).searchParams;
+  const product=params.get("rubiProduct")==="1";
+  if(product||params.get("rubiObservation")==="1"){
+   if(product&&params.has("rubiObservation"))return reply({ok:false,error:"invalid"},400);
+   const maxBytes=product?PRODUCT_MAX:OBSERVATION_MAX;
    if(!auth.daily||auth.day||!rubiObservationEnabled()||!rubiPublicationConfig(auth.grant))return reply({ok:false,error:"unavailable"},404);
-   const rate=await consumeRateLimit({scope:"rubi-observation-ingest",subject:auth.grant.moduleId,limit:4,windowSeconds:60});
+   const rate=await consumeRateLimit({scope:product?"rubi-product-review":"rubi-observation-ingest",subject:auth.grant.moduleId,limit:product?24:4,windowSeconds:60});
    if(!rate.allowed)return reply({ok:false,error:"observation_pending"},429);
    const length=Number(request.headers.get("content-length")??0);
-   if(!Number.isSafeInteger(length)||length<0||length>OBSERVATION_MAX||!request.body)return reply({ok:false,error:"invalid"},400);
+   if(!Number.isSafeInteger(length)||length<0||length>maxBytes||!request.body)return reply({ok:false,error:"invalid"},400);
    const reader=request.body.getReader();let size=0;const parts:Uint8Array[]=[];
-   try{while(true){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.length;if(size>OBSERVATION_MAX){await reader.cancel();return reply({ok:false,error:"invalid"},400);}parts.push(chunk.value);}}finally{reader.releaseLock();}
+   try{while(true){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.length;if(size>maxBytes){await reader.cancel();return reply({ok:false,error:"invalid"},400);}parts.push(chunk.value);}}finally{reader.releaseLock();}
    const raw=new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(parts,size));
+   if(product){
+    const saved=await handleRubiProduct(auth.grant,auth.captureFrom,auth.grant.captureEndsAt,raw,request.signal);
+    return saved?reply(saved):reply({ok:false,error:"product_pending"},409);
+   }
    const result=await handleRubiObservationIngest(auth.grant,auth.captureFrom,raw,request.signal);
    return result?reply(result):reply({ok:false,error:"observation_pending"},409);
   }

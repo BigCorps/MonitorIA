@@ -19,11 +19,12 @@ async function call(c:Config,actor:string,subject:Subject,day:string,signal:Abor
  },b,c.config.scope[0].camera,Date.now(),true);
  if(!anchor||signal.aborted)return null;
  const scope=createHash("sha256").update(c.scopeDigest+":"+anchor.revision).digest("hex");
- const {data,error}=await createAdminClient().rpc("rubi_period_human_review_v1",{
+ const {data,error}=await createAdminClient().rpc("rubi_period_human_review_v2",{
   p_org:b.organizationId,p_site:b.siteId,p_general:c.config.scope[0].camera,p_checkout:c.config.scope[1].camera,
   p_module:b.moduleId,p_terminal:b.terminalId,p_profile:b.cameras[0].profileId,p_scope:scope,
   p_actor:actor,p_session:subject.id,p_day:day,p_start:subject.startedAt,p_end:subject.endedAt,
   p_expected:save?.source??null,p_version:save?.version??null,p_decision:save?.decision??null,p_units:save?.units??null,
+  p_taken:save?.taken??null,p_returned:save?.returned??null,
  }).abortSignal(signal);
  return error||signal.aborted?null:data;
 }

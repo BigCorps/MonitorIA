@@ -109,6 +109,8 @@ export default async function SessionDetailPage({
     const attempted=review.state==="report"?await loadRubiAttemptedItems(user.id,organization.id,review.day!,fiscalCandidate):null;
     const human=review.state==="report"&&review.day===day&&review.reportContext!==null?humanReview:null;
     const stationWindows=periodStationWindows(session,rubiObservations);
+    const samples=rubiObservations.flatMap(o=>o.product?[{...o.product,eventId:o.eventId}]:[]);
+    const visible=(n:number|null,read:boolean)=>n!==null?"≈ "+n:read?"Inconclusivo":"Sem amostra";
     const reportContext=review.state==="report"?review.reportContext:null;
     const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:session.timezone,hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
     const details=saleReference?.fiscalDetails;
@@ -130,7 +132,7 @@ export default async function SessionDetailPage({
           <p>{review.state==="awaiting"?"Aguardando as vendas do dia.":periodDescription(fiscalCandidate,saleReference,visualReview)}</p>
           <div className={styles.summaryGrid}>
             <div className={styles.summaryMetric}><span>Pessoas observadas</span><strong>{session.probablePeopleCount>0?"≈ "+session.probablePeopleCount:"—"}</strong></div>
-            <div className={styles.summaryMetric}><span>Produtos levados na visita</span><strong>Em revisão</strong></div>
+            <div className={styles.summaryMetric}><span>Na saída · conferência manual</span><strong>{human?.units??"Em revisão"}</strong></div>
             <div className={styles.summaryMetric}><span>Vendidos no horário</span><strong>{saleReference?.sold??"—"}</strong></div>
             <div className={styles.summaryMetric}><span>Encontrados no caixa</span><strong>{saleReference?.found??"—"}</strong></div>
           </div>
@@ -168,12 +170,29 @@ export default async function SessionDetailPage({
             <summary>Trechos para conferir na câmera Geral ({stationWindows.length})</summary>
             <p>Os horários ajudam a localizar as imagens. A proximidade da porta não confirma entrada ou saída.</p>
             <div className={styles.outcomeList}>{stationWindows.slice(0,32).map(w=><Link key={w.eventId+w.kind+w.fromMs} href={"/dashboard/events/"+w.eventId}>
-              {clock.format(w.fromMs)} – {clock.format(w.lastMs)} · {w.kind==="door"?"Movimento perto da porta":"Movimentação de produtos inconclusiva"}
+              {clock.format(w.fromMs)} – {clock.format(w.lastMs)} · {w.kind==="door"?"Movimento perto da porta":w.kind==="remove"?"Possível retirada de produto":w.kind==="return"?"Possível devolução de produto":"Movimentação de produtos inconclusiva"}
             </Link>)}</div>
             {stationWindows.length>32?<p>Os primeiros 32 trechos estão na lista. Confira os demais nos acontecimentos do período.</p>:null}
           </details>:null}
-          {rubiObservations.length?<p>Há {rubiObservations.length} {rubiObservations.length===1?"trecho analisado":"trechos analisados"} localmente na câmera Geral. A contagem de produtos e a associação da compra ainda estão em conferência.</p>:null}
+          {rubiObservations.length?<p>A câmera Geral analisou {rubiObservations.length} {rubiObservations.length===1?"trecho":"trechos"} deste período. Confira os movimentos nas imagens antes de contar os itens.</p>:null}
         </section>
+        {day>="2026-12-30"?<section className={saleStyles.panel}>
+          <div className={saleStyles.sectionHeading}><h2>Produtos nas imagens</h2></div>
+          {samples.length?<>
+            <p>Cada estimativa exige ao menos dois quadros da mesma câmera. O mesmo produto pode aparecer várias vezes. Os relógios das câmeras podem divergir.</p>
+            <div className={styles.outcomeList}>{samples.map(s=><div className={styles.outcome} key={s.eventId}>
+              <strong>{clock.format(s.atMs)} · Referência da Geral</strong>
+              <p>Nas mãos · {visible(s.hands,s.generalRead)}<br/>Na bancada do caixa · {visible(s.counter,s.checkoutRead)}</p>
+              <Link href={"/dashboard/events/"+s.eventId}>Conferir acontecimento</Link>
+            </div>)}</div>
+            <p>Confira a saída no vídeo. As estimativas não se somam e não identificam quem pagou.</p>
+          </>:<p>Ainda não há contagem visual disponível para este período. Confira as retiradas, as devoluções e a saída nas imagens.</p>}
+          {human&&(human.taken!==null||human.returned!==null||human.units!==null)?<div className={styles.summaryGrid}>
+            <div className={styles.summaryMetric}><span>Retiradas · manual</span><strong>{human.taken??"—"}</strong></div>
+            <div className={styles.summaryMetric}><span>Devoluções · manual</span><strong>{human.returned??"—"}</strong></div>
+            <div className={styles.summaryMetric}><span>Na saída · manual</span><strong>{human.units??"—"}</strong></div>
+          </div>:null}
+        </section>:null}
         <section className={saleStyles.panel}>
           <div className={saleStyles.sectionHeading}><h2>Transações no horário</h2></div>
           {reportContext?.length?<div className={styles.outcomeList}>
