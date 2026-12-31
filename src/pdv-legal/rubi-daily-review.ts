@@ -49,7 +49,7 @@ export type DailyPeriodCategory="compatible"|"difference"|"cancelled"|"pending"|
 export const periodCategoryTitles:Record<DailyPeriodCategory,string>={
  compatible:"Estimativa compatível na venda",difference:"Possível divergência na venda",
  cancelled:"Cancelamento registrado",pending:"Transação pendente",review:"Venda em conferência",
- unmatched:"Sem venda localizada no horário",ambiguous:"Venda em revisão",
+ unmatched:"Sem venda no caixa nesse horário",ambiguous:"Venda em revisão",
  visual:"Movimentação para revisar",
 };
 export function periodCategory(candidate:DailyCandidate|undefined,sale:DailySaleReference|undefined,visual:boolean):DailyPeriodCategory{
@@ -71,8 +71,8 @@ export function peopleByHour(windows:readonly DailyWindow[],hourOf:(iso:string)=
  return hours;
 }
 
-export const reviewOptions=[["all","Todas"],["difference","Possível divergência na venda"],["visual","Movimentação para revisar"],["compatible","Estimativa compatível na venda"],["cancelled","Cancelamentos"],["pending","Transações pendentes"],["review","Vendas em conferência"],["needs_review","Todas que precisam de conferência"],["unmatched","Sem venda localizada no horário"],["ambiguous","Correspondência em revisão"]] as const;
-export const fiscalOptions=[["all","Todas"],["sale","Venda registrada"],["cancelled","Transação cancelada"],["pending","Transação pendente"],["unmatched","Sem venda localizada"],["ambiguous","Em revisão"]] as const;
+export const reviewOptions=[["all","Todas"],["difference","Possível divergência na venda"],["visual","Movimentação para revisar"],["compatible","Estimativa compatível na venda"],["cancelled","Cancelamentos"],["pending","Transações pendentes"],["review","Vendas em conferência"],["needs_review","Todas que precisam de conferência"],["unmatched","Sem venda no caixa nesse horário"],["ambiguous","Correspondência em revisão"]] as const;
+export const fiscalOptions=[["all","Todas"],["sale","Venda registrada"],["cancelled","Transação cancelada"],["pending","Transação pendente"],["unmatched","Sem venda no caixa"],["ambiguous","Em revisão"]] as const;
 export type PeriodSelection={day:string;review:string;fiscal:string;hour:string;page:number};
 export type PeriodListData={rows:DailyWindow[];candidates:Map<string,DailyCandidate>;saleReferences:Map<string,DailySaleReference>;visualReviews:Map<string,string>};
 export const hourOf=(v:string)=>Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",hour:"2-digit",hourCycle:"h23"}).format(new Date(v)));

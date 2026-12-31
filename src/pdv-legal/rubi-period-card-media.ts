@@ -2,7 +2,7 @@ import "server-only";
 import {periodReviewEnabled} from "./rubi-period-review-service";
 import {rubiDailyScope} from "./rubi-daily-review-service";
 import type {DailyWindow} from "./rubi-daily-review";
-import {periodReviewAnchor,periodReviewKey,readPeriodReview} from "./rubi-period-review";
+import {periodReviewAnchor,periodPart,periodPartCount,periodReviewKey,readPeriodReview} from "./rubi-period-review";
 import {openRubiAssociationStore} from "./rubi-visit-r2-catalog-store";
 import {rubiLivePrincipal} from "./rubi-visit-live-scope";
 import {collectPeriodCardMedia} from "./rubi-period-card-lookup";
@@ -22,7 +22,9 @@ export async function loadRubiPeriodCardMedia(principal:string,org:string,rows:r
   if(!storage)return new Map<string,PeriodCardMedia>();
   try{
    return await collectPeriodCardMedia<DailyWindow,PeriodCardMedia>(rows,signal,async row=>{
-    const anchor=periodReviewAnchor({...row,organization_id:org,site_id:b.siteId,camera_id:camera,session_type:row.session_type??""},b,camera);
+    const parent=periodReviewAnchor({...row,organization_id:org,site_id:b.siteId,camera_id:camera,session_type:row.session_type??""},b,camera,Date.now(),true);
+    // Reuse just the first signed pair for a thumbnail. Never scan the playlist.
+    const anchor=parent&&periodPart(parent,periodPartCount(parent)>1?0:undefined);
     if(!anchor)return null;
     const obj=await storage.store.read(periodReviewKey(c.scopeDigest,anchor),signal);
     const parsed=obj?readPeriodReview(obj.body,c.scopeDigest,anchor,c.config.authorityPublicKeySpki,Date.now()):null;

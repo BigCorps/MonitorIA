@@ -23,7 +23,10 @@ function translate(path,out,aliases={}){
 translate("src/pdv-legal/rubi-session-association.ts","rubi-session-association.mjs");
 translate("src/pdv-legal/rubi-panel-association.ts","rubi-panel-association.mjs");
 translate("src/lib/operational-session-data.ts","session-data.mjs",{"@/src/lib/supabase/server":"./ports.mjs"});
+translate("src/pdv-legal/rubi-visit-r2-contract.ts","r2-contract.mjs");
+translate("src/pdv-legal/rubi-period-review.ts","period.mjs",{"./rubi-visit-r2-contract":"./r2-contract.mjs"});
 translate("src/pdv-legal/rubi-panel-service.ts","service.mjs",{
+ "./rubi-period-review":"./period.mjs","./rubi-period-review-service":"./ports.mjs",
  "@/src/lib/operational-session-data":"./session-data.mjs",
  "./rubi-session-association":"./rubi-session-association.mjs",
  "./rubi-panel-association":"./rubi-panel-association.mjs",
@@ -34,6 +37,13 @@ translate("src/pdv-legal/rubi-panel-service.ts","service.mjs",{
 });
 writeFileSync(join(dir,"ports.mjs"),`
 const state=()=>globalThis.__sessionOffline;
+export const periodReviewEnabled=()=>!!state().period;
+export const getRubiPeriodReviewAnchor=async(c,id)=>state().period?.id===id?state().period:null;
+export const withPeriodReviewAssociation=async(c,a,signal,run)=>{
+ const s=state();
+ if(!s.part||a.revision!==s.part.revision)return null;
+ return run({revision:s.partRef,association:{slot:{},authorityRevision:s.authRevision,untilMs:Date.now()+15000}},async()=>s.authorized);
+};
 export const getAuthenticatedUser=async()=>state().principal?{id:state().principal}:null;
 export const getCurrentOrganization=async()=>({id:state().org});
 export const rubiLivePrincipal=org=>async(principal)=>state().authorized&&org===state().org&&principal===state().principal?Date.now()+9000:null;
@@ -45,7 +55,7 @@ export const openRubiAssociationStore=()=>({store:{read:async key=>{
 }},close(){}});
 export const rubiPanelUnavailable=()=>new Response(null,{status:404});
 export const withRubiPanelPlayback=async(c,kind,preview,revision,until,fresh,signal,run)=>{
- if(kind!=="verified_visit"||preview!==false||revision!==state().authRevision||until<=Date.now())return null;
+ if((state().period?(kind!=="approximate_window"||preview!==true):(kind!=="verified_visit"||preview!==false))||revision!==state().authRevision||until<=Date.now())return null;
  return run(async(_target,active)=>{
   const s=state();s.authorizations++;
   return s.authorized&&await fresh(active)?{pair:[0,1].map(()=>({expected:{captureStartMs:s.from,captureEndMs:s.to}}))}:null;
@@ -139,4 +149,23 @@ test("session pending, verified paired route, revision/authorization/expiry and 
  st.wire=null;assert.equal((await serveRubiSessionPair(request("GET"),params)).status,404);st.wire=wire;
  st.org=uuid(99);const n=st.queries.length;assert.equal((await serveRubiSessionPair(request("GET"),params)).status,404);
  assert.equal(st.queries.length,n);st.org=org;
+});
+test("part selector uses both authenticated roles, keeps missing parts visible and rejects a swapped route",async()=>{
+ const {periodPart}=await import(pathToFileURL(join(dir,"period.mjs")).href);
+ process.env[env]="true";
+ Object.assign(st,{org,authorized:true,wire:null,period:{id:sessionId,lookup:h("long"),revision:h("parent"),fromMs:now-720001,toMs:now-1},partRef:h("part-2")});
+ st.part=periodPart(st.period,1);st.from=st.part.fromMs;st.to=st.part.toMs;
+ const panel=await loadRubiSessionPanel(st.principal,org,details,2);
+ assert.equal(panel.state,"available");assert.equal(panel.kind,"approximate_window");
+ assert.deepEqual(panel.segment,{number:2,count:3,startMs:st.from,endMs:st.to});
+ const missing=await loadRubiSessionPanel(st.principal,org,details,3);
+ assert.equal(missing.state,"pending");assert.equal(missing.segment.number,3);
+ for(const path of [panel.generalPath,panel.checkoutPath]){
+  const [id,revision,role]=path.split("/").slice(-3);
+  const get=r=>serveRubiSessionPair(new Request("https://example.invalid"+path),{sessionId:id,revision:r,role});
+  assert.equal((await get(revision)).status,206);
+  assert.equal((await get("2-"+st.partRef)).status,404);
+  assert.equal((await get("1-"+h("stale"))).status,404);
+  st.authorized=false;assert.equal((await get(revision)).status,404);st.authorized=true;
+ }
 });

@@ -8,7 +8,7 @@ import {createRubiVisitAuthority} from "./rubi-visit-authority";
 import {createRubiVisitCatalog} from "./rubi-visit-catalog";
 import {openRubiAuthorityStore,openRubiCatalogStore,openRubiAssociationStore} from "./rubi-visit-r2-catalog-store";
 import {indexRubiVisitStorage} from "./rubi-visit-r2";
-import {periodReviewAnchor,periodReviewKey,readPeriodReview,projectPeriodReview,periodReviewUploadPlan,publishPeriodReview,PERIOD_REVIEW_MIN_MS,PERIOD_REVIEW_MAX_MS,type PeriodReviewAnchor} from "./rubi-period-review";
+import {periodReviewAnchor,periodPart,periodPartCount,periodReviewKey,readPeriodReview,projectPeriodReview,periodReviewUploadPlan,publishPeriodReview,PERIOD_REVIEW_MIN_MS,PERIOD_REVIEW_MAX_MS,type PeriodReviewAnchor} from "./rubi-period-review";
 import type {PairClipInput} from "./rubi-pair-pilot";
 type Config=NonNullable<ReturnType<typeof rubiPanelConfig>>;
 type Grant=Parameters<typeof rubiPublicationConfig>[0];
@@ -24,7 +24,7 @@ async function readAnchor(c:Config,id:string,signal:AbortSignal,internal:boolean
  const q=await db.from("operational_sessions").select(fields).eq("id",id).eq("organization_id",b.organizationId)
   .eq("site_id",b.siteId).eq("camera_id",cam).abortSignal(signal).maybeSingle();
  if(q.error||!q.data||signal.aborted)return null;
- return periodReviewAnchor(q.data,b,cam);
+ return periodReviewAnchor(q.data,b,cam,Date.now(),true);
 }
 export const getRubiPeriodReviewAnchor=(c:Config,id:string,signal:AbortSignal)=>readAnchor(c,id,signal,false);
 export async function withPeriodReviewAssociation<T>(c:Config,a:PeriodReviewAnchor,signal:AbortSignal,
@@ -43,7 +43,7 @@ export async function withPeriodReviewAssociation<T>(c:Config,a:PeriodReviewAnch
 /** No new database queue. Closed periods are existing server-owned rows,
  * fetched solely within the authorized GERAL camera. Native worker keeps
  * receipt by revision, with bounded time window and cursor. */
-export async function listRubiPeriodReviewJobs(grant:Grant,captureFrom:string,captureUntil:string,offset:number,outer:AbortSignal){
+export async function listRubiPeriodReviewJobs(grant:Grant,captureFrom:string,captureUntil:string,offset:number,outer:AbortSignal,parts=false){
  const c=rubiPublicationConfig(grant);if(!c||!periodReviewEnabled())return null;
  const admission=Date.parse(captureFrom),until=Date.parse(captureUntil),now=Date.now();
  if(!Number.isSafeInteger(admission)||!Number.isSafeInteger(until)||!Number.isSafeInteger(offset)||offset<0||offset>2000)return null;
@@ -57,21 +57,32 @@ export async function listRubiPeriodReviewJobs(grant:Grant,captureFrom:string,ca
   .order("started_at",{ascending:false}).order("id",{ascending:false}).range(offset,offset+15).abortSignal(signal);
  if(rows.error||!rows.data||signal.aborted)return null;
  const jobs=rows.data.flatMap(s=>{
-  const a=periodReviewAnchor(s,b,cam,now);return a?[{sessionId:a.id,revision:a.revision,start:new Date(a.fromMs).toISOString(),end:new Date(a.toMs).toISOString()}]:[];
+  const a=periodReviewAnchor(s,b,cam,now,parts);
+  if(!a)return [];
+  const count=periodPartCount(a);
+  return [{sessionId:a.id,revision:a.revision,start:new Date(a.fromMs).toISOString(),end:new Date(a.toMs).toISOString(),
+   ...(count>1?{parts:count}:{})}];
  });
- return {ok:true,jobs,nextOffset:rows.data.length===16&&offset+16<=2000?offset+16:null};
+ return {ok:true,jobs,...(parts?{partsVersion:1}:{}),nextOffset:rows.data.length===16&&offset+16<=2000?offset+16:null};
 }
 export async function handleRubiPeriodReviewPair(grant:Grant,captureFrom:string,captureUntil:string,
- input:{sessionId:string;revision:string;clips:readonly PairClipInput[]},complete:boolean,outer:AbortSignal){
+ input:{sessionId:string;revision:string;part?:number;clips:readonly PairClipInput[]},complete:boolean,outer:AbortSignal){
  const c=rubiPublicationConfig(grant);if(!c||!periodReviewEnabled())return null;
  const {config}=c,signal=AbortSignal.any([outer,AbortSignal.timeout(80000)]),min=Date.parse(captureFrom),max=Date.parse(captureUntil);
  if(!Number.isSafeInteger(min)||!Number.isSafeInteger(max))return null;
- const a=await readAnchor(c,input.sessionId,signal,true);
- if(!a||a.revision!==input.revision||a.fromMs<Math.max(min,Date.now()-30*3600000)||a.toMs>max||a.toMs-a.fromMs<PERIOD_REVIEW_MIN_MS||a.toMs-a.fromMs>PERIOD_REVIEW_MAX_MS)return null;
+ const parent=await readAnchor(c,input.sessionId,signal,true);
+ if(!parent||parent.revision!==input.revision||parent.fromMs<Math.max(min,Date.now()-30*3600000)||parent.toMs>max)return null;
+ const a=periodPart(parent,input.part);
+ if(!a||a.toMs-a.fromMs<PERIOD_REVIEW_MIN_MS||a.toMs-a.fromMs>PERIOD_REVIEW_MAX_MS)return null;
+ // Reject out-of-order publication even if a client skips its receipt journal.
+ if(complete&&input.part!==undefined&&input.part>0){
+  const previous=periodPart(parent,input.part-1);
+  if(!previous||!await withPeriodReviewAssociation(c,previous,signal,async()=>true))return null;
+ }
  const p=projectPeriodReview(a,config.bindings.organizationId,config.scope,input.clips,Date.now(),complete);if(!p)return null;
  const recheck=async()=>{
-  if(signal.aborted||!periodReviewEnabled()||!rubiPublicationConfig(grant)||!await rubiLiveCaptureScope(config.scope,config.bindings,a.fromMs,signal))return false;
-  return (await readAnchor(c,a.id,signal,true))?.revision===a.revision;
+  if(signal.aborted||!periodReviewEnabled()||!rubiPublicationConfig(grant)||parent.fromMs<Date.now()-30*3600000||!await rubiLiveCaptureScope(config.scope,config.bindings,parent.fromMs,signal))return false;
+  return (await readAnchor(c,parent.id,signal,true))?.revision===parent.revision;
  };
  if(!await recheck())return null;
  if(!complete)return periodReviewUploadPlan(p);

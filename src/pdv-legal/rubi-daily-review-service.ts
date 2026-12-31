@@ -12,6 +12,7 @@ import {loadPdvSaleVisualEvidence} from "./sale-visual-evidence";
 import {saleCustomerPresentation} from "./sale-customer-presentation";
 import {marketEventPresentation} from "@/src/lib/market-event-presentation";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
+import {periodReportContext} from "./rubi-period-evidence";
 export const RUBI_ZONE="America/Sao_Paulo";
 export function rubiLocalDay(date=new Date()){
  return new Intl.DateTimeFormat("en-CA",{timeZone:RUBI_ZONE,year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
@@ -21,7 +22,7 @@ export function rubiDailyScope(org:string){
  const c=periodReviewEnabled()?rubiPanelConfig():null;
  return c?.config.bindings.organizationId===org?c:null;
 }
-export async function loadRubiDailyReview(principal:string,org:string,requested:string){
+export async function loadRubiDailyReview(principal:string,org:string,requested:string,detail?:{id:string;startedAt:string;endedAt:string}){
  const c=rubiDailyScope(org);if(!c)return null;
  const b=c.config.bindings,general=c.config.scope[0].camera,checkout=c.config.scope[1].camera;
  const today=rubiLocalDay(),signal=AbortSignal.timeout(10000);
@@ -136,7 +137,8 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
   }
   }catch{/* Optional visual review unavailable. */}
   const importedAt=report.data.map(f=>f.imported_at).sort().at(-1)??null;
-  return {day,lastDay,state:"report" as const,rows,candidates,counts:dailyFactCounts(facts),complete,importedAt,saleReferences,visualReviews,mediaGeometry,cameraId:general,checkoutCameraId:checkout};
+  const reportContext=periodReportContext(detail,rows,facts,complete,{from,to});
+  return {day,lastDay,state:"report" as const,reportContext,rows,candidates,counts:dailyFactCounts(facts),complete,importedAt,saleReferences,visualReviews,mediaGeometry,cameraId:general,checkoutCameraId:checkout};
  }catch{return null;}
 }
 

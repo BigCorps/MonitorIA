@@ -25,6 +25,7 @@ import { PdvSessionEvidence } from "./pdv-evidence";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
 import {loadRubiDailyReview,loadRubiAttemptedItems,rubiDailyScope,rubiLocalDay} from "@/src/pdv-legal/rubi-daily-review-service";
 import {periodCategory,periodCategoryTitles,periodSelection,periodNavigation,periodHref,periodDescription,dailyPeriodOrdinals} from "@/src/pdv-legal/rubi-daily-review";
+import {periodStationWindows} from "@/src/pdv-legal/rubi-period-evidence";
 import {loadRubiReviewObservations} from "@/src/pdv-legal/rubi-observation-review-service";
 import {PdvSaleMedia} from "../../events/pdv-sale/sale-media";
 import saleStyles from "../../events/pdv-sale/sale-details.module.css";
@@ -63,13 +64,24 @@ export default async function SessionDetailPage({
   const mediaGeometry=(await loadCameraDisplayGeometry(organization.id,[session.cameraId]))[session.cameraId];
   const pdv=await loadPdvSessionEvidence(organization.id,sessionId);
   const visualResult=pdv?await loadStoredVisualResult(organization.id,sessionId):null;
+  const partParam=(await searchParams)?.parte;
+  const requestedPart=typeof partParam==="string"&&/^[1-9][0-9]{0,2}$/.test(partParam)?Number(partParam):1;
   const [rubiSession,rubiObservations]=await Promise.all([
-    loadRubiSessionPanel(user.id,organization.id,session),
+    loadRubiSessionPanel(user.id,organization.id,session,requestedPart),
     loadRubiReviewObservations(user.id,organization.id,session),
   ]);
 
+  const segment=rubiSession?.segment;
+  const currentSession=session;
+  const segmentNav=(segmentHref:(n:number)=>string)=>segment?<nav aria-label="Trechos do período" style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:12}}>
+            {segment.number>1?<Link className="panel-secondary-action" prefetch={false} href={segmentHref(segment.number-1)}>← Trecho anterior</Link>:null}
+            <span><strong>Trecho {segment.number} de {segment.count}</strong><br/>
+              {formatMonitoringDateTime(new Date(segment.startMs).toISOString(),currentSession.timezone)} a {" "}
+              {formatMonitoringDateTime(new Date(segment.endMs).toISOString(),currentSession.timezone)}</span>
+            {segment.number<segment.count?<Link className="panel-secondary-action" prefetch={false} href={segmentHref(segment.number+1)}>Próximo trecho →</Link>:null}
+          </nav>:null;
   const scope=rubiDailyScope(organization.id);
-  const review=scope&&scope.config.scope[0].camera===session.cameraId?await loadRubiDailyReview(user.id,organization.id,rubiLocalDay(new Date(session.startedAt))):null;
+  const review=scope&&scope.config.scope[0].camera===session.cameraId?await loadRubiDailyReview(user.id,organization.id,rubiLocalDay(new Date(session.startedAt)),session):null;
   const fiscalCandidate=review?.state==="report"?review.candidates.get(session.id):undefined;
   const saleReference=review?.state==="report"&&fiscalCandidate?.factId?review.saleReferences.get(fiscalCandidate.factId):undefined;
   const visualReview=review?.state==="report"?review.visualReviews.get(session.id):undefined;
@@ -79,6 +91,7 @@ export default async function SessionDetailPage({
   if(reviewTitle&&review){
     const selection=periodSelection(review.day??rubiLocalDay(new Date(session.startedAt)),(await searchParams)??{});
     const navigation=review.state==="report"?periodNavigation(review,selection,session.id):null;
+    const segmentHref=(n:number)=>periodHref(selection,session.id)+"&parte="+n+"#videos";
     const listHref=periodHref({...selection,page:navigation?.page??selection.page});
     const ordinal=review.state==="report"?dailyPeriodOrdinals(review.rows).get(session.id):undefined;
     const nav=()=> <nav className={detailStyles.eventNavigation} aria-label="Navegação entre períodos">
@@ -87,6 +100,9 @@ export default async function SessionDetailPage({
       {navigation?.next?<Link className={detailStyles.eventNavigationItem+" "+detailStyles.eventNavigationNext} href={periodHref(selection,navigation.next.w.id)}><span>Próximo período →</span><strong>{formatMonitoringDateTime(navigation.next.w.started_at,session.timezone)}</strong></Link>:<span className={detailStyles.eventNavigationItem+" "+detailStyles.eventNavigationNext+" "+detailStyles.eventNavigationDisabled}><span>Próximo →</span><strong>Fim da seleção</strong></span>}
     </nav>;
     const attempted=review.state==="report"?await loadRubiAttemptedItems(user.id,organization.id,review.day!,fiscalCandidate):null;
+    const stationWindows=periodStationWindows(session,rubiObservations);
+    const reportContext=review.state==="report"?review.reportContext:null;
+    const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:session.timezone,hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
     const details=saleReference?.fiscalDetails;
     const bought=details?.items?.filter(i=>Number(i.quantity)>Number(i.cancelledQuantity));
     const cancelled=details?.items?.filter(i=>Number(i.cancelledQuantity)>0);
@@ -111,14 +127,15 @@ export default async function SessionDetailPage({
             <div className={styles.summaryMetric}><span>Encontrados no caixa</span><strong>{saleReference?.found??"—"}</strong></div>
           </div>
         </section>
-        <section className={saleStyles.panel}>
+        <section className={saleStyles.panel} id="videos">
           <div className={saleStyles.sectionHeading}><h2>Imagens e vídeos</h2></div>
+          {segmentNav(segmentHref)}
           {rubiSession?.state==="available"?<>
             <p>{rubiSession.kind==="verified_visit"?"Vídeos da visita":"Trecho aproximado nas duas câmeras"}</p>
-            <PdvSaleMedia period images={[]} posterUrl={null} videos={[
+            <PdvSaleMedia key={rubiSession.generalPath} period images={[]} posterUrl={null} videos={[
               {id:"geral",label:"Câmera Geral",url:rubiSession.generalPath},
               {id:"caixa",label:"Câmera Caixa",url:rubiSession.checkoutPath}]}/>
-          </>:<p>Os dois vídeos ainda não estão disponíveis juntos. Confira os registros disponíveis abaixo.</p>}
+          </>:<p>{segment?"Os dois vídeos deste trecho ainda não estão disponíveis juntos. Os demais trechos podem ser consultados separadamente.":"Os dois vídeos ainda não estão disponíveis juntos. Confira os registros disponíveis abaixo."}</p>}
           <div className={styles.rubiEvidenceGrid}>{session.chapters.map(ch=><Link key={ch.id} className={styles.rubiEvidenceLink} href={"/dashboard/events/"+ch.eventId}>
             {ch.thumbnailAssetId?<EventThumbnailImage assetId={ch.thumbnailAssetId} mediaGeometry={mediaGeometry} fallbackClassName={styles.fallbackLogo}/>:null}
             <span>{formatMonitoringDateTime(ch.startedAt,session.timezone)}</span><strong>{ch.headline}</strong>
@@ -139,12 +156,26 @@ export default async function SessionDetailPage({
             <strong>{formatMonitoringDateTime(ch.startedAt,session.timezone)} · {ch.headline}</strong>
             <p>{ch.summary}</p><Link href={"/dashboard/events/"+ch.eventId}>Conferir registro</Link>
           </div>)}</div>:<p>Não há registros de atividade disponíveis para este período.</p>}
+          {stationWindows.length?<details open={stationWindows.length<=4}>
+            <summary>Trechos para conferir na câmera Geral ({stationWindows.length})</summary>
+            <p>Os horários ajudam a localizar as imagens. A proximidade da porta não confirma entrada ou saída.</p>
+            <div className={styles.outcomeList}>{stationWindows.slice(0,32).map(w=><Link key={w.eventId+w.kind+w.fromMs} href={"/dashboard/events/"+w.eventId}>
+              {clock.format(w.fromMs)} – {clock.format(w.lastMs)} · {w.kind==="door"?"Movimento perto da porta":"Movimentação de produtos inconclusiva"}
+            </Link>)}</div>
+            {stationWindows.length>32?<p>Os primeiros 32 trechos estão na lista. Confira os demais nos acontecimentos do período.</p>:null}
+          </details>:null}
           {rubiObservations.length?<p>Há {rubiObservations.length} {rubiObservations.length===1?"trecho analisado":"trechos analisados"} localmente na câmera Geral. A contagem de produtos e a associação da compra ainda estão em conferência.</p>:null}
         </section>
         <section className={saleStyles.panel}>
-          <div className={saleStyles.sectionHeading}><h2>Venda registrada no horário</h2></div>
+          <div className={saleStyles.sectionHeading}><h2>Transações no horário</h2></div>
+          {reportContext?.length?<div className={styles.outcomeList}>
+            {reportContext.map((r,i)=><div className={styles.outcome} key={i}>
+              <strong>{clock.format(r.atMs)} · {r.channel}</strong> · {r.status}
+            </div>)}
+            <p>O horário do registro não confirma quem fez a compra.{reportContext.some(r=>r.channel==="Aplicativo")?" A retirada de uma compra pelo aplicativo pode ocorrer em outro horário.":""}</p>
+          </div>:null}
           {fiscalCandidate?.kind==="sale"?<>
-            <p>Venda no mesmo horário, ainda em conferência com a visita.</p>
+            <p>Os dados abaixo são da venda no caixa. A associação com a visita está em conferência.</p>
             <h3>Produtos comprados</h3>
             {bought?.length?<div className={saleStyles.itemList}>{bought.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.quantity)-Number(i.cancelledQuantity))} {i.unit} · {money(Number(i.unitPrice))} por {i.unit}</span></div>)}</div>:<p>Lista de produtos indisponível.</p>}
             <h3>Produtos cancelados</h3>
@@ -154,10 +185,10 @@ export default async function SessionDetailPage({
             {saleReference?.totalAmount!=null?<p><strong>Total: {money(saleReference.totalAmount)}</strong></p>:null}
           </>:fiscalCandidate?.kind==="cancelled"||fiscalCandidate?.kind==="pending"?<>
             <h3>{fiscalCandidate.kind==="cancelled"?"Transação cancelada":"Transação pendente"}</h3>
-            <p>Itens da transação registrada no horário, sem confirmação de compra.</p>
+            <p>Itens da tentativa no caixa, sem confirmação de compra.</p>
             {attempted?.length?<div className={saleStyles.itemList}>{attempted.map((i,n)=><div className={saleStyles.item} key={n}><strong>{i.name}</strong><span>{quantity(i.quantity)}</span></div>)}</div>:<p>Lista de produtos indisponível.</p>}
             <p>Pagamento não confirmado.</p>
-          </>:<p>{review.state==="awaiting"?"Aguardando as vendas do dia.":"Nenhuma venda associada à visita até o momento."}</p>}
+          </>:<p>{review.state==="awaiting"?"Aguardando as vendas do dia.":"A associação da compra com a visita está em revisão."}</p>}
         </section>
         {nav()}
       </section>
@@ -208,7 +239,8 @@ export default async function SessionDetailPage({
           cameraId={pdv.cameraId} zoneId={pdv.zoneId} branchId={pdv.branchId} terminalId={pdv.terminalId}
           storedResult={visualResult} reason={pdv.coverage.reason} gapCount={pdv.coverage.gaps.length} clips={pdv.clips} /> : null}
 
-        {rubiSession ? <section className={saleStyles.panel} aria-label="Conferência privada das duas câmeras">
+        {rubiSession ? <section className={saleStyles.panel} id="videos" aria-label="Conferência privada das duas câmeras">
+          {segmentNav(n=>"/dashboard/sessions/"+encodeURIComponent(session.id)+"?parte="+n+"#videos")}
           <div className={saleStyles.sectionHeading}><div><h2>Vídeos do período</h2></div></div>
           {rubiSession.state==="available" ? <>
             <p>{formatMonitoringDateTime(new Date(rubiSession.startMs).toISOString(),session.timezone)} a {" "}
@@ -217,7 +249,7 @@ export default async function SessionDetailPage({
               ? "Origem e intervalo do par verificados. O vínculo fiscal e as quantidades permanecem em revisão."
               : "Gravações aproximadas do período, para conferência. Os limites de entrada e saída e o sincronismo ainda não estão comprovados."}
               {" "}A falta de vínculo não comprova ausência de pagamento.</p>
-            <PdvSaleMedia period images={[]} posterUrl={null} videos={[
+            <PdvSaleMedia key={rubiSession.generalPath} period images={[]} posterUrl={null} videos={[
               {id:"geral",label:"Câmera Geral",url:rubiSession.generalPath},
               {id:"caixa",label:"Câmera Caixa",url:rubiSession.checkoutPath},
             ]}/>
@@ -451,4 +483,3 @@ export default async function SessionDetailPage({
     </main>
   );
 }
-
