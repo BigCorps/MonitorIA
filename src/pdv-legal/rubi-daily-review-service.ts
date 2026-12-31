@@ -52,7 +52,7 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
      if(ids.has(row.id))return null;ids.add(row.id);
      if(row.camera_id!==general||row.site_id!==b.siteId)return null;
      if(Date.parse(row.started_at)>=Date.parse(from)&&Date.parse(row.started_at)<Date.parse(to)&&["visitor_stay","customer_service"].includes(row.session_type)&&["completed","closed_by_inactivity"].includes(row.status)&&typeof row.ended_at==="string"){
-      rows.push({id:row.id,started_at:row.started_at,ended_at:row.ended_at,status:row.status,chapter_count:row.chapter_count,
+      rows.push({id:row.id,started_at:row.started_at,ended_at:row.ended_at,status:row.status,session_type:row.session_type,chapter_count:row.chapter_count,
        probable_people_count:row.probable_people_count,thumbnail_asset_id:row.thumbnail_asset_id});
      }
     }
@@ -75,7 +75,7 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
   // a new video or assign a receipt to a person from a temporal candidate.
   const saleReferences=new Map<string,DailySaleReference>();
   const references=new Set([...candidates.values()].flatMap(v=>v.kind==="sale"&&v.factId?[v.factId]:[]));
-  const mediaGeometry=await loadCameraDisplayGeometry(org,[general]);
+  const mediaGeometry=await loadCameraDisplayGeometry(org,[general,checkout]);
   try{if(references.size>0&&references.size<=60&&!signal.aborted){
    const page=await loadModuleSalesPage({organizationId:org,cameraIds:[checkout],from,to,terminal:b.terminalId,fiscal:"all",limit:1000});
    if(page&&!page.nextCursor&&page.total===page.sales.length){
@@ -116,7 +116,7 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
   }
   }catch{/* Optional visual review unavailable. */}
   const importedAt=report.data.map(f=>f.imported_at).sort().at(-1)??null;
-  return {day,lastDay,state:"report" as const,rows,candidates,counts:dailyFactCounts(facts),complete,importedAt,saleReferences,visualReviews,mediaGeometry,cameraId:general};
+  return {day,lastDay,state:"report" as const,rows,candidates,counts:dailyFactCounts(facts),complete,importedAt,saleReferences,visualReviews,mediaGeometry,cameraId:general,checkoutCameraId:checkout};
  }catch{return null;}
 }
 

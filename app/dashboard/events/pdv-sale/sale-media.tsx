@@ -19,6 +19,10 @@ export function PdvSaleMedia({
   period?:boolean;
 }){
   const [tab,setTab]=useState<"images"|"clip">(images.length?"images":"clip");
+  const [selectedCamera,setSelectedCamera]=useState<string|null>(null);
+  const switchCameras=period&&videos.length>2;
+  const activeCamera=videos.find(video=>video.id===selectedCamera)??videos[0];
+  const visibleVideos=switchCameras&&activeCamera?[activeCamera]:videos;
   const [ratios,setRatios]=useState<Record<string,number|undefined>>({});
   const rememberRatio=(id:string,w:number,h:number)=>setRatios(previous=>({...previous,[id]:pdvDisplayAspect(mediaGeometry,w,h)}));
   const [errors,setErrors]=useState<Record<string,boolean>>({});
@@ -46,7 +50,11 @@ export function PdvSaleMedia({
 
     {tab==="clip"&&videos.length?(
       <div className={styles.videoSections}>
-        {videos.map((video,index)=><div className={eventStyles.clipPanel} key={video.id}>
+        {switchCameras?<div className={eventStyles.mediaTabs} role="group" aria-label="Selecionar câmera do período">
+          {videos.map(video=><button key={video.id} type="button" aria-pressed={activeCamera?.id===video.id}
+            className={activeCamera?.id===video.id?eventStyles.mediaTabActive:""} onClick={()=>setSelectedCamera(video.id)}>{video.label}</button>)}
+        </div>:null}
+        {visibleVideos.map((video,index)=><div className={eventStyles.clipPanel} key={video.id}>
           <SpeedControlledVideo controls preload="metadata" playsInline poster={mediaGeometry?undefined:posterUrl??undefined}
             className={period?styles.saleVideo+" "+styles.periodVideo:styles.saleVideo}
             style={ratios[video.id]?{aspectRatio:ratios[video.id],objectFit:"fill",width:`min(100%, ${ratios[video.id]!*68}vh, ${ratios[video.id]!*720}px)`,height:"auto",maxHeight:"none",marginInline:"auto"}:undefined}

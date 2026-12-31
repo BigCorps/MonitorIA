@@ -1,7 +1,7 @@
 /** Temporal candidates are not verified visit/receipt associations. The
  * canonical report's reported transaction time is not a payment instant. */
 export type DailyFact=Readonly<{id:string;at:string;status:string;channel:string|null}>;
-export type DailyWindow=Readonly<{id:string;started_at:string;ended_at:string;status:string;chapter_count:number;probable_people_count?:number|null;thumbnail_asset_id?:string|null}>;
+export type DailyWindow=Readonly<{id:string;started_at:string;ended_at:string;status:string;session_type?:string;chapter_count:number;probable_people_count?:number|null;thumbnail_asset_id?:string|null}>;
 export type DailyCandidate=Readonly<{kind:"sale"|"cancelled"|"pending"|"ambiguous"|"unmatched";count:number;factId?:string}>;
 export function dailyCandidates(windows:readonly DailyWindow[],facts:readonly DailyFact[],complete:boolean){
  const matches=new Map<string,DailyCandidate>();
@@ -115,5 +115,23 @@ export function reportedPeriodItems(raw:unknown){
   if(!Number.isFinite(quantity)||quantity<=0||quantity>1e9)return null;
   items.push({name:x.name,quantity});
  }
+ return items;
+}
+
+// Number the chronological periods of this day, independent of current filters
+// and pagination. These are display ordinals, not identities or buyer counts.
+export function dailyPeriodOrdinals(rows:readonly DailyWindow[]){
+ return new Map([...rows].sort((a,b)=>Date.parse(a.started_at)-Date.parse(b.started_at)||a.id.localeCompare(b.id)).map((r,i)=>[r.id,i+1]));
+}
+export function periodSummaryMetrics(sale:DailySaleReference|undefined){
+ if(!sale)return [];
+ const items:string[]=[];
+ if(sale.sold!==null)items.push("Vendidos no horário: "+sale.sold);
+ if(sale.found!==null)items.push("Encontrados no caixa: "+sale.found);
+ if(sale.itemCancellation)items.push("Cancelados: "+sale.cancelledUnits);
+ if(typeof sale.totalAmount==="number"&&Number.isFinite(sale.totalAmount))items.push(new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(sale.totalAmount));
+ const methods={cash:"Dinheiro",pix:"Pix",debit:"Débito",credit:"Crédito",other:"Outro",unknown:"Não informado"} as const;
+ const payment=[...new Set(sale.fiscalDetails?.payments?.map(p=>methods[p.method])??[])];
+ if(payment.length)items.push(payment.join(" + "));
  return items;
 }
