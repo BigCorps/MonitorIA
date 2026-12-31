@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import {principal} from "@/src/cloud-assisted/http";
 import {notFound} from "next/navigation";
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { issueLite, liteBindings, liteHost, liteId, type LiteChannel } from "@/src/lib/android-lite";
+import { issueLite, liteBindings, liteRouting, liteId, type LiteChannel } from "@/src/lib/android-lite";
 
 const path="/dashboard/admin/android-lite";
 export type Result={message:string; key?:string; digest?:string; id?:string};
@@ -14,7 +14,8 @@ export async function configureLite(_previous:Result,form:FormData):Promise<Resu
   const operator=actor.user;
   const db=createAdminClient();
   const action=String(form.get("action"));
-  if(!liteHost() && action!=="revoke") return {message:"Piloto desativado neste ambiente."};
+  const routing=liteRouting();
+  if(!routing && action!=="revoke") return {message:"Piloto desativado neste ambiente."};
   const days=Number(form.get("days"));
   if(action!=="revoke" && (!Number.isInteger(days) || days<1 || days>30)) return invalid;
   const until=new Date(Date.now()+(action==="revoke"?0:days)*86400000).toISOString();
@@ -34,7 +35,10 @@ export async function configureLite(_previous:Result,form:FormData):Promise<Resu
       enabled:true,gateway_port:port,expires_at:until,updated_by:operator.id,token_sha256:secret.token_sha256});
     if(created.error) return invalid;
     revalidatePath(path);
-    return {message:"Acesso criado. O código só aparece nesta emissão.",key:secret.key,digest:secret.token_sha256,id:secret.id};
+    const message=routing?.routes
+      ? "Acesso criado. Guarde o código agora e configure o destino desta instalação antes de usá-lo no aparelho."
+      : "Acesso criado. O código só aparece nesta emissão.";
+    return {message,key:secret.key,digest:secret.token_sha256,id:secret.id};
   }
   const id=String(form.get("id"));
   const rev=Number(form.get("revision"));

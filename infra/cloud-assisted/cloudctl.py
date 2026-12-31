@@ -97,6 +97,11 @@ def lite_pair(visit):
     return pair
 
 def validate(spec):
+    return _validate_inventory(spec, lite_visit_size)
+
+
+def _validate_inventory(spec, visit_size):
+    """Shared schema. The Cloud entry point always enforces the 30h local floor."""
     strict(spec,['sshCidr','installations'])
     network=ipaddress.ip_network(spec['sshCidr'],strict=True)
     if network.version!=4 or network.prefixlen<24: raise ValueError('ssh_cidr_too_broad')
@@ -120,7 +125,7 @@ def validate(spec):
             pair=lite_pair(visit)
             if set(pair) & cameras: raise ValueError('duplicate_camera')
             cameras.update(pair)
-            if type(size)!=int or not lite_visit_size(visit['kbps'])<=size<=4096:
+            if type(size)!=int or not visit_size(visit['kbps'])<=size<=4096:
                 raise ValueError('lite_visit_storage')
         elif type(size)!=int or not 2<=size<=8: raise ValueError('storage_limit')
         ids.add(row['installationId']);slots.add(slot)
@@ -182,7 +187,14 @@ def atomic(path, data, mode=0o600):
         if os.path.exists(name): os.unlink(name)
 
 def render(spec, destination):
-    spec=validate(spec);destination=Path(destination)
+    files = _templates(validate(spec))
+    destination = Path(destination)
+    for path,(content,mode) in files.items(): atomic(destination/path.lstrip('/'),content,mode)
+    return files
+
+
+def _templates(spec):
+    """Build in memory only. No writes or operations on this host."""
     files={}
     def put(path,content,mode=0o600): files[path]=(content,mode)
     interfaces=[];forward=[];nat=[];ingress_forward=[];ingress_dnat=[]
@@ -453,7 +465,6 @@ OnUnitActiveSec=15min
 [Install]
 WantedBy=timers.target
 ''',0o644)
-    for path,(content,mode) in files.items(): atomic(destination/path.lstrip('/'),content,mode)
     return files
 
 def file_sha256(path):

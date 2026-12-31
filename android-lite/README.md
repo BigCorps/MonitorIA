@@ -1,5 +1,7 @@
 # MonitorIA · Android Lite
 
+Para a VM Inference compartilhada, seguir o [perfil Inference com R2](../infra/android-lite/inference.md) e o [roteamento por instalação](../infra/android-lite/ROUTING.md). O provisionamento da Cloud continua separado. Não executar o instalador da Cloud na Inference.
+
 Piloto privado para ligar um gravador em rede local ao fluxo de duas câmeras usado pela Rubi 2.0. Não altera o aplicativo SK-210. O pacote de laboratório `cam.monitoria.lite.pilot` usa uma chave descartável e ainda depende de ativação no servidor. Para instalar no caixa com atualizações posteriores, gerar uma versão interna com identidade e assinatura persistentes pelo processo privado aprovado, sem trocar o aplicativo de vendas.
 
 ## O que roda em cada lugar
@@ -57,7 +59,7 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -d "$work" \
 java -cp "$work" cam.monitoria.lite.RtspSourceTest
 java -cp "$work" cam.monitoria.lite.UplinkTest
 (cd infra/android-lite && python3 -B -m unittest -v)
-node --import tsx --test test/{touchpay-client,linvix-daily,pdv-xlsx-sales-diagnostic}.test.ts test/android-lite-*.test.ts test/visit-*.test.ts test/rubi-integration-ci.test.ts
+node --import tsx --test test/{touchpay-client,linvix-daily,pdv-xlsx-sales-diagnostic}.test.ts test/android-lite-*.test.ts test/lite-*.test.ts test/visit-*.test.ts test/rubi-integration-ci.test.ts
 NODE_OPTIONS=--max-old-space-size=5550 npm run check
 ```
 

@@ -5,11 +5,47 @@ export type LiteChannel = {channel:number; stream:0|1|2; cameraId:string};
 export type LiteSettings = {id:string; agent_id:string; gateway_port:number; channels:LiteChannel[]; revision:number};
 const hash = (text:string) => createHash("sha256").update(text, "ascii").digest("hex");
 
-export function liteHost() {
-  const host=process.env.MONITORIA_LITE_GATEWAY_HOST??"";
-  return process.env.MONITORIA_ANDROID_LITE_ENABLED==="true" &&
-    /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.monitoria\.cam$/.test(host) ? host : null;
+const gatewayHost=/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.monitoria\.cam$/;
+type Destination = {host:string; port:number|null};
+type Routing = {legacy:Destination; routes:null} | {legacy:null; routes:Map<string,Destination>};
+
+// Parse only server configuration. Tuples avoid silently overwriting duplicate
+// JSON object keys. Defining the map opts the whole deployment into strict mode.
+export function liteRouting(): Routing|null {
+  if(process.env.MONITORIA_ANDROID_LITE_ENABLED!=="true") return null;
+  const raw=process.env.MONITORIA_LITE_GATEWAY_ROUTES;
+  if(raw===undefined) {
+    const host=process.env.MONITORIA_LITE_GATEWAY_HOST??"";
+    return gatewayHost.test(host) ? {legacy:{host,port:null},routes:null} : null;
+  }
+  if(raw.length>65536) return null;
+  let config:unknown;
+  try { config=JSON.parse(raw); } catch { return null; }
+  if(!Array.isArray(config)) return null;
+  const routes=new Map<string,Destination>();
+  const ports=new Set<number>();
+  for(const row of config) {
+    if(!Array.isArray(row) || row.length!==3) return null;
+    const [id,host,port]=row;
+    if(typeof id!=="string" || !liteId.test(id) || routes.has(id) ||
+       typeof host!=="string" || !gatewayHost.test(host) ||
+       !integer(port,21000,21999) || ports.has(port)) return null;
+    routes.set(id,{host,port});
+    ports.add(port);
+  }
+  // [] allows authorized operators to issue the first ID. It routes no traffic.
+  return {legacy:null,routes};
 }
+
+export function liteDestination(config:Routing|null,id:string):Destination|null {
+  if(!config || !liteId.test(id)) return null;
+  return config.legacy ?? config.routes.get(id) ?? null;
+}
+
+export function liteHost() {
+  return liteRouting()?.legacy?.host ?? null;
+}
+
 export function issueLite() {
   const id=randomUUID(), secret=randomBytes(32).toString("base64url");
   return {id, key:id+"."+secret, token_sha256:hash(secret)};
@@ -61,7 +97,7 @@ export function liteBindings(data:FormData):LiteChannel[] {
 
 // Reconstruct the response from an allowlist. Never pass through the service-role RPC result.
 export function liteReply(value:unknown,host:string,channel:number|null) {
-  if(!record(value) || value.enabled!==true || !integer(value.port,21000,21999) ||
+  if(!gatewayHost.test(host) || !record(value) || value.enabled!==true || !integer(value.port,21000,21999) ||
     !Array.isArray(value.channels) || !value.channels.length || value.channels.length>4) return null;
   const seen=new Set<number>();
   const channels=[];

@@ -143,8 +143,13 @@ def disk(path):
 
 def min_volume_gib(kbps):
     """Two new streams, 31h archive + 35min spool, 20% media margin, 10% filesystem."""
+    return _volume_gib(kbps, 30)
+
+
+def _volume_gib(kbps, hours):
+    # Same overlap, extraction spool, media, filesystem and journal margins.
     hour = sum(kbps) * 450000
-    media = (hour * (31 * 60 + 35) * 6 + 299) // 300
+    media = (hour * ((hours + 1) * 60 + 35) * 6 + 299) // 300
     need = 22 * GIB + 65536 + 128 * MIB + GIB + media
     return (need * 10 + 9 * GIB - 1) // (9 * GIB)
 

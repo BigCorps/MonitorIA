@@ -75,12 +75,21 @@ def main(namespace, channel, mode):
     if not os.path.samefile("/proc/self/ns/net", "/run/netns/mc-" + namespace):
         raise ValueError
     cfg = load_config(Path("/etc/monitoria-lite") / namespace, namespace)
-    spec = cfg["channels"][channel]
     # Use the existing provisioner's Linux account mapping, not a second inventory.
     sys.path.insert(0, "/usr/local/lib/monitoria-cloud")
-    from cloudctl import linux_user, BIN, ROOT, validate, is_lite, verify_agent_runtime
+    from cloudctl import ROOT, validate
     inventory = validate(json.loads((ROOT / "inventory.json").read_text()))
     row, = [entry for entry in inventory["installations"] if entry["installationId"] == namespace]
+    bind_verified(namespace, channel, mode, cfg, row)
+
+
+def bind_verified(namespace, channel, mode, cfg, row):
+    from cloudctl import linux_user, BIN, is_lite, verify_agent_runtime
+    if (mode not in {"check", "apply"} or row["installationId"] != namespace
+            or cfg["namespaceId"] != namespace or os.geteuid() != 0
+            or not os.path.samefile("/proc/self/ns/net", "/run/netns/mc-" + namespace)):
+        raise ValueError
+    spec = cfg["channels"][channel]
     if (not is_lite(row) or not verify_agent_runtime(row["agentRuntime"])
             or cfg["bind"] != f"10.254.{row['networkSlot']}.2"
             or cfg["port"] != row["sources"][0]["ingressPort"]):

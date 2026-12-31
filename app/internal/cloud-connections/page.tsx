@@ -1,4 +1,4 @@
-import { liteHost } from "@/src/lib/android-lite";
+import { liteRouting } from "@/src/lib/android-lite";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isCloudAssistedBackendActive } from "@/src/cloud-assisted/activation";
@@ -91,7 +91,7 @@ export default async function CloudConnectionsOperatorPage() {
           <p>Acompanhe e conecte clientes sem computador. As ações viram jobs assinados executados pela VM; nenhuma tela abre SSH ou mostra credenciais.</p>
           {!provisionerEnabled && <p className={styles.note}>Provisionador da VM desligado neste ambiente: ações de VM ficam ocultas.</p>}
         </div>
-        {liteHost()&&<Link href="/dashboard/admin/android-lite" className={styles.refresh}>Câmeras pelo Android</Link>}
+        {liteRouting()&&<Link href="/dashboard/admin/android-lite" className={styles.refresh}>Câmeras pelo Android</Link>}
         <Link href="/internal/cloud-connections" className={styles.refresh}>Atualizar solicitações</Link>
       </header>
 
