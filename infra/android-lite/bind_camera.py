@@ -83,14 +83,15 @@ def main(namespace, channel, mode):
     bind_verified(namespace, channel, mode, cfg, row)
 
 
-def bind_verified(namespace, channel, mode, cfg, row):
+def bind_verified(namespace, channel, mode, cfg, row, *, runtime_check=None):
     from cloudctl import linux_user, BIN, is_lite, verify_agent_runtime
+    verify = verify_agent_runtime if runtime_check is None else runtime_check
     if (mode not in {"check", "apply"} or row["installationId"] != namespace
             or cfg["namespaceId"] != namespace or os.geteuid() != 0
             or not os.path.samefile("/proc/self/ns/net", "/run/netns/mc-" + namespace)):
         raise ValueError
     spec = cfg["channels"][channel]
-    if (not is_lite(row) or not verify_agent_runtime(row["agentRuntime"])
+    if (not is_lite(row) or not verify(row["agentRuntime"])
             or cfg["bind"] != f"10.254.{row['networkSlot']}.2"
             or cfg["port"] != row["sources"][0]["ingressPort"]):
         raise ValueError

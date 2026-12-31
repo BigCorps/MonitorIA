@@ -13,6 +13,7 @@ from test_lite_provisioning import row
 
 def example():
     installation = row(8, "lite")
+    installation["agentRuntime"] = i.RUNTIME
     host = "b" * 32 + ".r2.cloudflarestorage.com"
     installation["backend"].append({"host": host, "addresses": ["8.8.4.4"]})
     installation["liteVisit"] = {
@@ -75,7 +76,7 @@ class Inference(unittest.TestCase):
                 i.templates({**profile, **changes})
         for changes in ({"storageGiB": 30}, {"liteVisit": {"kbps": [1, 2]}},
                         {"backend": profile["installation"]["backend"][:1]},
-                        {"agentRuntime": "cloud-link-782dd740"}):
+                        {"agentRuntime": "cloud-link-782dd740"}, {"agentRuntime":i.cloud.LITE_RUNTIME}):
             with self.assertRaises(ValueError):
                 i.templates({**profile, "installation": {**profile["installation"], **changes}})
         private = copy.deepcopy(profile)
@@ -94,6 +95,16 @@ class Inference(unittest.TestCase):
         self.assertNotIn("monitoria-cloud-firewall.service", network)
         self.assertIn(f"inference.py admit {name}", network)
         backup = files[i.SYSTEM + f"monitoria-lite-archive-{name}.service"][0]
+        self.assertIn(f"ExecStart={i.NODE} {i.TOOLS}/archive.mjs run {name}", backup)
+        agent = files[i.SYSTEM + f"monitoria-cloud-agent-{name}.service"][0]
+        self.assertIn(f"ExecStartPre={i.NODE} {i.AGENT} self-test", agent)
+        self.assertIn(f"ExecStart={i.NODE} {i.AGENT} service", agent)
+        self.assertIn("MONITORIA_RUBI_CLOSURE_CAMERA_IDS=", agent)
+        self.assertIn("MONITORIA_ORDINARY_PROFILE_SYNC=1", agent)
+        self.assertIn("UnsetEnvironment=NODE_OPTIONS NODE_PATH", agent)
+        self.assertNotIn(i.cloud.LITE_RUNTIME, agent)
+        self.assertNotIn("/usr/bin/node", agent + backup)
+        self.assertEqual(profile["installation"]["agentRuntime"], i.RUNTIME)
         self.assertIn("BindReadOnlyPaths=/var/lib/monitoria-cloud/", backup)
         self.assertIn("IPAddressDeny=any", backup)
         self.assertIn("IPAddressAllow=8.8.4.4", backup)
@@ -145,17 +156,46 @@ class Inference(unittest.TestCase):
             with self.assertRaises(ValueError):
                 i.read_archive(path)
 
+    def test_untrusted_node_never_runs(self):
+        digest = hashlib.sha256(b"node fixture").hexdigest()
+        with patch.object(i, "private_node_present", return_value=True), \
+                patch.object(i.p, "regular", side_effect=lambda *_: io.BytesIO(b"node fixture")), \
+                patch.object(i.p, "command") as run:
+            self.assertFalse(i.node_ok("a"*64))
+            self.assertFalse(i.node_ok(None))
+            run.assert_not_called()
+            for value,expected in [("v22.12.0",False), ("v22.13.0",True),
+                                   ("v24.1.2",True), ("v24.1.2-rc",False), (None,False)]:
+                run.return_value=value
+                self.assertEqual(i.node_ok(digest),expected)
+                run.assert_called_with(str(i.NODE),"--version")
+
+    def test_no_old_or_modified_agent(self):
+        self.assertFalse(i.agent_ok(i.cloud.LITE_RUNTIME))
+        with patch.object(i, "trusted_path"), patch.object(
+                i.p, "regular", side_effect=lambda *_: io.BytesIO(
+                    b"MONITORIA_RUBI_CLOSURE_CAMERA_IDS .rubi-closure-v1 camera.set-rtsp MONITORIA_ORDINARY_PROFILE_SYNC")):
+            self.assertFalse(i.agent_ok(i.RUNTIME))
+
     def test_review_bound_to_profile_and_host(self):
         profile = example()
         approval = dict(networkIsolated=True, r2Restored30h=True, spoolRecoveryTested=True,
-                        journalContinuityVerified=True,
+                        journalContinuityVerified=True, nodeSha256="a"*64,
                         pairAuthorized=True, clockVerified=True, peakApproved=True, otherGrowthGiB=3,
                         host="example.test", archiveSha256=hashlib.sha256(b"fixture").hexdigest(),
                         profileSha256=hashlib.sha256(i.canonical(profile).encode()).hexdigest())
         with patch.object(i.socket, "gethostname", return_value="example.test"), \
                 patch.object(i.p, "metadata", return_value=approval), \
+                patch.object(i, "trusted_path"), patch.object(i, "agent_ok", return_value=True) as agent, \
+                patch.object(i, "node_ok", return_value=True) as node, \
                 patch.object(i.p, "regular", side_effect=lambda *_: io.BytesIO(b"fixture")):
             self.assertEqual(i.reviewed(profile), 3*i.GIB)
+            agent.assert_called_once_with(i.RUNTIME)
+            node.assert_called_once_with(approval["nodeSha256"])
+            agent.return_value = False
+            with self.assertRaises(ValueError):
+                i.reviewed(profile)
+            agent.return_value = True
             with self.assertRaises(ValueError):
                 i.reviewed({**profile, "wanInterface": "ens7"})
             approval["spoolRecoveryTested"] = False

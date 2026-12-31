@@ -19,6 +19,10 @@ SYSTEM = "/etc/systemd/system/"
 PRIVATE = Path("/etc/monitoria-inference-lite")
 DATA = Path("/var/lib/monitoria-cloud")
 TOOLS = "/opt/monitoria-lite"
+NODE = Path(TOOLS) / "node/bin/node"
+AGENT = Path(TOOLS) / "agent.mjs"
+AGENT_SHA = "a207218a8c2cf17d28abb7b713a97e002e5a8a2ac87415fe96b41d80a9431bf0"
+RUNTIME = "inference-lite-v106-" + AGENT_SHA[:8]
 GIB = p.GIB
 OTHER = (1024 + 192 + 512) * p.MIB
 MAX_STEAL = .10  # conservative initial pilot policy, not a provider SLA
@@ -116,26 +120,58 @@ def check(args):
                   newPort=p.attempt(p.free_port, a.port),
                   newInterfaces=p.attempt(lambda: all(p.absent(Path("/sys/class/net") / (i + str(a.slot)))
                                                      for i in ("mch", "mcn"))),
-                  runtime=p.attempt(runtime_ok), python311=p.attempt(p.system_python),
-                  node22=p.attempt(node_ok), forward=p.attempt(forwarding),
+                  runtime=p.attempt(agent_ok, RUNTIME), media=p.attempt(p.media_artifacts),
+                  python311=p.attempt(p.system_python),
+                  privateNodePresent=p.attempt(private_node_present), forward=p.attempt(forwarding),
                   hostNamespace=p.attempt(os.path.samefile, "/proc/self/ns/net", "/proc/1/ns/net"))
     report.update(ready=False, imageCount=None if loops is None else loops[0],
                   result="blocked" if False in checks.values() else
                   ("incomplete" if None in checks.values() else "manual_review"),
                   manual=["targetHost", "networkInventory", "firewall", "clock", "pinnedMedia",
                           "r2RestoreAndRetention", "sourceRelease", "journalContinuity",
-                          "peakLoad", "externalTLS", "pair"])
+                          "nodeDigestAndVersion", "peakLoad", "externalTLS", "pair"])
     return report
 
 
-def node_ok():
-    version = p.command("/usr/bin/node", "--version").removeprefix("v")
-    return tuple(map(int, version.split("."))) >= (22, 13, 0)
+def trusted_path(path):
+    if not path.is_absolute() or path.resolve(strict=True) != path:
+        raise ValueError
+    for parent in path.parents:
+        d = parent.lstat()
+        if not stat.S_ISDIR(d.st_mode) or d.st_uid or d.st_mode & 0o022:
+            raise ValueError
+    f = path.lstat()
+    if (not stat.S_ISREG(f.st_mode) or f.st_uid or f.st_nlink != 1 or
+            f.st_mode & 0o6022 or not (f.st_mode & 0o004)):
+        raise ValueError
 
 
-def runtime_ok():
-    cloud.lite_runtime_check({"agentRuntime": p.RUNTIME})
-    return p.media_artifacts()
+def private_node_present():
+    # No unverified binary runs during the read-only host survey.
+    trusted_path(NODE)
+    return bool(NODE.lstat().st_mode & 0o001)
+
+
+def node_ok(expected):
+    if not private_node_present() or not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        return False
+    with p.regular(NODE) as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != expected:
+            return False
+    version = p.command(str(NODE), "--version")
+    return bool(version and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version)
+                and tuple(map(int, version[1:].split("."))) >= (22, 13, 0))
+
+
+def agent_ok(runtime):
+    if runtime != RUNTIME:
+        return False
+    trusted_path(AGENT)
+    with p.regular(AGENT) as f:
+        body = f.read(4 * p.MIB + 1)
+    return (len(body) <= 4 * p.MIB and hashlib.sha256(body).hexdigest() == AGENT_SHA and
+            all(m in body for m in (b"MONITORIA_RUBI_CLOSURE_CAMERA_IDS", b".rubi-closure-v1",
+                                     b"camera.set-rtsp", b"MONITORIA_ORDINARY_PROFILE_SYNC")))
 
 
 def forwarding():
@@ -151,9 +187,12 @@ def validate(profile):
     endpoint = profile["r2Host"]
     if not re.fullmatch(r"[0-9a-f]{32}\.r2\.cloudflarestorage\.com", endpoint):
         raise ValueError
-    # No SSH parameter exposed. Shared host templates are discarded in memory.
+    if row.get("agentRuntime") != RUNTIME:
+        raise ValueError
+    # Reuse Cloud's network validation on an in-memory copy. Keep the private
+    # runtime on the actual profile and refuse it at the Cloud entry point.
     spec = {"installations": [row], "sshCidr": "1.1.1.1/32"}
-    cloud._validate_inventory(spec, local_size)
+    cloud._validate_inventory(_layout(row), local_size)
     if (not cloud.is_lite(row) or len(cloud.lite_pair(row["liteVisit"])) != 2 or
             {r["host"] for r in row["backend"]} != {"monitoria.cam", endpoint}):
         raise ValueError
@@ -163,6 +202,10 @@ def validate(profile):
             or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", profile["r2Bucket"])):
         raise ValueError
     return spec
+
+
+def _layout(row):
+    return {"installations": [{**row, "agentRuntime": cloud.LITE_RUNTIME}], "sshCidr": "1.1.1.1/32"}
 
 
 def archive_unit(profile):
@@ -197,7 +240,8 @@ Environment=MONITORIA_LITE_R2_HOST={endpoint}
 Environment=MONITORIA_LITE_PAIR={','.join(cloud.lite_pair(row['liteVisit']))}
 Environment=MONITORIA_LITE_RATES={','.join(map(str, row['liteVisit']['kbps']))}
 Environment=MONITORIA_LITE_ORG={row['organizationId']}
-ExecStart=/usr/bin/node {TOOLS}/archive.mjs run {name}
+UnsetEnvironment=NODE_OPTIONS NODE_PATH
+ExecStart={NODE} {TOOLS}/archive.mjs run {name}
 IPAddressDeny=any
 IPAddressAllow={' '.join(ips)}
 NoNewPrivileges=yes
@@ -252,8 +296,9 @@ def canonical(value):
 
 
 def templates(profile):
-    spec = validate(profile)
+    validate(profile)
     row = profile["installation"]
+    spec = _layout(row)
     name = row["installationId"]
     state = DATA / name
     config = f"/etc/monitoria-cloud/{name}"
@@ -275,7 +320,13 @@ def templates(profile):
     files[SYSTEM + archive] = (archive_unit(profile), 0o644)
     files[target] = (files[target][0].replace("Requires=", f"Requires={archive} ").replace(
         "After=", f"After={archive} "), 0o644)
-    files[agent] = (files[agent][0].replace("InaccessiblePaths=", f"InaccessiblePaths=-{state}/archive "), 0o644)
+    legacy = f"ExecStart={cloud.agent_executable(spec['installations'][0])} service\n"
+    body = files[agent][0]
+    if body.count(legacy) != 1 or body.count("ExecStart=") != 1:
+        raise ValueError
+    launch = (f"UnsetEnvironment=NODE_OPTIONS NODE_PATH\nExecStartPre={NODE} {AGENT} self-test\n"
+              f"ExecStart={NODE} {AGENT} service\n")
+    files[agent] = (body.replace(legacy, launch).replace("InaccessiblePaths=", f"InaccessiblePaths=-{state}/archive "), 0o644)
     return files
 
 
@@ -344,12 +395,15 @@ def reviewed(profile):
     review = p.metadata(PRIVATE / name / "approval.json", True)
     flags = ["networkIsolated", "r2Restored30h", "spoolRecoveryTested",
              "peakApproved", "pairAuthorized", "clockVerified", "journalContinuityVerified"]
-    cloud.strict(review, ["host", "profileSha256", "otherGrowthGiB", "archiveSha256", *flags])
+    cloud.strict(review, ["host", "profileSha256", "otherGrowthGiB", "archiveSha256", "nodeSha256", *flags])
     if (not all(review[k] is True for k in flags) or review["host"] != socket.gethostname()
             or review["host"] == p.HOST
             or review["profileSha256"] != hashlib.sha256(canonical(profile).encode()).hexdigest()
             or type(review["otherGrowthGiB"]) is not int or review["otherGrowthGiB"] < 0):
         raise ValueError
+    if not agent_ok(row["agentRuntime"]) or not node_ok(review["nodeSha256"]):
+        raise ValueError
+    trusted_path(Path(TOOLS) / "archive.mjs")
     with p.regular(Path(TOOLS) / "archive.mjs") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != review["archiveSha256"]:
             raise ValueError
@@ -367,7 +421,7 @@ def admit(name):
             any(not p.absent(Path("/sys/class/net") / (i + str(slot))) for i in ("mch", "mcn")) or
             not (Path("/sys/class/net") / profile["wanInterface"]).is_dir() or
             not p.free_port(row["sources"][0]["ingressPort"]) or
-            not forwarding() or not node_ok() or not runtime_ok()):
+            not forwarding() or not p.media_artifacts()):
         raise ValueError
     state = DATA / name
     volume = p.VOLUMES / (name + ".img")
@@ -421,7 +475,7 @@ def main(argv):
         profile, cfg = load_profile(name)
         reviewed(profile)
         import bind_camera
-        bind_camera.bind_verified(name, channel, mode, cfg, profile["installation"])
+        bind_camera.bind_verified(name, channel, mode, cfg, profile["installation"], runtime_check=agent_ok)
         return 0
     raise ValueError
 
