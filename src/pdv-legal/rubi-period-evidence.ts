@@ -36,17 +36,17 @@ export function periodStationWindows(session:EventWindow & {chapters:readonly {e
  const events=new Set(session.chapters.map(c=>c.eventId));
  if(events.size!==session.chapters.length)return [];
  const seen=new Set<string>();
- const result:{eventId:string;kind:"door"|"merchandise";fromMs:number;lastMs:number}[]=[];
+ const result:{eventId:string;kind:"door"|"merchandise"|"remove"|"return";fromMs:number;lastMs:number}[]=[];
  for(const o of observations){
   if(!events.has(o.eventId)||seen.has(o.eventId))continue;
   const a=Date.parse(o.startedAt),b=Date.parse(o.endedAt);
   if(!(start<=a&&a<=b&&b<=end))continue;
   seen.add(o.eventId);
-  const add=(kind:"door"|"merchandise",{fromMs,toMs}:{fromMs:number;toMs:number})=>{
+  const add=(kind:"door"|"merchandise"|"remove"|"return",{fromMs,toMs}:{fromMs:number;toMs:number})=>{
    if(Number.isSafeInteger(fromMs)&&Number.isSafeInteger(toMs)&&a<=fromMs&&fromMs<toMs&&toMs-1<=b)
     result.push({eventId:o.eventId,kind,fromMs,lastMs:toMs-1});
   };
-  if(o.stationWindow)add("merchandise",o.stationWindow);
+  if(o.stationWindow)add(o.stationWindow.kind??"merchandise",o.stationWindow);
   for(const w of o.doorWindows??[])add("door",w);
  }
  return result.sort((a,b)=>a.fromMs-b.fromMs);

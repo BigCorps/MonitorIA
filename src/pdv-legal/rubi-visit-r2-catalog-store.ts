@@ -84,3 +84,8 @@ export function openRubiSourceReceiptStore(config:StoreProfile,deadline:AbortSig
 export function openRubiObservationStore(config:StoreProfile,deadline:AbortSignal,write=false){
  return openStore(config,deadline,/^visitas\/observacoes\/v1\/[a-f0-9]{64}\/[a-f0-9]{64}\.json$/,write===true);
 }
+
+/** Separate immutable metadata. A product estimate cannot replace an observation. */
+export function openRubiProductStore(config:StoreProfile,deadline:AbortSignal,write=false){
+ return openStore(config,deadline,/^visitas\/produtos\/v1\/[a-f0-9]{64}\/[a-f0-9]{64}\.json$/,write===true);
+}

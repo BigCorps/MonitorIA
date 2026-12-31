@@ -14,7 +14,7 @@ const i=(v:unknown,min:number,max:number):v is number=>typeof v==="number"&&Numb
 const at=(v:unknown)=>typeof v==="string"&&v.length<=40&&/(?:Z|[+-]\d\d:\d\d)$/.test(v)?Date.parse(v):NaN;
 // JSON.parse validates grammar; additionally reject duplicate object keys,
 // including escape-equivalent keys. Quoted braces/colons are skipped.
-function uniqueKeys(raw:string){
+export function uniqueKeys(raw:string){
  const stack:(Set<string>|null)[]=[];
  for(let p=0;p<raw.length;p++){
   const char=raw[p];
