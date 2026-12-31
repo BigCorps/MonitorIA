@@ -101,7 +101,7 @@ export default async function SessionDetailPage({
           </header>
         </div>
 
-        <DashboardSectionTabs group="monitoring" />
+        <DashboardSectionTabs group="monitoring" dailyFiscalReview={Boolean(reviewTitle)}/>
         {reviewTitle?<section className={saleStyles.panel}><h2>{reviewTitle}</h2><p className={saleStyles.caution}>{review?.state==="awaiting"?"A captura visual pode ser revisada agora. A classificação depende do relatório diário que chega após as 00h01.": "O relatório apresenta transações do dia; a coincidência de horário não comprova que sejam desta visita. A ausência de coincidência não significa ausência de compra."}</p></section>:null}
         {pdv ? <PdvSessionEvidence organizationId={organization.id} sessionId={sessionId}
           cameraId={pdv.cameraId} zoneId={pdv.zoneId} branchId={pdv.branchId} terminalId={pdv.terminalId}
