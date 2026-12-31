@@ -24,7 +24,7 @@ import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
 import {loadRubiDailyReview,rubiDailyScope,rubiLocalDay} from "@/src/pdv-legal/rubi-daily-review-service";
-import {candidateTitles} from "@/src/pdv-legal/rubi-daily-review";
+import {periodCategory,periodCategoryTitles} from "@/src/pdv-legal/rubi-daily-review";
 import {loadRubiReviewObservations} from "@/src/pdv-legal/rubi-observation-review-service";
 import {PdvSaleMedia} from "../../events/pdv-sale/sale-media";
 import saleStyles from "../../events/pdv-sale/sale-details.module.css";
@@ -68,8 +68,10 @@ export default async function SessionDetailPage({
 
   const scope=rubiDailyScope(organization.id);
   const review=scope&&scope.config.scope[0].camera===session.cameraId?await loadRubiDailyReview(user.id,organization.id,rubiLocalDay(new Date(session.startedAt))):null;
-  const fiscalCandidate=review?.state==="report"?review.candidates.get(session.id):null;
-  const reviewTitle=review?fiscalCandidate?candidateTitles[fiscalCandidate.kind]:review.state==="awaiting"?"Aguardando relatório diário":"Vínculo fiscal em revisão":null;
+  const fiscalCandidate=review?.state==="report"?review.candidates.get(session.id):undefined;
+  const saleReference=review?.state==="report"&&fiscalCandidate?.factId?review.saleReferences.get(fiscalCandidate.factId):undefined;
+  const visualReview=review?.state==="report"?review.visualReviews.get(session.id):undefined;
+  const reviewTitle=review?review.state==="awaiting"?"Aguardando relatório diário":periodCategoryTitles[periodCategory(fiscalCandidate,saleReference,!!visualReview)]:null;
   return (
     <main className="dashboard-shell">
       <DashboardSidebar
@@ -102,7 +104,15 @@ export default async function SessionDetailPage({
         </div>
 
         <DashboardSectionTabs group="monitoring" dailyFiscalReview={Boolean(reviewTitle)}/>
-        {reviewTitle?<section className={saleStyles.panel}><h2>{reviewTitle}</h2><p className={saleStyles.caution}>{review?.state==="awaiting"?"A captura visual pode ser revisada agora. A classificação depende do relatório diário que chega após as 00h01.": "O relatório apresenta transações do dia; a coincidência de horário não comprova que sejam desta visita. A ausência de coincidência não significa ausência de compra."}</p></section>:null}
+        {reviewTitle?<section className={saleStyles.panel}><h2>Conferência automática</h2>
+          {visualReview?<p>{visualReview}</p>:null}
+          {saleReference?<><p><strong>Venda no horário: {saleReference.title}.</strong> {saleReference.summary}</p>
+            <div className={styles.summaryGrid}>
+              <div className={styles.summaryMetric}><span>Vendidos na transação</span><strong>{saleReference.sold??"—"}</strong></div>
+              <div className={styles.summaryMetric}><span>Encontrados na venda</span><strong>{saleReference.found??"—"}</strong></div>
+              <div className={styles.summaryMetric}><span>Itens cancelados na venda</span><strong>{saleReference.cancelledUnits}</strong></div>
+            </div></>:fiscalCandidate?.kind==="cancelled"?<p>Transação cancelada no intervalo. Confira se o produto foi devolvido ou retirado.</p>:fiscalCandidate?.kind==="pending"?<p>Transação pendente no intervalo.</p>:fiscalCandidate?.kind==="sale"?<p>Venda registrada no intervalo; análise da venda indisponível.</p>:null}
+          <p className={saleStyles.caution}>{review?.state==="awaiting"?"A classificação depende do relatório diário que chega após as 00h01.": "A visita ainda aguarda conciliação individual. O resultado da venda no horário não comprova a quantidade levada por esta pessoa; ausência de correspondência não significa ausência de compra."}</p></section>:null}
         {pdv ? <PdvSessionEvidence organizationId={organization.id} sessionId={sessionId}
           cameraId={pdv.cameraId} zoneId={pdv.zoneId} branchId={pdv.branchId} terminalId={pdv.terminalId}
           storedResult={visualResult} reason={pdv.coverage.reason} gapCount={pdv.coverage.gaps.length} clips={pdv.clips} /> : null}
@@ -169,12 +179,12 @@ export default async function SessionDetailPage({
               </strong>
             </div>
             <div className={styles.summaryMetric}>
-              <span>Clientes ou visitantes</span>
-              <strong>{session.probableCustomerCount}</strong>
+              <span>{reviewTitle?"Pessoas observadas (estimativa)":"Clientes ou visitantes"}</span>
+              <strong>{reviewTitle?(session.probablePeopleCount>0?session.probablePeopleCount:"—"):session.probableCustomerCount}</strong>
             </div>
             <div className={styles.summaryMetric}>
               <span>Equipe</span>
-              <strong>{session.probableStaffCount}</strong>
+              <strong>{reviewTitle&&session.probableStaffCount===0?"—":session.probableStaffCount}</strong>
             </div>
           </div>
         </section>

@@ -578,4 +578,20 @@
  .chapterImage{width:min(100%,320px);justify-self:center;}
 }
 
-.dailyReviewCard{grid-template-columns:minmax(0,1fr);padding:14px}
+/* Rubi uses the normal session cards; disclosures remain collapsed on desktop
+   and mobile. No changes to the generic Acontecimentos filters. */
+.rubiFilters{margin-top:18px;border:1px solid #dfe6ee;border-radius:14px;background:#fff;overflow:hidden;box-shadow:0 9px 24px rgba(15,31,52,.035)}
+.rubiFilterSummary{min-height:62px;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;cursor:pointer;color:#294057}
+.rubiFilterSummary::-webkit-details-marker{display:none}
+.rubiFilterSummary>span:first-child{display:grid;gap:3px;min-width:0}
+.rubiFilterSummary small{font-size:9px;font-weight:850;letter-spacing:.12em;color:#239f85}
+.rubiFilterSummary strong{font-size:13px}
+.rubiFilterSummary>span:first-child>span{font-size:11px;color:#6d8094}
+.rubiFilterChevron{font-size:22px;transition:transform .2s}
+.rubiFilters[open] .rubiFilterChevron{transform:rotate(180deg)}
+.rubiFilterForm{margin:0!important;border:0!important;border-top:1px solid #edf1f5!important;border-radius:0!important;box-shadow:none!important}
+.rubiFilters:not([open])>.rubiFilterForm{display:none!important}
+.rubiReviewNote{font-size:11px!important;color:#65758a!important}
+.meta>span[data-state="compatible"]{color:#126956;background:#eaf7f1}
+.meta>span[data-state="difference"],.meta>span[data-state="visual"]{color:#9d3434;background:#fff1f1}
+.meta>span[data-state="cancelled"],.meta>span[data-state="pending"]{color:#8a5b0c;background:#fff7e5}
