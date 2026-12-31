@@ -66,3 +66,33 @@ test("requires original event to be inside admission and not future, and canonic
  assert.equal(sameObservationEventBounds(b,iso(start),iso(end-1)),false);
  assert.equal(sameObservationEventBounds(b,iso(start),null),false);
 });
+
+
+import {reviewObservationKey,reviewObservation,type ReviewScope,type ReviewEvent,type ReviewIngestion} from "../src/pdv-legal/rubi-observation-review";
+const reviewScope:ReviewScope={scopeDigest:"d".repeat(64),organizationId:uuid(1),cameraId:uuid(2),secondCameraId:uuid(4),profileId:uuid(5)};
+const reviewEvent:ReviewEvent={id:uuid(10),organizationId:uuid(1),cameraId:uuid(2),profileId:uuid(5),profileVersion:6,analysisJobId:uuid(11),startedAt:iso(from-1000),endedAt:iso(to+999)};
+const reviewIngestion:ReviewIngestion={analysisJobId:uuid(11),agentEventId:uuid(3),captureSessionId:uuid(6),profileRevision:"a".repeat(64),resultAgentEventId:uuid(3),startedAt:reviewEvent.startedAt,endedAt:reviewEvent.endedAt};
+test("period review resolves exact existing immutable record and exposes only sample coverage",()=>{
+ const raw=wire(),p=parseRubiObservation(raw,now)!;
+ assert.equal(reviewObservationKey(reviewScope,reviewEvent,reviewIngestion),"visitas/observacoes/v1/"+reviewScope.scopeDigest+"/"+p.observationRef+".json");
+ assert.deepEqual(reviewObservation(raw,reviewScope,reviewEvent,reviewIngestion,now),{eventId:uuid(10),startedAt:iso(from),endedAt:iso(to),sampleCount:2,usableSamples:1});
+});
+test("period review cannot link by proximity, foreign scope, or another canonical job",()=>{
+ for(const bad of [{...reviewEvent,organizationId:uuid(99)},{...reviewEvent,cameraId:uuid(99)},{...reviewEvent,profileId:uuid(99)},{...reviewEvent,analysisJobId:uuid(99)},{...reviewEvent,startedAt:iso(from-999)}]){
+  assert.equal(reviewObservationKey(reviewScope,bad,reviewIngestion),null);
+  assert.equal(reviewObservation(wire(),reviewScope,bad,reviewIngestion,now),null);
+ }
+ for(const bad of [{...reviewIngestion,agentEventId:uuid(99)},{...reviewIngestion,resultAgentEventId:uuid(99)},{...reviewIngestion,captureSessionId:uuid(99)},{...reviewIngestion,profileRevision:"b".repeat(64)}]){
+  assert.equal(reviewObservation(wire(),reviewScope,reviewEvent,bad,now),null);
+ }
+ assert.equal(reviewObservation(wire(),{...reviewScope,secondCameraId:uuid(99)},reviewEvent,reviewIngestion,now),null);
+ assert.equal(reviewObservation(wire(),reviewScope,{...reviewEvent,profileVersion:7},reviewIngestion,now),null);
+});
+test("period review rejects stale, out-of-bounds and tampered evidence",()=>{
+ const tooWide={...reviewEvent,startedAt:iso(from-2001)};
+ assert.equal(reviewObservation(wire(),reviewScope,tooWide,{...reviewIngestion,startedAt:tooWide.startedAt},now),null);
+ const outside={...reviewEvent,endedAt:iso(to-1)};
+ assert.equal(reviewObservation(wire(),reviewScope,outside,{...reviewIngestion,endedAt:outside.endedAt},now),null);
+ assert.equal(reviewObservation(wire(),reviewScope,reviewEvent,reviewIngestion,now+8*86400000),null);
+ assert.equal(reviewObservation(wire().replace('"sourceRelease":false','"sourceRelease":true'),reviewScope,reviewEvent,reviewIngestion,now),null);
+});
