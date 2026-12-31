@@ -625,3 +625,12 @@
  .periodCameraPair{padding:10px 10px 0;max-width:480px;width:100%;box-sizing:border-box;justify-self:center}
  .periodCardBody{padding-top:12px}
 }
+
+/* Keep the fiscal colors on the status title, not the explanatory copy.
+   Scoped to period cards: the shared sales cards keep their original styles. */
+.periodCard[data-period-state="compatible"] .periodStatusTitle{color:#15803d}
+.periodCard[data-period-state="difference"] .periodStatusTitle,
+.periodCard[data-period-state="visual"] .periodStatusTitle{color:#b91c1c}
+.periodCard[data-period-state="cancelled"] .periodStatusTitle,
+.periodCard[data-period-state="pending"] .periodStatusTitle{color:#946715}
+.periodCard[data-period-state][data-source][data-sale-state] .periodCardBody>.periodDescription{color:#6b7280}

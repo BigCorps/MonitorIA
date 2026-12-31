@@ -49,7 +49,7 @@ export function PdvSaleMedia({
     </div>
 
     {tab==="clip"&&videos.length?(
-      <div className={styles.videoSections}>
+      <div className={styles.videoSections} data-period-layout={period&&visibleVideos.length===2?"pair":undefined}>
         {switchCameras?<div className={eventStyles.mediaTabs} role="group" aria-label="Selecionar câmera do período">
           {videos.map(video=><button key={video.id} type="button" aria-pressed={activeCamera?.id===video.id}
             className={activeCamera?.id===video.id?eventStyles.mediaTabActive:""} onClick={()=>setSelectedCamera(video.id)}>{video.label}</button>)}
