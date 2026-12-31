@@ -25,6 +25,8 @@ import { PdvSessionEvidence } from "./pdv-evidence";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
 import {loadRubiDailyReview,loadRubiAttemptedItems,rubiDailyScope,rubiLocalDay} from "@/src/pdv-legal/rubi-daily-review-service";
 import {periodCategory,periodCategoryTitles,periodSelection,periodNavigation,periodHref,periodDescription,dailyPeriodOrdinals} from "@/src/pdv-legal/rubi-daily-review";
+import {HumanPeriodReview} from "./human-review";
+import {readHumanPeriodReview} from "@/src/pdv-legal/rubi-human-review-service";
 import {periodStationWindows} from "@/src/pdv-legal/rubi-period-evidence";
 import {loadRubiReviewObservations} from "@/src/pdv-legal/rubi-observation-review-service";
 import {PdvSaleMedia} from "../../events/pdv-sale/sale-media";
@@ -81,7 +83,12 @@ export default async function SessionDetailPage({
             {segment.number<segment.count?<Link className="panel-secondary-action" prefetch={false} href={segmentHref(segment.number+1)}>Próximo trecho →</Link>:null}
           </nav>:null;
   const scope=rubiDailyScope(organization.id);
-  const review=scope&&scope.config.scope[0].camera===session.cameraId?await loadRubiDailyReview(user.id,organization.id,rubiLocalDay(new Date(session.startedAt)),session):null;
+  // Read the human-review token before the fiscal data. A correction while
+  // rendering the page invalidates the token on submit, even with the same count.
+  const day=rubiLocalDay(new Date(session.startedAt));
+  const humanReview=scope&&rubiSession?.state==="available"&&day<rubiLocalDay()
+    ?await readHumanPeriodReview(user.id,organization.id,session,day):null;
+  const review=scope&&scope.config.scope[0].camera===session.cameraId?await loadRubiDailyReview(user.id,organization.id,day,session):null;
   const fiscalCandidate=review?.state==="report"?review.candidates.get(session.id):undefined;
   const saleReference=review?.state==="report"&&fiscalCandidate?.factId?review.saleReferences.get(fiscalCandidate.factId):undefined;
   const visualReview=review?.state==="report"?review.visualReviews.get(session.id):undefined;
@@ -100,6 +107,7 @@ export default async function SessionDetailPage({
       {navigation?.next?<Link className={detailStyles.eventNavigationItem+" "+detailStyles.eventNavigationNext} href={periodHref(selection,navigation.next.w.id)}><span>Próximo período →</span><strong>{formatMonitoringDateTime(navigation.next.w.started_at,session.timezone)}</strong></Link>:<span className={detailStyles.eventNavigationItem+" "+detailStyles.eventNavigationNext+" "+detailStyles.eventNavigationDisabled}><span>Próximo →</span><strong>Fim da seleção</strong></span>}
     </nav>;
     const attempted=review.state==="report"?await loadRubiAttemptedItems(user.id,organization.id,review.day!,fiscalCandidate):null;
+    const human=review.state==="report"&&review.day===day&&review.reportContext!==null?humanReview:null;
     const stationWindows=periodStationWindows(session,rubiObservations);
     const reportContext=review.state==="report"?review.reportContext:null;
     const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:session.timezone,hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
@@ -190,6 +198,10 @@ export default async function SessionDetailPage({
             <p>Pagamento não confirmado.</p>
           </>:<p>{review.state==="awaiting"?"Aguardando as vendas do dia.":"A associação da compra com a visita está em revisão."}</p>}
         </section>
+        {human?<section className={saleStyles.panel}>
+          <div className={saleStyles.sectionHeading}><h2>Conferência manual do período</h2></div>
+          <HumanPeriodReview key={session.id+human.source+human.version} sessionId={session.id} part={segment?.number??1} value={human}/>
+        </section>:null}
         {nav()}
       </section>
     </main>;
