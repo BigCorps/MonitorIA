@@ -423,3 +423,69 @@ export async function getOperationalSessionEvidenceSnapshot(
       chapterCount:s.chapter_count,probablePeopleCount:s.probable_people_count,chapters:rows};
   }catch{return null;}
 }
+
+/** A private detector observation supplies the native event/capture-session
+ * tuple, not a dashboard session ID. Resolve only the existing authenticated
+ * ingestion → analysis job → event → chapter relationship. The private
+ * receipt callback belongs to the already-authenticated, live Rubi grant;
+ * dashboard events/chapters use normal user RLS. No new permission/RPC. */
+export type RubiCapturePointer=Readonly<{
+  agentEventId:string;captureSessionId:string;profileId:string;profileVersion:number;
+  startedAt:string;endedAt:string;
+}>;
+export type RubiCaptureReceipt=Readonly<{
+  organization_id:string;camera_id:string;source_agent_id:string|null;agent_event_id:string|null;
+  capture_session_id:string|null;analysis_job_id:string|null;started_at:string;ended_at:string|null;status:string;
+}>;
+export async function getOperationalSessionForRubiCapture(
+  organizationId:string,siteId:string,cameraId:string,agentId:string,profileId:string,
+  pointer:RubiCapturePointer,
+  loadReceipt:(pointer:RubiCapturePointer,signal:AbortSignal)=>Promise<readonly RubiCaptureReceipt[]|null>,
+  signal:AbortSignal,
+):Promise<import("../pdv-legal/rubi-session-association").SessionSnapshot|null>{
+  const uuid=(v:unknown):v is string=>typeof v==="string"&&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+  const ms=(v:unknown)=>typeof v==="string"&&v.length<=40&&/(?:Z|[+-]\d\d:\d\d)$/.test(v)
+    ?Date.parse(v):NaN;
+  try{
+    if(signal.aborted||!pointer||![organizationId,siteId,cameraId,agentId,profileId,
+      pointer.agentEventId,pointer.captureSessionId,pointer.profileId].every(uuid)||
+      pointer.profileId!==profileId||!Number.isSafeInteger(pointer.profileVersion)||pointer.profileVersion<1)return null;
+    const from=ms(pointer.startedAt),to=ms(pointer.endedAt);
+    if(![from,to].every(Number.isSafeInteger)||from<=0||from>=to)return null;
+    const supabase=await createClient();
+    // These are the exact tuple fields returned by claim_ordinary_event:
+    // eventId = agent_event_id; sessionId = capture_session_id. They are NOT
+    // the IDs in operational_sessions. Require the completed existing receipt.
+    const receipts=await loadReceipt(pointer,signal);
+    const i=receipts?.[0];
+    if(signal.aborted||receipts?.length!==1||!i||
+      i.organization_id!==organizationId||i.camera_id!==cameraId||i.source_agent_id!==agentId||
+      i.agent_event_id!==pointer.agentEventId||i.capture_session_id!==pointer.captureSessionId||
+      i.status!=="completed"||!uuid(i.analysis_job_id)||ms(i.started_at)!==from||ms(i.ended_at)!==to)return null;
+    const event=await supabase.from("events")
+      .select("id,organization_id,site_id,camera_id,profile_id,profile_version,analysis_job_id,started_at,ended_at")
+      .eq("organization_id",organizationId).eq("site_id",siteId).eq("camera_id",cameraId)
+      .eq("profile_id",profileId).eq("profile_version",pointer.profileVersion)
+      .eq("analysis_job_id",i.analysis_job_id).is("deleted_at",null)
+      .gt("expires_at",new Date().toISOString()).limit(2).abortSignal(signal);
+    const e=event.data?.[0];
+    if(signal.aborted||event.error||event.data?.length!==1||!e||!uuid(e.id)||
+      e.organization_id!==organizationId||e.site_id!==siteId||e.camera_id!==cameraId||
+      e.profile_id!==profileId||e.profile_version!==pointer.profileVersion||
+      e.analysis_job_id!==i.analysis_job_id||ms(e.started_at)!==from||ms(e.ended_at)!==to)return null;
+    const chapter=await supabase.from("operational_session_events")
+      .select("id,event_id,session_id").eq("organization_id",organizationId).eq("event_id",e.id)
+      .limit(2).abortSignal(signal);
+    const c=chapter.data?.[0];
+    if(signal.aborted||chapter.error||chapter.data?.length!==1||!c||
+      c.event_id!==e.id||!uuid(c.id)||!uuid(c.session_id))return null;
+    const snapshot=await getOperationalSessionEvidenceSnapshot(organizationId,siteId,cameraId,profileId,c.session_id,signal);
+    // Recheck membership on the canonical snapshot: a changed or expired
+    // chapter/session cannot be used by the independent authority.
+    if(signal.aborted||!snapshot||snapshot.chapters.filter(v=>v.chapterId===c.id&&v.eventId===e.id&&
+      v.profileId===profileId&&v.profileVersion===pointer.profileVersion&&
+      ms(v.startedAt)===from&&ms(v.endedAt)===to).length!==1)return null;
+    return snapshot;
+  }catch{return null;}
+}
