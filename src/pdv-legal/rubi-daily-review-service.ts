@@ -6,7 +6,7 @@ import {rubiPanelConfig} from "./rubi-panel-config";
 import {periodReviewEnabled} from "./rubi-period-review-service";
 import {rubiLivePrincipal} from "./rubi-visit-live-scope";
 import {loadLocalPdvBindings,loadModuleSalesPage} from "@/src/lib/pdv-module-sales-data";
-import {dailyCandidates,dailyFactCounts,reportedPeriodItems,type DailyFact,type DailyWindow,type DailySaleReference,type DailyCandidate} from "./rubi-daily-review";
+import {dailyCandidates,dailyFactCounts,unplacedCancellations,reportedPeriodItems,type DailyFact,type DailyWindow,type DailySaleReference,type DailyCandidate} from "./rubi-daily-review";
 import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 import {loadPdvSaleVisualEvidence} from "./sale-visual-evidence";
 import {saleCustomerPresentation} from "./sale-customer-presentation";
@@ -91,7 +91,23 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
   const facts:DailyFact[]=report.data.map(f=>({id:f.sale_id,status:f.status??"",at:f.at??"",channel:f.review_channel}));
   const rows=visual.rows;
   const complete=report.data.length<1000&&visual.complete&&earlier.complete&&facts.every(f=>Number.isFinite(Date.parse(f.at))&&["Sucesso","Cancelada","Pendente"].includes(f.status));
-  const candidates=dailyCandidates(rows,facts,complete,{from,to,competitors:[...earlier.rows,...visual.competitors]});
+  // New time hints, including records with no visible video, require a live
+  // grant for this tenant, branch and module. Never widen the fiscal window.
+  let cancellationFromMs:number|null=null;
+  if(complete&&facts.some(f=>f.channel==="tef"&&f.status==="Cancelada")){
+   const grant=await admin.from("agent_pdv_modules").select("activated_at,sales_visible_from")
+    .eq("id",b.moduleId).eq("organization_id",org).eq("site_id",b.siteId).eq("agent_id",b.cameras[1].agentId)
+    .eq("branch_code",b.branchCode).eq("provider","onii").eq("enabled",true).eq("paused",false)
+    .eq("config->>kind","onii_daily_file_v1").contains("config",{oniiVisitReview:{enabled:true}})
+    .abortSignal(signal).maybeSingle();
+   if(!grant.error&&grant.data?.activated_at){
+    const v=grant.data.sales_visible_from;
+    cancellationFromMs=Math.max(Date.parse(grant.data.activated_at),v===null?0:Date.parse(v));
+   }
+  }
+  const scope={from,to,competitors:[...earlier.rows,...visual.competitors],cancellationFromMs};
+  const candidates=dailyCandidates(rows,facts,complete,scope);
+  const outside=unplacedCancellations(rows,facts,complete,scope);
   // Reuse the existing authorized sales and persisted analysis. Never analyse
   // a new video or assign a receipt to a person from a temporal candidate.
   const saleReferences=new Map<string,DailySaleReference>();
@@ -138,7 +154,7 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
   }catch{/* Optional visual review unavailable. */}
   const importedAt=report.data.map(f=>f.imported_at).sort().at(-1)??null;
   const reportContext=periodReportContext(detail,rows,facts,complete,{from,to});
-  return {day,lastDay,state:"report" as const,reportContext,rows,candidates,counts:dailyFactCounts(facts),complete,importedAt,saleReferences,visualReviews,mediaGeometry,cameraId:general,checkoutCameraId:checkout};
+  return {day,lastDay,state:"report" as const,reportContext,rows,candidates,unplacedCancellations:outside,counts:dailyFactCounts(facts),complete,importedAt,saleReferences,visualReviews,mediaGeometry,cameraId:general,checkoutCameraId:checkout};
  }catch{return null;}
 }
 
