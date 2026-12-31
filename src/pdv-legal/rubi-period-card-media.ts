@@ -21,7 +21,7 @@ export async function loadRubiPeriodCardMedia(principal:string,org:string,rows:r
   const signal=AbortSignal.timeout(5000),storage=openRubiAssociationStore(c.config.authority,signal);
   if(!storage)return new Map<string,PeriodCardMedia>();
   try{
-   return await collectPeriodCardMedia(rows,signal,async row=>{
+   return await collectPeriodCardMedia<DailyWindow,PeriodCardMedia>(rows,signal,async row=>{
     const anchor=periodReviewAnchor({...row,organization_id:org,site_id:b.siteId,camera_id:camera,session_type:row.session_type??""},b,camera);
     if(!anchor)return null;
     const obj=await storage.store.read(periodReviewKey(c.scopeDigest,anchor),signal);
@@ -29,8 +29,8 @@ export async function loadRubiPeriodCardMedia(principal:string,org:string,rows:r
     if(!parsed||signal.aborted)return null;
     const root="/api/pdv/rubi-session/"+row.id+"/"+parsed.revision;
     return {generalPath:root+"/ordinary",checkoutPath:root+"/onii"};
-   },()=>periodReviewEnabled()&&!!rubiDailyScope(org)
-    ?principalCheck(principal,AbortSignal.timeout(5000)):Promise.resolve(false));
+   },async()=>periodReviewEnabled()&&!!rubiDailyScope(org)
+    &&!!await principalCheck(principal,AbortSignal.timeout(5000)));
   }finally{storage.close();}
  }catch{return new Map<string,PeriodCardMedia>();}
 }
