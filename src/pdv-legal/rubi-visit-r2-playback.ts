@@ -8,7 +8,7 @@
 import {createHash} from "node:crypto";
 import {visitObjectBinding,visitObjectKey,validateRubiHeaders,type ExpectedVisit,type VisitScope,type RawGet} from "./rubi-visit-r2-contract";
 
-const BLOCK=65536,MAX=100*1024*1024,TTL=168*3600000;
+const BLOCK=65536,BROWSER_BLOCKS=32,MAX=100*1024*1024,TTL=168*3600000;
 const SHA=/^[a-f0-9]{64}$/;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
 const fields=["organization","unit","establishment","installation","camera","scope","repository"] as const;
@@ -68,38 +68,44 @@ function publicTag(target:RubiPlaybackTarget,clip:IndexedClip){
    .update(Buffer.from(target.viewVersion,"hex")).update(target.role,"ascii").update(size)
    .update(Buffer.from(clip.expected.sha256,"hex")).digest("hex")+'"';
 }
-function rangeSpec(method:string,headers:Headers){
+function rangeSpec(method:string,headers:Headers,browserWindow:boolean){
  const value=headers.get("range"),cond=headers.get("if-range");
  if(method==="HEAD"){check(value===null&&cond===null);return null;}
+ if(method==="GET"&&browserWindow&&value===null&&cond===null)return {a:0,b:null,cond,full:true};
  check(method==="GET"&&value!==null&&value.length<=80&&(cond===null||/^"[0-9a-f]{64}"$/.test(cond)));
  const m=/^bytes=([0-9]{0,12})-([0-9]{0,12})$/.exec(value!);
  check(m&&(m[1]||m[2]));
- return {a:m![1]?Number(m![1]):null,b:m![2]?Number(m![2]):null,cond};
+ return {a:m![1]?Number(m![1]):null,b:m![2]?Number(m![2]):null,cond,full:false};
 }
-function bounds(spec:NonNullable<ReturnType<typeof rangeSpec>>,total:number){
+function bounds(spec:NonNullable<ReturnType<typeof rangeSpec>>,total:number,blocks:number){
  const a=spec.a===null?Math.max(0,total-(spec.b??0)):spec.a;
  const b=spec.a===null||spec.b===null?total-1:Math.min(spec.b,total-1);
- return a<=b&&a<total?[a,Math.min(b+1,(Math.floor(a/BLOCK)+1)*BLOCK)] as const:null;
+ return a<=b&&a<total?[a,Math.min(b+1,(Math.floor(a/BLOCK)+blocks)*BLOCK)] as const:null;
 }
 /** Returns at most one independently indexed 64 KiB block after closing
  * the upstream request and refreshing both authorities. No fallback GET.
- * A trusted route must invoke auth afresh for every block/HEAD. Response
+ * Browser-only opt-in buffers up to 32 indexed blocks (2 MiB), verifies
+ * every block and refreshes both authorities before releasing any bytes.
+ * A trusted route must invoke auth afresh for every response/HEAD. Response
  * already released to the client cannot be recalled after revocation.
  */
 export async function respondRubiVisitRange(
- input:{enabled:boolean;target:RubiPlaybackTarget;scope:readonly VisitScope[];method:string;headers:Headers},
+ input:{enabled:boolean;target:RubiPlaybackTarget;scope:readonly VisitScope[];method:string;headers:Headers;browserWindow?:boolean},
  authorize:AuthorizePlayback,open:OpenRange,signal:AbortSignal,clock:()=>number=Date.now,
 ):Promise<Response>{
  let source:RawGet|undefined;
+ let stage="input";
  try{
    const target=Object.freeze({...input.target}),scope=input.scope.map(s=>Object.freeze({...s}));
    check(input.enabled===true&&goodId(target.principal)&&goodSha(target.visitRef)&&goodSha(target.viewVersion)&&
      (target.role==="ordinary"||target.role==="onii"));
-   const spec=rangeSpec(input.method,input.headers);
+   const browserWindow=input.browserWindow===true;
+   const spec=rangeSpec(input.method,input.headers,browserWindow);
    let last=clock(),until=Number.MAX_SAFE_INTEGER;
    check(Number.isSafeInteger(last));
    const time=()=>{const n=clock();check(!signal.aborted&&Number.isSafeInteger(n)&&n>=last&&n<until);last=n;return n;};
    time();
+   stage="authorization";
    const initial=snapshot(await authorized(target,authorize,signal),target,scope,time());
    until=initial.until;
    const fresh=async()=>{
@@ -112,27 +118,32 @@ export async function respondRubiVisitRange(
    const headers={...secure,"Accept-Ranges":"bytes","ETag":etag};
    if(spec===null){await fresh();return new Response(null,{status:200,headers:{...headers,"Content-Type":"video/mp4","Content-Length":String(e.byteSize)}});}
    if(spec.cond!==null&&spec.cond!==etag){await fresh();return empty(412);}
-   const ab=bounds(spec,e.byteSize);
+   const ab=spec.full&&e.byteSize>BLOCK*BROWSER_BLOCKS?null:bounds(spec,e.byteSize,browserWindow?BROWSER_BLOCKS:1);
    if(!ab){await fresh();return new Response(null,{status:416,headers:{...headers,"Content-Range":"bytes */"+e.byteSize,"Content-Length":"0"}});}
-   const [a,b]=ab,base=Math.floor(a/BLOCK)*BLOCK,end=Math.min(base+BLOCK,e.byteSize);
+   const [a,b]=ab,base=Math.floor(a/BLOCK)*BLOCK,end=Math.min(Math.ceil(b/BLOCK)*BLOCK,e.byteSize);
    const interval=base+"-"+(end-1),n=end-base;
-   await fresh();
+   if(!browserWindow)await fresh();else time();
+   stage="range_fetch";
    source=await open(visitObjectKey(o),'"'+o.etag+'"',"bytes="+interval,signal);
-   await fresh();
+   if(!browserWindow)await fresh();else time();
+   stage="range_headers";
    check(source.status===206);
    validateRubiHeaders(source.headers,o,n,"bytes "+interval+"/"+e.byteSize);
+   stage="block_integrity";
    const buffer=new Uint8Array(n);let cursor=0;
    for await(const part of source.body){
-     await fresh();
+     if(!browserWindow)await fresh();else time();
      check(part instanceof Uint8Array&&part.length>0&&cursor+part.length<=n);
      buffer.set(part,cursor);cursor+=part.length;
    }
-   check(cursor===n&&createHash("sha256").update(buffer).digest("hex")===clip.blocks[Math.floor(base/BLOCK)]);
+   check(cursor===n);
+   for(let i=0;i<n;i+=BLOCK)check(createHash("sha256").update(buffer.subarray(i,Math.min(i+BLOCK,n))).digest("hex")===clip.blocks[(base+i)/BLOCK]);
    source.close();source=undefined;
+   stage="final_authorization";
    await fresh();
    const bytes=buffer.slice(a-base,b-base);
    time();
-   return new Response(bytes,{status:206,headers:{...headers,"Content-Type":"video/mp4",
-     "Content-Length":String(bytes.length),"Content-Range":"bytes "+a+"-"+(b-1)+"/"+e.byteSize}});
- }catch{return empty();}finally{try{source?.close();}catch{/* fail closed */}}
+   return new Response(bytes,{status:spec.full?200:206,headers:{...headers,"Content-Type":"video/mp4",
+     "Content-Length":String(bytes.length),...(spec.full?{}:{"Content-Range":"bytes "+a+"-"+(b-1)+"/"+e.byteSize})}});
+ }catch{if(input.browserWindow===true)console.warn("rubi_period_playback_unavailable",stage);return empty();}finally{try{source?.close();}catch{/* fail closed */}}
 }

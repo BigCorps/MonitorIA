@@ -167,7 +167,7 @@ export async function serveRubiSessionPair(request:Request,params:{sessionId:str
   const user=await getAuthenticatedUser();if(!user)return rubiPanelUnavailable();
   const org=await getCurrentOrganization(user.id);
   if(org?.id!==c.config.bindings.organizationId)return rubiPanelUnavailable();
-  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(9000)]);
+  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(18000)]);
   if(!await rubiLivePrincipal(org.id)(user.id,signal))return rubiPanelUnavailable();
   // Authoritatively reload the same RLS-visible session on every media request.
   // Do not reuse browser-supplied timestamps or a stale session detail.
@@ -180,7 +180,7 @@ export async function serveRubiSessionPair(request:Request,params:{sessionId:str
      authorize=>serveRubiVisitPlayback(c.config.media,{...v.slot,principal:user.id,role},internal,async(target,active)=>{
       const g=await authorize(target,active);
       return g&&g.pair.length===2&&g.pair.every(x=>x.expected.captureStartMs===a.fromMs&&x.expected.captureEndMs===a.toMs)?g:null;
-     }));
+     },true));
    });
    if(result)return result;
   }
@@ -193,7 +193,7 @@ export async function serveRubiSessionPair(request:Request,params:{sessionId:str
     authorize=>serveRubiVisitPlayback(c.config.media,{...v.slot,principal:user.id,role},internal,async(target,active)=>{
      const g=await authorize(target,active);
      return g&&g.pair.length===2&&g.pair.every(x=>x.expected.captureStartMs===context.fromMs&&x.expected.captureEndMs===context.toMs)?g:null;
-    }));
+    },true));
   });
   return result??rubiPanelUnavailable();
  }catch{return rubiPanelUnavailable();}

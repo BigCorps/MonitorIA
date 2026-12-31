@@ -28,13 +28,13 @@ function rawGet(url:URL,condition:string,signal:AbortSignal,range?:string):Promi
 }
 /** Per-call server-held configuration only. Clients cannot select endpoint,
  * credentials, bucket, object path, origin, or authorization. */
-function createTransport(config:R2Config,deadline:AbortSignal){
+function createTransport(config:R2Config,deadline:AbortSignal,browserWindow=false){
  if(config.enabled!==true||deadline.aborted||!/^([a-f0-9]{32})$/.test(config.accountId)||
    !/^[a-z0-9](?:[a-z0-9-]{1,61})[a-z0-9]$/.test(config.bucket)||
    !config.accessKeyId||!config.secretAccessKey||!Array.isArray(config.scope)||config.scope.length!==2)return null;
  const origin="https://"+config.accountId+".r2.cloudflarestorage.com",bucket=config.bucket;
  const scope=config.scope.map(x=>Object.freeze({...x}));
- const signal=AbortSignal.any([deadline,AbortSignal.timeout(9000)]);
+ const signal=AbortSignal.any([deadline,AbortSignal.timeout(browserWindow?18000:9000)]);
  const client=new S3Client({region:"auto",endpoint:origin,forcePathStyle:true,
   credentials:{accessKeyId:config.accessKeyId,secretAccessKey:config.secretAccessKey},
   maxAttempts:1,requestChecksumCalculation:"WHEN_REQUIRED",responseChecksumValidation:"WHEN_REQUIRED"});
@@ -66,14 +66,14 @@ export async function checkRubiVisitStorage(config:R2Config,expected:ExpectedVis
  * No redirect, URL, credential, or authorization is emitted.
  */
 export async function serveRubiVisitPlayback(config:R2Config,target:RubiPlaybackTarget,request:Request,
- authorize:AuthorizePlayback):Promise<Response>{
+ authorize:AuthorizePlayback,browserWindow=false):Promise<Response>{
  const gone=()=>new Response(null,{status:404,headers:{"Cache-Control":"private, no-store, max-age=0",
    "Vary":"Authorization, Cookie","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Length":"0"}});
  let transport:ReturnType<typeof createTransport>=null;
  try{
-   transport=createTransport(config,request.signal);
+   transport=createTransport(config,request.signal,browserWindow);
    if(!transport)return gone();
-   return await respondRubiVisitRange({enabled:true,target,scope:transport.scope,method:request.method,headers:request.headers},
+   return await respondRubiVisitRange({enabled:true,target,scope:transport.scope,method:request.method,headers:request.headers,browserWindow},
      authorize,transport.openRange,transport.signal);
  }catch{return gone();}finally{transport?.close();}
 }

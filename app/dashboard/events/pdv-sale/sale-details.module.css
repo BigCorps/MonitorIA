@@ -201,3 +201,5 @@
 .saleFrame{object-fit:contain!important;background:#06131f}
 /* Inline corrected aspect is intentional: only the matched anamorphic source. */
 .saleFrame[style]{object-fit:fill!important}
+
+.periodVideo{display:block;width:min(100%,960px);aspect-ratio:16/9;max-height:68vh;background:#06131f;border-radius:10px}

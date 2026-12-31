@@ -13,7 +13,7 @@ const clips=scopes.map((s,i)=>({role:i===0?"ordinary":"onii",expected:{object:{.
  sha256:hash(bodies[i]),byteSize:bodies[i].length,captureStartMs:now-10000,captureEndMs:now-5000,expiresMs:now+60000},
  blocks:[hash(bodies[i].subarray(0,BLOCK)),hash(bodies[i].subarray(BLOCK))]})) as unknown as PlaybackGrant["pair"];
 const grant:PlaybackGrant={principal:target.principal,visitRef:target.visitRef,viewVersion:target.viewVersion,revision:"d".repeat(64),validUntilMs:now+10000,pair:clips};
-function fixture(opts:{auth?:AuthorizePlayback;status?:number;editHeaders?:(h:string[])=>string[];payload?:(b:Buffer)=>Buffer;close?:()=>void}={}){
+function fixture(opts:{auth?:AuthorizePlayback;status?:number;editHeaders?:(h:string[])=>string[];payload?:(b:Buffer)=>Buffer;close?:()=>void;browser?:boolean}={}){
  let opened=0,closed=0,authCalls=0;
  const auth:AuthorizePlayback=async(t,s)=>{authCalls++;assert.equal(t.visitRef,target.visitRef);assert.equal(s.aborted,false);return opts.auth?opts.auth(t,s):grant;};
  const open:OpenRange=async(k,c,r,s)=>{
@@ -21,7 +21,7 @@ function fixture(opts:{auth?:AuthorizePlayback;status?:number;editHeaders?:(h:st
   const i=clips.findIndex(x=>visitObjectKey(x.expected.object)===k);assert.ok(i>=0);
   const e=clips[i].expected;assert.equal(c,'"'+e.object.etag+'"');
   const m=/^bytes=(\d+)-(\d+)$/.exec(r)!;
-  const start=Number(m[1]),end=Number(m[2]);assert.ok(start%BLOCK===0&&end===Math.min(start+BLOCK,e.byteSize)-1);
+  const start=Number(m[1]),end=Number(m[2]);assert.ok(start%BLOCK===0&&end===Math.min(start+(opts.browser?32:1)*BLOCK,e.byteSize)-1 || (opts.browser===true&&start%BLOCK===0&&end<e.byteSize&&(end+1)%BLOCK===0));
   const b=bodies[i].subarray(start,end+1),data=opts.payload?opts.payload(b):b;
   const h=["Content-Type","video/mp4","ETag",c,"x-amz-meta-rubi-vinculo",visitObjectBinding(e.object),
    "x-amz-meta-rubi-versao",e.object.generation,"Content-Length",String(b.length),"Content-Range","bytes "+start+"-"+end+"/"+e.byteSize];
@@ -32,9 +32,9 @@ function fixture(opts:{auth?:AuthorizePlayback;status?:number;editHeaders?:(h:st
  return {auth,open,counts:()=>({opened,closed,authCalls})};
 }
 const ctl=()=>new AbortController().signal;
-function invoke(f:ReturnType<typeof fixture>,range:string|null,params:{target?:RubiPlaybackTarget;method?:string;tag?:string;enabled?:boolean;scope?:typeof scopes;clock?:()=>number;signal?:AbortSignal}={}){
+function invoke(f:ReturnType<typeof fixture>,range:string|null,params:{target?:RubiPlaybackTarget;method?:string;tag?:string;enabled?:boolean;scope?:typeof scopes;clock?:()=>number;signal?:AbortSignal;browserWindow?:boolean}={}){
  const headers=new Headers();if(range!==null)headers.set("Range",range);if(params.tag)headers.set("If-Range",params.tag);
- return respondRubiVisitRange({enabled:params.enabled??true,target:params.target??target,scope:params.scope??scopes,method:params.method??"GET",headers},f.auth,f.open,params.signal??ctl(),params.clock??(()=>now));
+ return respondRubiVisitRange({enabled:params.enabled??true,target:params.target??target,scope:params.scope??scopes,method:params.method??"GET",headers,browserWindow:params.browserWindow},f.auth,f.open,params.signal??ctl(),params.clock??(()=>now));
 }
 test("exact authorized block, no overbroad range, both views use independent generations",async()=>{
  const f=fixture();
@@ -119,4 +119,22 @@ test("request abort bounds a nonresponding authority, with no access to storage"
  const p=invoke(f,"bytes=0-2",{signal:c.signal});
  setTimeout(()=>c.abort(),15);
  const r=await p;assert.equal(r.status,404);assert.equal(f.counts().opened,0);
+});
+
+test("period browser requests use bounded multi-block Range and full short GET",async()=>{
+ const f=fixture({browser:true});
+ const r=await invoke(f,"bytes=0-",{browserWindow:true});
+ assert.equal(r.status,206);assert.equal(r.headers.get("Content-Range"),"bytes 0-65552/65553");
+ assert.deepEqual(Buffer.from(await r.arrayBuffer()),bodies[0]);assert.equal(f.counts().authCalls,2);
+ const full=await invoke(f,null,{browserWindow:true});
+ assert.equal(full.status,200);assert.equal(full.headers.get("Content-Range"),null);
+ assert.deepEqual(Buffer.from(await full.arrayBuffer()),bodies[0]);
+});
+test("period browser multi-block response fails closed on later block corruption or final revocation",async()=>{
+ const bad=fixture({browser:true,payload:b=>{const copy=Buffer.from(b);copy[BLOCK]^=1;return copy;}});
+ const r=await invoke(bad,"bytes=0-",{browserWindow:true});
+ assert.equal(r.status,404);assert.equal((await r.arrayBuffer()).byteLength,0);
+ let revoked=false;
+ const f=fixture({browser:true,auth:async()=>revoked?null:grant,close:()=>{revoked=true;}});
+ assert.equal((await invoke(f,"bytes=0-",{browserWindow:true})).status,404);
 });

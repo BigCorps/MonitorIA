@@ -28,6 +28,8 @@ import { SessionList } from "./session-list";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { SessionsRealtimeRefresh } from "./sessions-realtime-refresh";
 import styles from "./sessions.module.css";
+import {rubiDailyScope} from "@/src/pdv-legal/rubi-daily-review-service";
+import {RubiDailyPeriods} from "./rubi-daily-periods";
 
 export const metadata = { title: "Períodos" };
 export const dynamic = "force-dynamic";
@@ -121,6 +123,14 @@ export default async function SessionsPage({
     searchParams,
   ]);
 
+  if(rubiDailyScope(organization.id))return <main className="dashboard-shell">
+    <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="sessions"/>
+    <section className="dashboard-content">
+      <header className="dashboard-header"><div><span className="dashboard-eyebrow">PERÍODOS · {organization.name.toUpperCase()}</span><h1>Conferência de visitas</h1><p>Confronte as gravações da Geral e do Caixa com o relatório diário de vendas.</p></div><Link className="panel-primary-action" href="/dashboard/events?stream=sales">Ver vendas</Link></header>
+      <DashboardSectionTabs group="monitoring"/>
+      <RubiDailyPeriods principal={user.id} org={organization.id} query={rawParams}/>
+    </section>
+  </main>;
   const siteId = scalar(rawParams.site);
   const cameraIds = parseCameraSelection(
     rawParams.cameras ?? rawParams.camera,

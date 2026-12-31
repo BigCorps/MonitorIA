@@ -7,19 +7,21 @@ import eventStyles from "../[eventId]/event-detail.module.css";
 import styles from "./sale-details.module.css";
 
 export type PdvMediaFrame=Readonly<{id:string;url:string;label:string}>;
-export type PdvMediaClip=Readonly<{id:string;url:string;downloadUrl:string;label:string}>;
+export type PdvMediaClip=Readonly<{id:string;url:string;downloadUrl?:string;label:string}>;
 
 export function PdvSaleMedia({
-  images,videos,posterUrl,mediaGeometry,
+  images,videos,posterUrl,mediaGeometry,period=false,
 }:{
   images:readonly PdvMediaFrame[];
   videos:readonly PdvMediaClip[];
   posterUrl:string|null;
   mediaGeometry?:PdvMediaGeometry;
+  period?:boolean;
 }){
   const [tab,setTab]=useState<"images"|"clip">(images.length?"images":"clip");
   const [ratios,setRatios]=useState<Record<string,number|undefined>>({});
   const rememberRatio=(id:string,w:number,h:number)=>setRatios(previous=>({...previous,[id]:pdvDisplayAspect(mediaGeometry,w,h)}));
+  const [errors,setErrors]=useState<Record<string,boolean>>({});
   const [durations,setDurations]=useState<Record<string,number>>({});
   const durationLabel=(id:string)=>{
     const duration=durations[id];
@@ -28,39 +30,42 @@ export function PdvSaleMedia({
     return minutes?minutes+" min"+(seconds%60?" "+(seconds%60)+" s":""):seconds+" s";
   };
   return <div>
-    <div className={eventStyles.mediaTabs} role="tablist" aria-label="Imagens e vídeo do atendimento">
-      <button type="button" role="tab" aria-selected={tab==="images"}
+    <div className={eventStyles.mediaTabs} role="tablist" aria-label={period?"Vídeos do período":"Imagens e vídeo do atendimento"}>
+      {!period?<button type="button" role="tab" aria-selected={tab==="images"}
         className={tab==="images"?eventStyles.mediaTabActive:""}
         disabled={!images.length} onClick={()=>setTab("images")}>
         Imagens ({images.length})
-      </button>
+      </button>:null}
       <button type="button" role="tab" aria-selected={tab==="clip"}
         className={tab==="clip"?eventStyles.mediaTabActive:""}
         disabled={!videos.length} onClick={()=>setTab("clip")}>
-        ▶ Assistir vídeo{videos.length>1?" ("+videos.length+" trechos)":""}
+        ▶ Assistir vídeo{videos.length>1?" ("+videos.length+(period?" câmeras)":" trechos)"):""}
       </button>
-      {videos.length===1?<a href={videos[0]!.downloadUrl} className={styles.downloadLink}>↓ Baixar vídeo</a>:null}
+      {videos.length===1&&videos[0]!.downloadUrl?<a href={videos[0]!.downloadUrl} className={styles.downloadLink}>↓ Baixar vídeo</a>:null}
     </div>
 
     {tab==="clip"&&videos.length?(
       <div className={styles.videoSections}>
         {videos.map((video,index)=><div className={eventStyles.clipPanel} key={video.id}>
           <SpeedControlledVideo controls preload="metadata" playsInline poster={mediaGeometry?undefined:posterUrl??undefined}
-            className={styles.saleVideo}
+            className={period?styles.saleVideo+" "+styles.periodVideo:styles.saleVideo}
             style={ratios[video.id]?{aspectRatio:ratios[video.id],objectFit:"fill",width:`min(100%, ${ratios[video.id]!*68}vh, ${ratios[video.id]!*720}px)`,height:"auto",maxHeight:"none",marginInline:"auto"}:undefined}
+            onError={period?()=>setErrors(previous=>({...previous,[video.id]:true})):undefined}
             onLoadedMetadata={event=>{
+              if(period)setErrors(previous=>({...previous,[video.id]:false}));
               rememberRatio(video.id,event.currentTarget.videoWidth,event.currentTarget.videoHeight);
               const seconds=event.currentTarget.duration;
               if(Number.isFinite(seconds)&&seconds>0)
                 setDurations(previous=>({...previous,[video.id]:seconds}));
             }}>
-            <source src={video.url} type="video/mp4"/>
+            <source src={video.url} type="video/mp4" onError={period?()=>setErrors(previous=>({...previous,[video.id]:true})):undefined}/>
             Seu navegador não conseguiu reproduzir este vídeo.
           </SpeedControlledVideo>
+          {period&&errors[video.id]?<p role="alert" className={styles.caution}>Não foi possível carregar este vídeo. Reabra o período para tentar novamente.</p>:null}
           <div className={eventStyles.clipMeta}>
             <strong>{video.label}</strong>
             <span>Sem áudio{durationLabel(video.id)?" · "+durationLabel(video.id):""}</span>
-            {videos.length>1?<a href={video.downloadUrl} className={styles.videoDownload}>↓ Baixar trecho {index+1}</a>:null}
+            {videos.length>1&&video.downloadUrl?<a href={video.downloadUrl} className={styles.videoDownload}>↓ Baixar trecho {index+1}</a>:null}
           </div>
         </div>)}
       </div>

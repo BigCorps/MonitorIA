@@ -577,3 +577,5 @@
  .thumbnail{width:min(calc(100% - 20px),320px);justify-self:center;margin-top:10px;border-radius:10px;}
  .chapterImage{width:min(100%,320px);justify-self:center;}
 }
+
+.dailyReviewCard{grid-template-columns:minmax(0,1fr);padding:14px}
