@@ -26,10 +26,10 @@ export function PeriodCard({href,title,identity,location,time,description,state,
   </div>
   <div className={eventStyles.cardBody+" "+styles.periodCardBody}>
    <div className={eventStyles.cardHeading}>
-    <div><span>{location}</span><h2>{title} <span className={styles.periodCardIdentity}>– {identity}</span></h2></div>
+    <div><span>{location}</span><h2><span className={styles.periodStatusTitle}>{title}</span> <span className={styles.periodCardIdentity}>– {identity}</span></h2></div>
     <time>{time}</time>
    </div>
-   <p className={eventStyles.saleStatusLine}>{description}</p>
+   <p className={eventStyles.saleStatusLine+" "+styles.periodDescription}>{description}</p>
    <div className={eventStyles.meta+" "+styles.periodMetrics}>{metrics.map((metric,i)=><span key={i}>{metric}</span>)}
     {cameras.length>2?<span>+ {cameras.length-2} câmeras no detalhe</span>:null}
    </div>
