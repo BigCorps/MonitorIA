@@ -96,3 +96,45 @@ test("period review rejects stale, out-of-bounds and tampered evidence",()=>{
  assert.equal(reviewObservation(wire(),reviewScope,reviewEvent,reviewIngestion,now+8*86400000),null);
  assert.equal(reviewObservation(wire().replace('"sourceRelease":false','"sourceRelease":true'),reviewScope,reviewEvent,reviewIngestion,now),null);
 });
+
+
+import {rubiStationObservation} from "../src/pdv-legal/rubi-station-evidence";
+function stationCase(){
+ const anchors=[0,1000,3000].map((delta,index)=>({frameId:uuid(40+index),sha256:sha("frame"+index),capturedAt:iso(from+delta)}));
+ const samples=anchors.map(({frameId,sha256,capturedAt},index)=>[frameId,sha256,capturedAt,"one_usable_zone_sample",[uuid(7)],index>0]);
+ const raw=wire({samples,reviewCounts:{samples:3,person_frames:3,near:0,concurrent:0,inward:0,outward:0}});
+ const source={eventId:reviewIngestion.agentEventId,profileRevision:reviewIngestion.profileRevision,
+  resolution:"local",reason:"market_review_pending",anchors,metrics:{durationMs:4999,qwen:"inconclusive",qwenCalls:1,coverage:{frames:3,sampledMs:3000,gaps:[]}}};
+ return {raw,source,anchors};
+}
+test("station marker requires the same detector sequence and returns no item, action or cross-camera claim",()=>{
+ const {raw,source}=stationCase();
+ const baseline=reviewObservation(raw,reviewScope,reviewEvent,reviewIngestion,now);
+ assert.ok(baseline);
+ assert.deepEqual(rubiStationObservation(raw,reviewScope,reviewEvent,reviewIngestion,source,now),
+  {...baseline,stationWindow:{fromMs:from,toMs:to+1}});
+ assert.equal(rubiStationObservation(raw,reviewScope,reviewEvent,{...reviewIngestion,captureSessionId:uuid(20)},source,now),null);
+});
+test("station metadata conflicts or mixed access anchors remove only the optional marker",()=>{
+ const {raw,source,anchors}=stationCase();
+ const baseline=reviewObservation(raw,reviewScope,reviewEvent,reviewIngestion,now);
+ const edits=[{eventId:uuid(89)},{profileRevision:"b".repeat(64)},{anchors:[...anchors,anchors[0]]},
+  ...[{frameId:uuid(90)},{sha256:sha("other")},{capturedAt:iso(from+1001)}].map(edit=>({anchors:[anchors[0],{...anchors[1],...edit},anchors[2]]})),
+  {reason:"qwen_supported_candidate"},{metrics:{...source.metrics,qwenCalls:0}},
+  {metrics:{...source.metrics,coverage:{...source.metrics.coverage,frames:4}}},
+  {metrics:{...source.metrics,coverage:{...source.metrics.coverage,gaps:["missing"]}}}];
+ for(const edit of edits)assert.deepEqual(rubiStationObservation(raw,reviewScope,reviewEvent,reviewIngestion,{...source,...edit},now),baseline);
+});
+test("door search margins stay inside native evidence even without a pending Qwen result",()=>{
+ const counts={samples:2,person_frames:2,near:2,concurrent:1,inward:0,outward:0};
+ const read=(spans:number[][],near=2)=>rubiStationObservation(wire({reviewCounts:{...counts,near},reviewSpans:spans}),
+  reviewScope,reviewEvent,reviewIngestion,null,now);
+ const spans=[[from/1000-2,to/1000+3]];
+ const observation=read(spans);
+ assert.ok(observation);
+ assert.deepEqual(observation.doorWindows,[{fromMs:from,toMs:to+1}]);
+ assert.deepEqual(Object.keys(observation).sort(),["doorWindows","endedAt","eventId","sampleCount","startedAt","usableSamples"]);
+ for(const wrong of [[[from/1000-3,to/1000]],[[from/1000+.5,to/1000-.5]],spans.concat(spans)])
+  assert.equal(read(wrong)?.doorWindows,undefined);
+ assert.equal(read(spans,0)?.doorWindows,undefined);
+});

@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {generateKeyPairSync} from "node:crypto";
-import {periodReviewAnchor,projectPeriodReview,periodReviewUploadPlan,publishPeriodReview,periodReviewKey,readPeriodReview,type PeriodReviewRow} from "../src/pdv-legal/rubi-period-review";
+import {periodPart,periodPartCount,parsePeriodMediaRef,periodMediaRef,periodReviewAnchor,projectPeriodReview,periodReviewUploadPlan,publishPeriodReview,periodReviewKey,readPeriodReview,type PeriodReviewRow} from "../src/pdv-legal/rubi-period-review";
 import {createRubiVisitAuthority,authorityScopeDigest,type RubiBindings} from "../src/pdv-legal/rubi-visit-authority";
 import type {CatalogStore} from "../src/pdv-legal/rubi-visit-catalog";
 const uuid=(n:number)=>"00000000-0000-0000-0000-"+String(n).padStart(12,"0");
@@ -39,4 +39,35 @@ test("publication passes actual independent authority, authenticated association
  assert.equal(readPeriodReview(saved.body.replace("period_review","verified_visit"),sd,a,pk,now),null);
  const changed=projectPeriodReview(a,uuid(1),scope,[final[0],{...final[1],sha256:"e".repeat(64)}],now,true)!;
  assert.equal(await run(changed),null);assert.equal(await run(p,async()=>false),null);
+});
+
+test("opt-in protocol binds every part to the parent revision, canonical milliseconds and common expiry",()=>{
+ const long={...row,started_at:iso(now-2976650),ended_at:iso(now-1)};
+ const parent=periodReviewAnchor(long,bindings,uuid(9),now,true)!;
+ assert.equal(periodReviewAnchor(long,bindings,uuid(9),now),null);
+ assert.equal(periodPartCount(parent),13);
+ assert.equal(periodPart(parent),null);
+ for(const i of [-1,0.1,13,Infinity])assert.equal(periodPart(parent,i),null);
+ assert.equal(periodPart(a),a);assert.equal(periodPart(a,0),null);
+ const keys=new Set<string>();
+ let cursor=parent.fromMs;
+ for(let index=0;index<13;index++){
+  const segment=periodPart(parent,index)!;
+  assert.equal(segment.fromMs,cursor);cursor=segment.toMs;
+  const durationSeconds=(segment.toMs-segment.fromMs)/1000;
+  const out=projectPeriodReview(segment,uuid(1),scope,cl.map(c=>({...c,durationSeconds})),now,false)!;
+  assert.equal(out.expected[0].expiresMs,parent.fromMs+7*86400000);
+  assert.equal(out.expected[1].expiresMs,out.expected[0].expiresMs);
+  assert.equal(projectPeriodReview(segment,uuid(1),scope,cl.map(c=>({...c,durationSeconds})),out.expected[0].expiresMs,false),null);
+  keys.add(periodReviewKey("d".repeat(64),segment));
+  assert.equal(periodPart(segment,0),null);
+  assert.notEqual(periodPart({...parent,revision:"0".repeat(64)},index)?.revision,segment.revision);
+ }
+ assert.equal(cursor,parent.toMs);assert.equal(keys.size,13);
+});
+test("immutable media path keeps the first thumbnail and rejects alternate part encodings",()=>{
+ const rev="d".repeat(64);
+ assert.equal(periodMediaRef(rev,0),rev);
+ for(const index of [0,1,12,449])assert.deepEqual(parsePeriodMediaRef(periodMediaRef(rev,index)),{index,revision:rev});
+ for(const prefix of ["0-","01-","450-","-1-","2/","2.0-"])assert.equal(parsePeriodMediaRef(prefix+rev),null);
 });

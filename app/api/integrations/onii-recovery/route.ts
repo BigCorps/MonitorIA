@@ -22,7 +22,7 @@ const pairClip=z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/),byteSize:z.nu
 const pairComplete=pairClip.extend({etag:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/)}).strict();
 const periodClip=pairClip.extend({byteSize:z.number().int().min(10000).max(68*1024*1024),durationSeconds:z.number().min(7).max(483)}).strict();
 const periodComplete=periodClip.extend({etag:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/)}).strict();
-const periodIdentifier={sessionId:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)};
+const periodIdentifier={part:z.number().int().min(0).max(449).optional(),sessionId:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)};
 const source=z.object({role:z.enum(["GERAL","CAIXA"]),sha256:z.string().regex(/^[a-f0-9]{64}$/),
  byteSize:z.number().int().min(13).max(8*1024*1024),firstCloseMs:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
  lastCloseMs:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).strict();
@@ -98,7 +98,7 @@ export async function GET(request:Request){
    if(!auth.daily||auth.day||!periodReviewEnabled()||!rubiPublicationConfig(grant))return reply({ok:false,error:"unavailable"},404);
    const offset=new URL(request.url).searchParams.get("offset")??"0";
    if(!/^(?:0|[1-9][0-9]{0,3})$/.test(offset)||Number(offset)>2000)return reply({ok:false,error:"invalid"},400);
-   const data=await listRubiPeriodReviewJobs(grant,auth.captureFrom,grant.captureEndsAt,Number(offset),request.signal);
+   const data=await listRubiPeriodReviewJobs(grant,auth.captureFrom,grant.captureEndsAt,Number(offset),request.signal,new URL(request.url).searchParams.get("parts")==="1");
    return data?reply(data):reply({ok:false,error:"period_pending"},409);
   }
   if(auth.daily&&!auth.day){

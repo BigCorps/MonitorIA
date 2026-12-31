@@ -13,32 +13,57 @@ export const PERIOD_REVIEW_MIN_MS=10000,PERIOD_REVIEW_MAX_MS=480000;
 const domain="rubi-period-review-v1\0";
 const h=(v:unknown)=>createHash("sha256").update(domain+JSON.stringify(v)).digest("hex");
 export type PeriodReviewRow=Readonly<{id:string;organization_id:string;site_id:string;camera_id:string;session_type:string;status:string;started_at:string;ended_at:string|null;chapter_count:number}>;
-export type PeriodReviewAnchor=Readonly<{id:string;lookup:string;revision:string;fromMs:number;toMs:number}>;
-export function periodReviewAnchor(s:PeriodReviewRow,b:RubiBindings,camera:string,now=Date.now()):PeriodReviewAnchor|null{
+export type PeriodReviewAnchor=Readonly<{id:string;lookup:string;revision:string;fromMs:number;toMs:number;parentFromMs?:number}>;
+export function periodReviewAnchor(s:PeriodReviewRow,b:RubiBindings,camera:string,now=Date.now(),allowParts=false):PeriodReviewAnchor|null{
  try{
   if(!UUID.test(s.id)||s.organization_id!==b.organizationId||s.site_id!==b.siteId||s.camera_id!==camera||
    !["visitor_stay","customer_service"].includes(s.session_type)||!["closed_by_inactivity","completed"].includes(s.status)||
    !Number.isSafeInteger(s.chapter_count)||s.chapter_count<1||s.chapter_count>128||s.ended_at===null)return null;
   const fromMs=Date.parse(s.started_at),toMs=Date.parse(s.ended_at);
   if(![fromMs,toMs,now].every(Number.isSafeInteger)||fromMs<=0||toMs>now||fromMs+TTL<=now||
-   toMs-fromMs<PERIOD_REVIEW_MIN_MS||toMs-fromMs>PERIOD_REVIEW_MAX_MS)return null;
+   toMs-fromMs<PERIOD_REVIEW_MIN_MS||toMs-fromMs>(allowParts?30*3600000:PERIOD_REVIEW_MAX_MS))return null;
   const lookup=h([s.organization_id,s.site_id,camera,s.id]);
   return {id:s.id,lookup,revision:h([lookup,s.session_type,s.status,fromMs,toMs,s.chapter_count]),fromMs,toMs};
  }catch{return null;}
+}
+// A part has a distinct signed association and immutable object namespace.
+// Its lifetime is bounded by the parent. Time windows are half-open and
+// calculated solely from the canonical row (including its current revision).
+export function periodPartCount(parent:PeriodReviewAnchor){
+ const ms=parent.toMs-parent.fromMs;
+ return ms>PERIOD_REVIEW_MAX_MS?Math.ceil(ms/240000):1;
+}
+export function periodPart(parent:PeriodReviewAnchor,index?:number):PeriodReviewAnchor|null{
+ const n=periodPartCount(parent),ms=parent.toMs-parent.fromMs;
+ if(parent.parentFromMs!==undefined||!Number.isSafeInteger(ms)||ms<PERIOD_REVIEW_MIN_MS||n>450)return null;
+ if(n===1)return index===undefined?parent:null;
+ if(index===undefined||!Number.isSafeInteger(index)||index<0||index>=n)return null;
+ const edge=(i:number)=>parent.fromMs+Math.floor(ms*i/n);
+ return {id:parent.id,lookup:parent.lookup,revision:h(["part",parent.revision,index,n]),
+  fromMs:edge(index),toMs:edge(index+1),parentFromMs:parent.fromMs};
+}
+const expires=(a:PeriodReviewAnchor)=>(a.parentFromMs??a.fromMs)+TTL;
+export function periodMediaRef(revision:string,index:number){
+ return index===0?revision:String(index)+"-"+revision;
+}
+export function parsePeriodMediaRef(value:string){
+ const m=/^(?:([1-9][0-9]{0,2})-)?([0-9a-f]{64})$/.exec(value);
+ if(!m||Number(m[1]??0)>=450)return null;
+ return {index:Number(m[1]??0),revision:m[2]};
 }
 export type PeriodReviewProjection={anchor:PeriodReviewAnchor;slot:CatalogSlot;expected:[ExpectedVisit,ExpectedVisit]};
 export function projectPeriodReview(a:PeriodReviewAnchor,org:string,scope:readonly VisitScope[],clips:readonly PairClipInput[],now:number,complete:boolean):PeriodReviewProjection|null{
  try{
   const duration=(a.toMs-a.fromMs)/1000;
   if(!SHA.test(a.lookup)||!SHA.test(a.revision)||scope.length!==2||scope[0].camera===scope[1].camera||scope.some(s=>s.organization!==org)||
-   ![a.fromMs,a.toMs,now].every(Number.isSafeInteger)||a.fromMs<=0||a.toMs>now||a.fromMs+TTL<=now||
+   ![a.fromMs,a.toMs,now].every(Number.isSafeInteger)||a.fromMs<=0||a.toMs>now||!Number.isSafeInteger(expires(a))||expires(a)>a.fromMs+TTL||expires(a)<=now||
    duration<PERIOD_REVIEW_MIN_MS/1000||duration>PERIOD_REVIEW_MAX_MS/1000||clips.length!==2||clips[0].sha256===clips[1].sha256||
    clips.some(c=>!SHA.test(c.sha256)||!Number.isSafeInteger(c.byteSize)||c.byteSize<10000||c.byteSize>68*1024*1024||
     !Number.isFinite(c.durationSeconds)||Math.abs(c.durationSeconds-duration)>3||(complete?!c.etag||!ETAG.test(c.etag):c.etag!==undefined)))return null;
   const visitRef=h(["window",a.lookup,a.revision,a.fromMs,a.toMs]),viewVersion=h(["view",visitRef,clips.map(c=>[c.sha256,c.byteSize])]);
   const expected=scope.map((s,i)=>({object:{...s,visit:visitRef,object:h(["clip",viewVersion,s.camera]),
    generation:h(["generation",viewVersion,s.camera,clips[i].sha256]),etag:clips[i].etag??"staging"},sha256:clips[i].sha256,
-   byteSize:clips[i].byteSize,captureStartMs:a.fromMs,captureEndMs:a.toMs,expiresMs:a.fromMs+TTL})) as [ExpectedVisit,ExpectedVisit];
+   byteSize:clips[i].byteSize,captureStartMs:a.fromMs,captureEndMs:a.toMs,expiresMs:expires(a)})) as [ExpectedVisit,ExpectedVisit];
   return {anchor:a,slot:{visitRef,viewVersion},expected};
  }catch{return null;}
 }
@@ -62,7 +87,7 @@ export function readPeriodReview(raw:string,sd:string,a:PeriodReviewAnchor,spki:
   if(JSON.stringify(v)!==e.body||Object.keys(v).length!==10||v.subject!=="period_review"||v.scopeDigest!==sd||v.lookup!==a.lookup||
    v.periodRevision!==a.revision||v.fromMs!==a.fromMs||v.toMs!==a.toMs||!v.slot||Object.keys(v.slot).length!==2||
    ![v.slot.visitRef,v.slot.viewVersion,v.authorityRevision].every(x=>typeof x==="string"&&SHA.test(x))||
-   ![v.issuedAtMs,v.untilMs,now].every(Number.isSafeInteger)||v.issuedAtMs<a.toMs||v.issuedAtMs>now||v.untilMs<=now||v.untilMs!==a.fromMs+TTL)return null;
+   ![v.issuedAtMs,v.untilMs,now].every(Number.isSafeInteger)||v.issuedAtMs<a.toMs||v.issuedAtMs>now||v.untilMs<=now||v.untilMs!==expires(a))return null;
   return {association:v,revision:h(["association",e.body])};
  }catch{return null;}
 }

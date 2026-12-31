@@ -6,6 +6,7 @@ import {rubiSessionAnchor,rubiSessionAssociationKey,readRubiSessionAssociation,t
 import {loadRecentModuleSales} from "@/src/lib/pdv-module-sales-data";
 import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 import type {PdvMonitoringSale} from "./monitoring-sales";
+import {periodPart,periodPartCount,periodMediaRef,parsePeriodMediaRef} from "./rubi-period-review";
 import {getRubiPeriodReviewAnchor,withPeriodReviewAssociation,periodReviewEnabled} from "./rubi-period-review-service";
 import {rubiPanelConfig} from "./rubi-panel-config";
 import {rubiAssociationKey,readRubiAssociation,rubiFiscalAnchor,type FiscalAnchor} from "./rubi-panel-association";
@@ -118,10 +119,12 @@ async function withSessionPair<T>(c:Config,a:SessionAnchor,signal:AbortSignal,
   return await run(v,async active=>(await read(active))?.revision===v.revision&&!active.aborted);
  }catch{return null;}finally{s.close();}
 }
-type SessionPanel = {state:"pending"}|({state:"available"}&RubiPanelPair);
+type SessionPanel = ({state:"pending"}|({state:"available"}&RubiPanelPair))&{
+ segment?:{number:number;count:number;startMs:number;endMs:number}
+};
 export async function loadRubiSessionPanel(principal:string,org:string,session:Readonly<{
  id:string;cameraId:string;siteId:string;sessionType:string
-}>):Promise<SessionPanel|null>{
+}>,requestedPart=1):Promise<SessionPanel|null>{
  try{
   if(!sessionEnabled())return null;
   const c=rubiPanelConfig();if(!c||org!==c.config.bindings.organizationId||
@@ -145,21 +148,30 @@ export async function loadRubiSessionPanel(principal:string,org:string,session:R
     }));
    if(pair)return pair;
   }
-  const context=periodReviewEnabled()?await getRubiPeriodReviewAnchor(c,session.id,signal):null;
+  const parent=periodReviewEnabled()?await getRubiPeriodReviewAnchor(c,session.id,signal):null;
+  if(!parent)return {state:"pending"};
+  const count=periodPartCount(parent);
+  const number=Number.isSafeInteger(requestedPart)&&requestedPart>=1&&requestedPart<=count?requestedPart:1;
+  const context=periodPart(parent,count>1?number-1:undefined);
   if(!context)return {state:"pending"};
+  // Fetch only the requested part. Keep navigation even if this pair is missing.
+  const segment=count>1?{number,count,startMs:context.fromMs,endMs:context.toMs}:undefined;
   const preview=await withPeriodReviewAssociation(c,context,signal,async({association:v,revision},fresh)=>
    withRubiPanelPlayback(c.config,"approximate_window",true,v.authorityRevision,v.untilMs,fresh,signal,async authorize=>{
     const g=await authorize({...v.slot,principal,role:"ordinary"},signal);
     if(!g||g.pair.length!==2||g.pair.some(x=>x.expected.captureStartMs!==context.fromMs||x.expected.captureEndMs!==context.toMs))return null;
     return {state:"available" as const,kind:"approximate_window" as const,startMs:context.fromMs,endMs:context.toMs,
-     generalPath:sessionPath(session.id,revision,"ordinary"),checkoutPath:sessionPath(session.id,revision,"onii")};
+     generalPath:sessionPath(session.id,periodMediaRef(revision,number-1),"ordinary"),
+     checkoutPath:sessionPath(session.id,periodMediaRef(revision,number-1),"onii")};
    }));
-  return preview??{state:"pending"};
+  return {...(preview??{state:"pending" as const}),segment};
  }catch{return null;}
 }
 export async function serveRubiSessionPair(request:Request,params:{sessionId:string;revision:string;role:string}):Promise<Response>{
  try{
-  const {sessionId,revision,role}=params;
+  const {sessionId,role}=params;
+  const media=parsePeriodMediaRef(params.revision);if(!media)return rubiPanelUnavailable();
+  const {revision,index}=media;
   if(!sessionEnabled()||!SESSION_ID.test(sessionId)||!SHA.test(revision)||(role!=="ordinary"&&role!=="onii")||
    (request.method!=="GET"&&request.method!=="HEAD")||new URL(request.url).search||
    request.headers.get("sec-fetch-site")==="cross-site")return rubiPanelUnavailable();
@@ -171,7 +183,7 @@ export async function serveRubiSessionPair(request:Request,params:{sessionId:str
   if(!await rubiLivePrincipal(org.id)(user.id,signal))return rubiPanelUnavailable();
   // Authoritatively reload the same RLS-visible session on every media request.
   // Do not reuse browser-supplied timestamps or a stale session detail.
-  const a=await sessionAnchor(c,sessionId,signal);
+  const a=index===0?await sessionAnchor(c,sessionId,signal):null;
   if(a){
    const result=await withSessionPair(c,a,signal,async(entry,fresh)=>{
     if(entry.revision!==revision||signal.aborted)return null;
@@ -184,7 +196,9 @@ export async function serveRubiSessionPair(request:Request,params:{sessionId:str
    });
    if(result)return result;
   }
-  const context=periodReviewEnabled()?await getRubiPeriodReviewAnchor(c,sessionId,signal):null;
+  const parent=periodReviewEnabled()?await getRubiPeriodReviewAnchor(c,sessionId,signal):null;
+  if(!parent)return rubiPanelUnavailable();
+  const context=periodPart(parent,periodPartCount(parent)>1||index>0?index:undefined);
   if(!context)return rubiPanelUnavailable();
   const result=await withPeriodReviewAssociation(c,context,signal,async(entry,fresh)=>{
    if(entry.revision!==revision||signal.aborted)return null;
