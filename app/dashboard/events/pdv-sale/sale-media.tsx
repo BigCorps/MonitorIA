@@ -61,7 +61,7 @@ export function PdvSaleMedia({
             <source src={video.url} type="video/mp4" onError={period?()=>setErrors(previous=>({...previous,[video.id]:true})):undefined}/>
             Seu navegador não conseguiu reproduzir este vídeo.
           </SpeedControlledVideo>
-          {period&&errors[video.id]?<p role="alert" className={styles.caution}>Não foi possível carregar este vídeo. Reabra o período para tentar novamente.</p>:null}
+          {period&&errors[video.id]?<p role="alert">Não foi possível carregar este vídeo. Reabra o período para tentar novamente.</p>:null}
           <div className={eventStyles.clipMeta}>
             <strong>{video.label}</strong>
             <span>Sem áudio{durationLabel(video.id)?" · "+durationLabel(video.id):""}</span>

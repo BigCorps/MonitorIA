@@ -36,13 +36,13 @@ export function dailyFactCounts(facts:readonly DailyFact[]){
 }
 
 export type DailySaleReference=Readonly<{state:"processing"|"compatible"|"difference"|"unverified"|"review_estimate";
- title:string;summary:string;sold:number|null;found:number|null;cancelledUnits:number;itemCancellation:boolean}>;
+ title:string;summary:string;sold:number|null;found:number|null;cancelledUnits:number;itemCancellation:boolean;fiscalDetails?:import("../pdv/local-fiscal-details").LocalFiscalDetails;totalAmount?:number|null}>;
 export type DailyPeriodCategory="compatible"|"difference"|"cancelled"|"pending"|"review"|"unmatched"|"ambiguous"|"visual";
 export const periodCategoryTitles:Record<DailyPeriodCategory,string>={
  compatible:"Estimativa compatível na venda",difference:"Possível divergência na venda",
  cancelled:"Cancelamento registrado",pending:"Transação pendente",review:"Venda em conferência",
- unmatched:"Visita em revisão · vínculo não identificado",ambiguous:"Vínculo fiscal em revisão",
- visual:"Situação adversa · revisão visual",
+ unmatched:"Sem venda localizada no horário",ambiguous:"Venda em revisão",
+ visual:"Movimentação para revisar",
 };
 export function periodCategory(candidate:DailyCandidate|undefined,sale:DailySaleReference|undefined,visual:boolean):DailyPeriodCategory{
  if(visual)return "visual";
@@ -61,4 +61,59 @@ export function peopleByHour(windows:readonly DailyWindow[],hourOf:(iso:string)=
   else h.unknown++;
  }
  return hours;
+}
+
+export const reviewOptions=[["all","Todas"],["difference","Possível divergência na venda"],["visual","Movimentação para revisar"],["compatible","Estimativa compatível na venda"],["cancelled","Cancelamentos"],["pending","Transações pendentes"],["review","Vendas em conferência"],["needs_review","Todas que precisam de conferência"],["unmatched","Sem venda localizada no horário"],["ambiguous","Correspondência em revisão"]] as const;
+export const fiscalOptions=[["all","Todas"],["sale","Venda registrada"],["cancelled","Transação cancelada"],["pending","Transação pendente"],["unmatched","Sem venda localizada"],["ambiguous","Em revisão"]] as const;
+export type PeriodSelection={day:string;review:string;fiscal:string;hour:string;page:number};
+export type PeriodListData={rows:DailyWindow[];candidates:Map<string,DailyCandidate>;saleReferences:Map<string,DailySaleReference>;visualReviews:Map<string,string>};
+export const hourOf=(v:string)=>Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",hour:"2-digit",hourCycle:"h23"}).format(new Date(v)));
+export function periodSelection(day:string,raw:Record<string,string|string[]|undefined>):PeriodSelection{
+ const scalar=(key:string)=>typeof raw[key]==="string"?raw[key] as string:"";
+ return {day,review:reviewOptions.some(x=>x[0]===scalar("review"))?scalar("review"):"all",fiscal:fiscalOptions.some(x=>x[0]===scalar("fiscal"))?scalar("fiscal"):"all",
+ hour:/^(?:[01]?\d|2[0-3])$/.test(scalar("hour"))?String(Number(scalar("hour"))):"",page:Math.max(1,Number.parseInt(scalar("page"),10)||1)};
+}
+export const PERIOD_PAGE_SIZE=20;
+export function periodHref(s:PeriodSelection,id?:string){
+ return "/dashboard/sessions"+(id?"/"+encodeURIComponent(id):"")+"?"+new URLSearchParams({day:s.day,review:s.review,fiscal:s.fiscal,...(s.hour?{hour:s.hour}:{}),page:String(s.page)});
+}
+export function periodRows(data:PeriodListData,s:PeriodSelection){
+ return data.rows.map(w=>{
+ const candidate=data.candidates.get(w.id),sale=candidate?.factId?data.saleReferences.get(candidate.factId):undefined,visual=data.visualReviews.get(w.id);
+ return {w,candidate,sale,visual,category:periodCategory(candidate,sale,!!visual)};
+ }).filter(({w,category,candidate,sale})=>(s.review==="all"||s.review==="needs_review"||s.review===category||
+  (s.review==="cancelled"&&(candidate?.kind==="cancelled"||sale?.itemCancellation)))&&
+  (s.fiscal==="all"||s.fiscal===(candidate?.kind??"ambiguous"))&&(!s.hour||hourOf(w.started_at)===Number(s.hour)))
+ .sort((a,b)=>Date.parse(b.w.started_at)-Date.parse(a.w.started_at)||a.w.id.localeCompare(b.w.id));
+}
+export function periodNavigation(data:PeriodListData,s:PeriodSelection,id:string){
+ const rows=periodRows(data,s);const index=rows.findIndex(x=>x.w.id===id);
+ if(index<0)return null;
+ return {page:Math.floor(index/PERIOD_PAGE_SIZE)+1,previous:rows[index-1]??null,next:rows[index+1]??null};
+}
+export function periodDescription(candidate:DailyCandidate|undefined,sale:DailySaleReference|undefined,visual:string|undefined){
+ if(visual)return visual;
+ if(sale)return "Venda no horário: "+sale.title+". "+sale.summary;
+ switch(candidate?.kind){
+ case "cancelled":return "Uma transação foi cancelada neste horário. Confira o que a pessoa levou.";
+ case "pending":return "Uma transação ficou pendente neste horário.";
+ case "sale":return "Há uma venda registrada neste horário. Confira as imagens.";
+ case "unmatched":return "Nenhuma venda de caixa localizada no horário.";
+ default:return "Confira as imagens e as vendas relacionadas.";
+ }
+}
+export const periodTitle=(c:DailyPeriodCategory)=>periodCategoryTitles[c];
+
+/** A reported unpaid/cancelled transaction is not a receipt for a visit. */
+export function reportedPeriodItems(raw:unknown){
+ if(!Array.isArray(raw)||!raw.length||raw.length>100)return null;
+ const items:{name:string;quantity:number}[]=[];
+ for(const x of raw){
+  if(!x||typeof x.name!=="string"||!x.name.trim()||x.name.length>200||typeof x.quantityMilli!=="string"||
+  !/^\d{1,12}$/.test(x.quantityMilli)||!Number.isSafeInteger(x.occurrences)||x.occurrences<1||x.occurrences>10000)return null;
+  const quantity=Number(x.quantityMilli)*x.occurrences/1000;
+  if(!Number.isFinite(quantity)||quantity<=0||quantity>1e9)return null;
+  items.push({name:x.name,quantity});
+ }
+ return items;
 }

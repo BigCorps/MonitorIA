@@ -6,7 +6,7 @@ import {rubiPanelConfig} from "./rubi-panel-config";
 import {periodReviewEnabled} from "./rubi-period-review-service";
 import {rubiLivePrincipal} from "./rubi-visit-live-scope";
 import {loadLocalPdvBindings,loadModuleSalesPage} from "@/src/lib/pdv-module-sales-data";
-import {dailyCandidates,dailyFactCounts,type DailyFact,type DailyWindow,type DailySaleReference} from "./rubi-daily-review";
+import {dailyCandidates,dailyFactCounts,reportedPeriodItems,type DailyFact,type DailyWindow,type DailySaleReference,type DailyCandidate} from "./rubi-daily-review";
 import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 import {loadPdvSaleVisualEvidence} from "./sale-visual-evidence";
 import {saleCustomerPresentation} from "./sale-customer-presentation";
@@ -87,7 +87,7 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
     for(const sale of sales){
      const id=sale.localReceipt!.saleId;
      const p=saleCustomerPresentation(sale,visualReferences.get(sale.key));
-     saleReferences.set(id,{...p,cancelledUnits:sale.cancelledUnits,itemCancellation:sale.hasItemCancellation});
+     saleReferences.set(id,{...p,cancelledUnits:sale.cancelledUnits,itemCancellation:sale.hasItemCancellation,fiscalDetails:sale.fiscalDetails,totalAmount:sale.totalAmount});
     }
    }
   }
@@ -117,5 +117,21 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
   }catch{/* Optional visual review unavailable. */}
   const importedAt=report.data.map(f=>f.imported_at).sort().at(-1)??null;
   return {day,lastDay,state:"report" as const,rows,candidates,counts:dailyFactCounts(facts),complete,importedAt,saleReferences,visualReviews,mediaGeometry,cameraId:general};
+ }catch{return null;}
+}
+
+/** Read attempted items only for a scoped, unique temporal candidate. The
+ * daily Onii report does not say which individual lines were cancelled. */
+export async function loadRubiAttemptedItems(principal:string,org:string,day:string,candidate:DailyCandidate|undefined){
+ const c=rubiDailyScope(org);
+ if(!c||!validDay(day)||!candidate?.factId||!["cancelled","pending"].includes(candidate.kind))return null;
+ const signal=AbortSignal.timeout(5000);
+ try{
+  if(!await rubiLivePrincipal(org)(principal,signal))return null;
+  const row=await createAdminClient().from("onii_daily_facts")
+   .select("status:fact->>status,items:fact->items").eq("module_id",c.config.bindings.moduleId)
+   .eq("local_date",day).eq("sale_id",candidate.factId).abortSignal(signal).maybeSingle();
+  if(row.error||signal.aborted||row.data?.status!==(candidate.kind==="cancelled"?"Cancelada":"Pendente"))return null;
+  return reportedPeriodItems(row.data.items);
  }catch{return null;}
 }
