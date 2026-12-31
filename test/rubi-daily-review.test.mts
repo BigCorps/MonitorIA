@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {dailyCandidates,dailyFactCounts} from "../src/pdv-legal/rubi-daily-review.ts";
+import {dailyCandidates,dailyFactCounts,peopleByHour,periodCategory,type DailySaleReference} from "../src/pdv-legal/rubi-daily-review.ts";
 const at=(s:string)=>"2026-12-30T"+s+"-03:00";
 const w=(id:string,start:string,end:string)=>({id,started_at:at(start),ended_at:at(end),status:"closed_by_inactivity",chapter_count:1});
 const f=(id:string,time:string,status:string,channel:string)=>({id,at:at(time),status,channel});
@@ -8,7 +8,7 @@ test("only time overlap from the physical point of sale provides a review candid
  const windows=[w("a","12:00:00","12:02:00"),w("b","14:00:00","14:02:00"),w("c","15:00:00","15:02:00")];
  const facts=[f("1","12:01:00","Sucesso","tef"),f("2","14:01:00","Cancelada","tef"),f("3","15:01:00","Sucesso","ecommerce")];
  const r=dailyCandidates(windows,facts,true);
- assert.deepEqual([...r.values()], [{kind:"sale",count:1},{kind:"cancelled",count:1},{kind:"unmatched",count:0}]);
+ assert.deepEqual([...r.values()], [{kind:"sale",count:1,factId:"1"},{kind:"cancelled",count:1,factId:"2"},{kind:"unmatched",count:0}]);
  assert.deepEqual(dailyFactCounts(facts),{sales:2,cancelled:1,pending:0,app:1});
 });
 test("overlapping observations, two facts in one window, incomplete read and unknown status stay ambiguous",()=>{
@@ -17,4 +17,25 @@ test("overlapping observations, two facts in one window, incomplete read and unk
  assert.deepEqual([...dailyCandidates(windows,facts,true).values()].map(x=>x.kind),["ambiguous","ambiguous","ambiguous"]);
  assert.equal(dailyCandidates([windows[0]],[],false).get("a")?.kind,"ambiguous");
  assert.equal(dailyCandidates([windows[0]], [f("3","12:01:00","unknown","tef")],true).get("a")?.kind,"ambiguous");
+});
+
+test("people chart counts estimates instead of sessions; unknowns are not counted as zero",()=>{
+ const rows=[{...w("a","12:00:00","12:02:00"),probable_people_count:3},{...w("b","12:04:00","12:05:00"),probable_people_count:2},w("c","12:07:00","12:08:00"),{...w("d","13:00:00","13:02:00"),probable_people_count:0},{...w("e","13:05:00","13:06:00"),probable_people_count:1}];
+ const h=peopleByHour(rows,s=>Number(s.slice(11,13)));
+ assert.equal(h.length,24);
+ assert.deepEqual(h[12],{people:5,unknown:1});
+ assert.deepEqual(h[13],{people:1,unknown:1});
+ assert.deepEqual(h[11],{people:0,unknown:0});
+});
+test("sale analysis stays tied to a unique temporal candidate and never declares theft",()=>{
+ const sale:DailySaleReference={state:"compatible",title:"Estimativa compatível",summary:"Estimativa visual",sold:2,found:2,cancelledUnits:0,itemCancellation:false};
+ const candidate={kind:"sale" as const,count:1,factId:"1"};
+ assert.equal(periodCategory(candidate,sale,false),"compatible");
+ assert.equal(periodCategory(candidate,{...sale,state:"difference"},false),"difference");
+ assert.equal(periodCategory(candidate,{...sale,itemCancellation:true,cancelledUnits:1},false),"cancelled");
+ assert.equal(periodCategory(candidate,undefined,false),"review");
+ assert.equal(periodCategory({kind:"unmatched",count:0},sale,false),"unmatched");
+ assert.equal(periodCategory({kind:"ambiguous",count:2},sale,false),"ambiguous");
+ assert.equal(periodCategory({kind:"cancelled",count:1},undefined,false),"cancelled");
+ assert.equal(periodCategory(candidate,sale,true),"visual");
 });
