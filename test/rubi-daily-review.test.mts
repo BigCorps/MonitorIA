@@ -39,3 +39,26 @@ test("sale analysis stays tied to a unique temporal candidate and never declares
  assert.equal(periodCategory({kind:"cancelled",count:1},undefined,false),"cancelled");
  assert.equal(periodCategory(candidate,sale,true),"visual");
 });
+
+import {periodSelection,periodRows,periodNavigation,periodHref,reportedPeriodItems,periodDescription} from "../src/pdv-legal/rubi-daily-review.ts";
+test("independent review and sale filters and ordered navigation match the list across pages",()=>{
+ const rows=Array.from({length:23},(_,i)=>w(String(i),"12:"+String(i).padStart(2,"0")+":00","12:"+String(i).padStart(2,"0")+":30"));
+ const candidates=new Map(rows.map(x=>[x.id,{kind:"cancelled" as const,count:1,factId:"sale-"+x.id}]));
+ const data={rows,candidates,saleReferences:new Map(),visualReviews:new Map([["10","Confira o movimento"]])};
+ const s=periodSelection("2026-12-30",{review:"cancelled",fiscal:"cancelled",hour:"12",page:"2"});
+ assert.equal(periodRows(data,s).length,23);
+ const n=periodNavigation(data,s,"2");
+ assert.equal(n?.page,2);assert.equal(n?.previous?.w.id,"3");assert.equal(n?.next?.w.id,"1");
+ assert.equal(periodRows(data,{...s,fiscal:"sale"}).length,0);
+ assert.equal(periodRows(data,{...s,hour:"13"}).length,0);
+ assert.equal(periodNavigation(data,{...s,fiscal:"sale"},"2"),null);
+ assert.match(periodHref(s,"2"),/review=cancelled&fiscal=cancelled&hour=12&page=2/);
+ assert.equal(periodSelection("2026-12-30",{review:"invalid",hour:"99",page:"-1"}).review,"all");
+});
+test("reported unpaid items are projected without declaring them sold or duplicating a quantity",()=>{
+ assert.deepEqual(reportedPeriodItems([{name:"Produto",quantityMilli:"1500",occurrences:2}]),[{name:"Produto",quantity:3}]);
+ assert.equal(reportedPeriodItems([{name:"Produto",quantityMilli:"10.5",occurrences:1}]),null);
+ assert.equal(reportedPeriodItems([]),null);
+ assert.equal(reportedPeriodItems([{name:"",quantityMilli:"1000",occurrences:1}]),null);
+ assert.match(periodDescription({kind:"unmatched",count:0},undefined,undefined),/Nenhuma venda de caixa localizada/);
+});

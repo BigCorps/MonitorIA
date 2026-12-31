@@ -23,11 +23,12 @@ import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
-import {loadRubiDailyReview,rubiDailyScope,rubiLocalDay} from "@/src/pdv-legal/rubi-daily-review-service";
-import {periodCategory,periodCategoryTitles} from "@/src/pdv-legal/rubi-daily-review";
+import {loadRubiDailyReview,loadRubiAttemptedItems,rubiDailyScope,rubiLocalDay} from "@/src/pdv-legal/rubi-daily-review-service";
+import {periodCategory,periodCategoryTitles,periodSelection,periodNavigation,periodHref,periodDescription} from "@/src/pdv-legal/rubi-daily-review";
 import {loadRubiReviewObservations} from "@/src/pdv-legal/rubi-observation-review-service";
 import {PdvSaleMedia} from "../../events/pdv-sale/sale-media";
 import saleStyles from "../../events/pdv-sale/sale-details.module.css";
+import detailStyles from "../../events/[eventId]/event-detail.module.css";
 import { loadStoredVisualResult } from "@/src/pdv-legal/visual-dashboard";
 
 export const dynamic = "force-dynamic";
@@ -43,9 +44,10 @@ function participantRoleLabel(role: string) {
 }
 
 export default async function SessionDetailPage({
-  params,
+  params,searchParams,
 }: {
   params: Params;
+  searchParams?: Promise<Record<string,string|string[]|undefined>>;
 }) {
   const user = await requireAuthenticatedUser();
   const organization = await getCurrentOrganization(user.id);
@@ -72,6 +74,78 @@ export default async function SessionDetailPage({
   const saleReference=review?.state==="report"&&fiscalCandidate?.factId?review.saleReferences.get(fiscalCandidate.factId):undefined;
   const visualReview=review?.state==="report"?review.visualReviews.get(session.id):undefined;
   const reviewTitle=review?review.state==="awaiting"?"Aguardando relatório diário":periodCategoryTitles[periodCategory(fiscalCandidate,saleReference,!!visualReview)]:null;
+  // The Rubi's fiscal-period view uses the event detail pattern; the
+  // existing generic session page remains untouched for other organizations.
+  if(reviewTitle&&review){
+    const selection=periodSelection(review.day??rubiLocalDay(new Date(session.startedAt)),(await searchParams)??{});
+    const navigation=review.state==="report"?periodNavigation(review,selection,session.id):null;
+    const listHref=periodHref({...selection,page:navigation?.page??selection.page});
+    const nav=()=> <nav className={detailStyles.eventNavigation} aria-label="Navegação entre períodos">
+      {navigation?.previous?<Link className={detailStyles.eventNavigationItem} href={periodHref({...selection,page:navigation.page},navigation.previous.w.id)}><span>← Período anterior</span><strong>{formatMonitoringDateTime(navigation.previous.w.started_at,session.timezone)}</strong></Link>:<span className={detailStyles.eventNavigationItem+" "+detailStyles.eventNavigationDisabled}><span>← Anterior</span><strong>Início da seleção</strong></span>}
+      <Link className={detailStyles.eventNavigationBack} href={listHref}>Ver todos os períodos</Link>
+      {navigation?.next?<Link className={detailStyles.eventNavigationItem+" "+detailStyles.eventNavigationNext} href={periodHref(selection,navigation.next.w.id)}><span>Próximo período →</span><strong>{formatMonitoringDateTime(navigation.next.w.started_at,session.timezone)}</strong></Link>:<span className={detailStyles.eventNavigationItem+" "+detailStyles.eventNavigationNext+" "+detailStyles.eventNavigationDisabled}><span>Próximo →</span><strong>Fim da seleção</strong></span>}
+    </nav>;
+    const attempted=review.state==="report"?await loadRubiAttemptedItems(user.id,organization.id,review.day!,fiscalCandidate):null;
+    const details=saleReference?.fiscalDetails;
+    const bought=details?.items?.filter(i=>Number(i.quantity)>Number(i.cancelledQuantity));
+    const cancelled=details?.items?.filter(i=>Number(i.cancelledQuantity)>0);
+    const quantity=(n:number)=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3}).format(n);
+    const money=(n:number)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(n);
+    const method={cash:"Dinheiro",pix:"Pix",debit:"Cartão de débito",credit:"Cartão de crédito",other:"Outro",unknown:"Não informado"} as const;
+    return <main className="dashboard-shell">
+      <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="sessions"/>
+      <section className="dashboard-content">
+        <div className={styles.detailHeader}><Link className={styles.backLink} href={listHref}>← Voltar aos períodos</Link>
+          <header className="dashboard-header"><div><span className="dashboard-eyebrow">PERÍODO · GERAL E CAIXA</span><h1>{reviewTitle}</h1><p>{formatMonitoringDateTime(session.startedAt,session.timezone)} · {formatMonitoringDuration(session.durationSeconds)}</p></div></header>
+        </div>
+        <DashboardSectionTabs group="monitoring" dailyFiscalReview/>
+        {nav()}
+        <section className={saleStyles.panel}>
+          <div className={saleStyles.sectionHeading}><h2>Conferência da visita</h2></div>
+          <p>{review.state==="awaiting"?"Aguardando as vendas do dia.":periodDescription(fiscalCandidate,saleReference,visualReview)}</p>
+          <div className={styles.summaryGrid}>
+            <div className={styles.summaryMetric}><span>Pessoas observadas</span><strong>{session.probablePeopleCount>0?"≈ "+session.probablePeopleCount:"—"}</strong></div>
+            <div className={styles.summaryMetric}><span>Produtos levados na visita</span><strong>Em revisão</strong></div>
+            <div className={styles.summaryMetric}><span>Vendidos no horário</span><strong>{saleReference?.sold??"—"}</strong></div>
+            <div className={styles.summaryMetric}><span>Encontrados no caixa</span><strong>{saleReference?.found??"—"}</strong></div>
+          </div>
+        </section>
+        <section className={saleStyles.panel}>
+          <div className={saleStyles.sectionHeading}><h2>Imagens e vídeos</h2></div>
+          {rubiSession?.state==="available"?<>
+            <p>{rubiSession.kind==="verified_visit"?"Vídeos da visita":"Trecho aproximado nas duas câmeras"}</p>
+            <PdvSaleMedia period images={[]} posterUrl={null} videos={[
+              {id:"geral",label:"Câmera Geral",url:rubiSession.generalPath},
+              {id:"caixa",label:"Câmera Caixa",url:rubiSession.checkoutPath}]}/>
+          </>:<p>Os dois vídeos ainda não estão disponíveis juntos. Confira os registros disponíveis abaixo.</p>}
+          <div className={styles.rubiEvidenceGrid}>{session.chapters.map(ch=><Link key={ch.id} className={styles.rubiEvidenceLink} href={"/dashboard/events/"+ch.eventId}>
+            {ch.thumbnailAssetId?<EventThumbnailImage assetId={ch.thumbnailAssetId} mediaGeometry={mediaGeometry} fallbackClassName={styles.fallbackLogo}/>:null}
+            <span>{formatMonitoringDateTime(ch.startedAt,session.timezone)}</span><strong>{ch.headline}</strong>
+            <span>Conferir acontecimento</span>
+          </Link>)}</div>
+        </section>
+        <section className={saleStyles.panel}>
+          <div className={saleStyles.sectionHeading}><h2>Venda registrada no horário</h2></div>
+          {fiscalCandidate?.kind==="sale"?<>
+            <p>Venda no mesmo horário, ainda em conferência com a visita.</p>
+            <h3>Produtos comprados</h3>
+            {bought?.length?<div className={saleStyles.itemList}>{bought.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.quantity)-Number(i.cancelledQuantity))} {i.unit}</span></div>)}</div>:<p>Lista de produtos indisponível.</p>}
+            <h3>Produtos cancelados</h3>
+            {cancelled?.length?<div className={saleStyles.itemList}>{cancelled.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.cancelledQuantity))} {i.unit}</span></div>)}</div>:<p>Cancelamentos por produto não informados pelo relatório.</p>}
+            <h3>Pagamento</h3>
+            {details?.payments?.length?<div className={saleStyles.itemList}>{details.payments.map(p=><div className={saleStyles.item} key={p.lineId}><strong>{p.label??method[p.method]}</strong><span>{money(Number(p.amount)-Number(p.change))}</span></div>)}</div>:<p>Forma de pagamento não disponível.</p>}
+            {saleReference?.totalAmount!=null?<p><strong>Total: {money(saleReference.totalAmount)}</strong></p>:null}
+          </>:fiscalCandidate?.kind==="cancelled"||fiscalCandidate?.kind==="pending"?<>
+            <h3>{fiscalCandidate.kind==="cancelled"?"Transação cancelada":"Transação pendente"}</h3>
+            <p>Itens da transação registrada no horário, sem confirmação de compra.</p>
+            {attempted?.length?<div className={saleStyles.itemList}>{attempted.map((i,n)=><div className={saleStyles.item} key={n}><strong>{i.name}</strong><span>{quantity(i.quantity)}</span></div>)}</div>:<p>Lista de produtos indisponível.</p>}
+            <p>Pagamento não confirmado.</p>
+          </>:<p>{review.state==="awaiting"?"Aguardando as vendas do dia.":"Nenhuma venda associada à visita até o momento."}</p>}
+        </section>
+        {nav()}
+      </section>
+    </main>;
+  }
   return (
     <main className="dashboard-shell">
       <DashboardSidebar
@@ -112,7 +186,7 @@ export default async function SessionDetailPage({
               <div className={styles.summaryMetric}><span>Encontrados na venda</span><strong>{saleReference.found??"—"}</strong></div>
               <div className={styles.summaryMetric}><span>Itens cancelados na venda</span><strong>{saleReference.cancelledUnits}</strong></div>
             </div></>:fiscalCandidate?.kind==="cancelled"?<p>Transação cancelada no intervalo. Confira se o produto foi devolvido ou retirado.</p>:fiscalCandidate?.kind==="pending"?<p>Transação pendente no intervalo.</p>:fiscalCandidate?.kind==="sale"?<p>Venda registrada no intervalo; análise da venda indisponível.</p>:null}
-          <p className={saleStyles.caution}>{review?.state==="awaiting"?"A classificação depende do relatório diário que chega após as 00h01.": "A visita ainda aguarda conciliação individual. O resultado da venda no horário não comprova a quantidade levada por esta pessoa; ausência de correspondência não significa ausência de compra."}</p></section>:null}
+          <p >{review?.state==="awaiting"?"A classificação depende do relatório diário que chega após as 00h01.": "A visita ainda aguarda conciliação individual. O resultado da venda no horário não comprova a quantidade levada por esta pessoa; ausência de correspondência não significa ausência de compra."}</p></section>:null}
         {pdv ? <PdvSessionEvidence organizationId={organization.id} sessionId={sessionId}
           cameraId={pdv.cameraId} zoneId={pdv.zoneId} branchId={pdv.branchId} terminalId={pdv.terminalId}
           storedResult={visualResult} reason={pdv.coverage.reason} gapCount={pdv.coverage.gaps.length} clips={pdv.clips} /> : null}
@@ -122,7 +196,7 @@ export default async function SessionDetailPage({
           {rubiSession.state==="available" ? <>
             <p>{formatMonitoringDateTime(new Date(rubiSession.startMs).toISOString(),session.timezone)} a {" "}
               {formatMonitoringDateTime(new Date(rubiSession.endMs).toISOString(),session.timezone)}</p>
-            <p className={saleStyles.caution}>{rubiSession.kind==="verified_visit"
+            <p >{rubiSession.kind==="verified_visit"
               ? "Origem e intervalo do par verificados. O vínculo fiscal e as quantidades permanecem em revisão."
               : "Gravações aproximadas do período, para conferência. Os limites de entrada e saída e o sincronismo ainda não estão comprovados."}
               {" "}A falta de vínculo não comprova ausência de pagamento.</p>
@@ -130,12 +204,12 @@ export default async function SessionDetailPage({
               {id:"geral",label:"Câmera Geral",url:rubiSession.generalPath},
               {id:"caixa",label:"Câmera Caixa",url:rubiSession.checkoutPath},
             ]}/>
-          </> : <p className={saleStyles.caution}>Os vídeos da Geral e do Caixa estão aguardando montagem ou conferência de disponibilidade. Esta situação não confirma compra ou falta de pagamento.</p>}
+          </> : <p >Os vídeos da Geral e do Caixa estão aguardando montagem ou conferência de disponibilidade. Esta situação não confirma compra ou falta de pagamento.</p>}
         </section> : null}
 
         {rubiObservations.length || rubiSession ? <section className={styles.timelineCard} aria-label="Observações da câmera Geral">
           <div className={styles.sectionHeading}><div><h2>Observações da câmera Geral</h2></div></div>
-          <p className={saleStyles.caution}>Trechos analisados localmente, em revisão. Não representam visitas completas, quantidades de produtos ou confirmação de pagamento.</p>
+          <p >Trechos analisados localmente, em revisão. Não representam visitas completas, quantidades de produtos ou confirmação de pagamento.</p>
           <div className={styles.outcomeList}>
             {!rubiObservations.length ? <p>As observações locais deste período ainda não estão disponíveis para conferência.</p> : null}
             {rubiObservations.map(observation=><div className={styles.outcome} key={observation.eventId}>

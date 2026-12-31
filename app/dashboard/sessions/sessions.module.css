@@ -595,3 +595,11 @@
 .meta>span[data-state="compatible"]{color:#126956;background:#eaf7f1}
 .meta>span[data-state="difference"],.meta>span[data-state="visual"]{color:#9d3434;background:#fff1f1}
 .meta>span[data-state="cancelled"],.meta>span[data-state="pending"]{color:#8a5b0c;background:#fff7e5}
+
+.rubiEvidenceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:16px}
+.rubiEvidenceLink{display:grid;gap:6px;align-content:start;padding:10px;border:1px solid #dfe6ee;border-radius:10px;color:#315268;text-decoration:none;overflow:hidden;font-size:12px}
+.rubiEvidenceLink img{width:100%;height:auto;max-height:180px;object-fit:contain}
+.rubiEvidenceLink strong{font-size:13px}
+.rubiFilterForm{grid-template-columns:repeat(4,minmax(0,1fr)) auto auto!important}
+@media(max-width:850px){.rubiFilterForm{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media(max-width:460px){.rubiFilterForm{grid-template-columns:1fr!important}}

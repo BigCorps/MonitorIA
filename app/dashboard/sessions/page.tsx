@@ -126,7 +126,7 @@ export default async function SessionsPage({
   if(rubiDailyScope(organization.id))return <main className="dashboard-shell">
     <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="sessions"/>
     <section className="dashboard-content">
-      <header className="dashboard-header"><div><span className="dashboard-eyebrow">PERÍODOS · {organization.name.toUpperCase()}</span><h1>Conferência de visitas</h1><p>Confronte as gravações da Geral e do Caixa com o relatório diário de vendas.</p></div><Link className="panel-primary-action" href="/dashboard/events?stream=sales">Ver vendas</Link></header>
+      <header className="dashboard-header"><div><span className="dashboard-eyebrow">PERÍODOS · {organization.name.toUpperCase()}</span><h1>Períodos</h1><p>Confira as visitas, os produtos e os vídeos da Geral e do Caixa.</p></div><Link className="panel-primary-action" href="/dashboard/events?stream=sales">Ver vendas</Link></header>
       <DashboardSectionTabs group="monitoring" dailyFiscalReview/>
       <RubiDailyPeriods principal={user.id} org={organization.id} query={rawParams}/>
     </section>
