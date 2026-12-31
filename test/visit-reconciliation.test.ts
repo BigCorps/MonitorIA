@@ -4,7 +4,12 @@ import {planVisitDay, type VisitInputs} from "../src/lib/visit-day";
 import type {EntranceSession} from "../src/lib/visit-journeys";
 import type {GoodsReview} from "../src/lib/visit-goods";
 import {normalizeOniiDailyRows} from "../src/pdv/onii-daily-snapshot";
-import {oniiVisitRevision,reviewOniiVisits,type VisitSettlement} from "../src/pdv/visit-reconciliation";
+import {runPrivateVisitReview} from "../src/pdv/visit-private-review";
+import {projectModuleSale} from "../src/lib/pdv-module-sales";
+import {localMonitoringSale} from "../src/pdv/local-monitoring-sale";
+import {rubiFiscalAnchor} from "../src/pdv-legal/rubi-panel-association";
+import {touchPayVisitSnapshot,linvixVisitSnapshot,moduleVisitSnapshot} from "../src/pdv/visit-report-adapters";
+import {oniiVisitRevision,reviewOniiVisits,type VisitSettlement,visitFiscalRevision,reviewFiscalVisits,type VisitFiscalSnapshot} from "../src/pdv/visit-reconciliation";
 
 const headers=["Data / Hora (GMT -3)","ID Transação","Status","Loja","Item","Cód. de Barras","Qtd",
   "Preço Un.","Total Item","Total Carrinho","Total Pago","Crédito Pré-pago","Demais formas de pagto.",
@@ -184,4 +189,157 @@ test("a product seen before the exit chapter cannot be projected to the doorway"
   assert.equal(check().state,"compatible");
   assert.equal(check({...g,movements:g.movements.map(u=>({...u,last:[{...u.last[0],atMs:main.fromMs+4000}]}))}).reason,
     "unverified_exit");
+});
+
+const period={fromMs:start,toMs:end};
+const declared={saleId:"confirmed",paymentStatus:"confirmed",transactionAt:"confirmed",netQuantity:"confirmed",
+  itemLines:"confirmed",itemCancellation:"confirmed",reversal:"confirmed"} as const;
+const binding={...site,bindingRevision:"cfg",validUntilMs:end+5000,
+  source:{...fiscal,provider:"module",timeZone:"America/Sao_Paulo"}};
+const transaction={identity:"opaque",revision:"1",atMs:main.fromMs+30000,outcome:"paid" as const,observed:declared,
+  paidQuantityMilli:"1000",attemptedQuantityMilli:"2000",itemCancellationObserved:true,
+  items:[{sku:"001",quantityMilli:"2000",cancelledMilli:"1000",occurrences:1}]};
+const ledger:VisitFiscalSnapshot={...binding,version:1,day:period,completeLedger:true,transactions:[transaction],
+  declared,observed:declared};
+
+function fiscalCheck(snapshot:VisitFiscalSnapshot,planSnapshot=snapshot,skus=["001","001"],
+  report?:Parameters<typeof runPrivateVisitReview>[2]){
+  const source=planSnapshot.source;
+  const config={...site,...source,mode:"compare" as const,revision:"cfg",validFromMs:start,
+    validUntilMs:end+5000,entrance,checkout};
+  const grants=[{...grant,...entrance,role:"entrance" as const,fiscal:null},
+    {...grant,...checkout,role:"checkout" as const,fiscal:source}];
+  const d=planVisitDay(config,grants,period,visitFiscalRevision(planSnapshot),end+2000);
+  assert.equal(d.mode,"compare");
+  const scope=d.plan.scope;
+  const {batch:b,review,f}=fixture();
+  const video={entrance:{...b.video.entrance,scope},checkout:{...b.video.checkout,scope}};
+  const batch={video,entrance:{...b.entrance,scope},checkout:{...b.checkout,scope}};
+  const g=review(skus);
+  const reviews=[{...g,scope,movements:g.movements.map(m=>({...m,
+    take:m.take.map(x=>({...x,feed:video[x.feed.role]})),last:m.last.map(x=>({...x,feed:video[x.feed.role]}))}))}];
+  const settlement={...f,scope,closure:{...f.closure,scope},snapshot,links:[{...f.links[0],transactionKeys:
+    snapshot.transactions.filter(t=>t.atMs>=main.fromMs&&t.atMs<main.toMs).map(t=>t.identity)}]};
+  const res=report ? runPrivateVisitReview(config,grants,report,active=>{
+    assert.equal(active.plan.policy.customerVisible,false);
+    assert.equal(active.plan.scope.assessmentKey,scope.assessmentKey);
+    return {batch,reviews,settlement};
+  },end+2000):reviewFiscalVisits(d,batch,reviews,settlement);
+  if(res.state!=="review_only")return {state:res.state,reason:"reason" in res?res.reason:null};
+  const first=res.results[0];
+  return {...first,reason:"reason" in first?first.reason:null};
+}
+
+test("qualified modules share the private visit engine with separately confirmed line cancellations",()=>{
+  const r=fiscalCheck(ledger);
+  assert.equal(r.state,"review");
+  assert.equal(r.reason,"more_units_observed");
+  assert.ok("excess" in r && r.excess===1 && r.paidUnits===1 && r.cancelledUnits===1);
+  assert.equal(fiscalCheck(ledger,ledger,["001"]).state,"compatible");
+  for(const change of [{itemCancellationObserved:false},{paidQuantityMilli:"2000"},
+    {observed:{...declared,itemCancellation:"missing" as const}},
+    {items:[{...transaction.items[0],cancelledMilli:"500"}]}])
+    assert.equal(fiscalCheck({...ledger,transactions:[{...transaction,...change}]}).state,"hold");
+  for(const outcome of ["cancelled","reversed","pending","unknown"] as const) {
+    const t={...transaction,outcome,items:[],itemCancellationObserved:null,paidQuantityMilli:null};
+    const result=fiscalCheck({...ledger,transactions:[t]});
+    assert.equal(result.reason,outcome==="cancelled"?"cancelled_only":outcome==="reversed"?"reversed_only":"payment_unsettled");
+  }
+  assert.equal(fiscalCheck({...ledger,transactions:[{...transaction,outcome:"reversed",paidQuantityMilli:null,
+    observed:{...declared,reversal:"missing"}}]}).state,"hold");
+});
+
+test("no match requires a closed, trusted full day and a unique source revision",()=>{
+  const outside={...transaction,atMs:main.toMs};
+  const s={...ledger,transactions:[outside]};
+  assert.equal(fiscalCheck(s).reason,"no_compatible_sale");
+  for(const change of [{completeLedger:false},{validUntilMs:end+2000},{transactions:[]},{transactions:[outside,outside]},
+    {transactions:[{...outside,atMs:end}]},{observed:{...declared,paymentStatus:"unverified" as const}}])
+    assert.equal(fiscalCheck({...s,...change}).state,"hold");
+  assert.equal(fiscalCheck({...s,transactions:[{...outside,revision:"2"}]},s).reason,"source_revision_changed");
+  for(const change of [{siteId:"other"},{bindingRevision:"other"},{source:{...s.source,moduleId:"other"}},
+    {source:{...s.source,provider:"other"}},{source:{...s.source,terminalId:"2"}}])
+    assert.throws(()=>fiscalCheck({...s,...change},s),/source_mismatch/);
+});
+
+test("TouchPay audit fixture preserves isolated accounts and leaves unverified status pending",()=>{
+  const point={id:1,machineBoxId:12};
+  const b={...binding,source:{...binding.source,provider:"touchpay"},qualification:null,
+    account:{id:"audit-account",siteId:site.siteId,revision:"1",point}};
+  const sale={uuid:"fe09b823-379d-48ec-abf4-6abcd0045678",transactionAt:new Date(main.fromMs+5000).toISOString(),
+    paymentAmountCents:123,pointOfSaleId:1,items:[{productId:1,quantity:1,priceCents:123,productDescription:"private"}]};
+  const audit={day:"2026-10-22",pointOfSaleId:1,totalCents:123,lineCount:1,unitCount:1,sales:[sale]};
+  const read={connectionId:b.account.id,revision:b.account.revision,point,audit};
+  const s=touchPayVisitSnapshot(b,read,end+500);
+  assert.equal(s.transactions[0].outcome,"unknown");
+  assert.equal(s.transactions[0].itemCancellationObserved,null);
+  assert.equal(s.observed.paymentCompletedAt,undefined);
+  assert.equal(fiscalCheck(s).state,"hold");
+  assert.doesNotMatch(JSON.stringify(s),/private|fe09b823|audit-account/);
+  const other={...point,machineBoxId:13};
+  const diff=touchPayVisitSnapshot({...b,account:{...b.account,point:other}},{...read,point:other},end+500);
+  assert.notEqual(diff.transactions[0].identity,s.transactions[0].identity);
+  for(const change of [{point:other},{connectionId:"other"},{revision:"2"},{audit:{...audit,sales:[]}},
+    {audit:{...audit,sales:[sale,sale]}},{audit:{...audit,totalCents:124}},{audit:{...audit,day:"2026-10-21"}}])
+    assert.throws(()=>touchPayVisitSnapshot(b,{...read,...change},end+500),/report_unavailable/);
+  assert.throws(()=>touchPayVisitSnapshot(b,read,b.validUntilMs),/report_unavailable/);
+  const approved={...b,qualification:{approvedSalesOnly:true,completeLedger:true}};
+  const qualified=touchPayVisitSnapshot(approved,read,end+500);
+  assert.equal(fiscalCheck(qualified,qualified,["1","1"],{kind:"touchpay",binding:approved,read}).reason,"more_units_observed");
+  const config={...site,...approved.source,mode:"compare" as const,revision:"cfg",validFromMs:start,validUntilMs:end+5000,entrance,checkout};
+  const never=()=>{throw Error("evidence_must_not_be_read");};
+  assert.equal(runPrivateVisitReview(config,[],{kind:"touchpay",binding:approved,read},never,end+100).state,"off");
+  const grants=[{...grant,...entrance,role:"entrance" as const,fiscal:null},
+    {...grant,...checkout,role:"checkout" as const,fiscal:approved.source}];
+  assert.equal(runPrivateVisitReview(config,grants,{kind:"touchpay",binding:b,read},never,end+100).state,"hold");
+  assert.throws(()=>runPrivateVisitReview({...config,siteId:"other"},grants,{kind:"touchpay",binding:b,read},never,end+100),/source_mismatch/);
+  assert.equal(qualified.declared.reversal,"missing");
+});
+
+test("Linvix qualifies only verified terminals, no inferred cancellation, no counting measures",()=>{
+  const b={...binding,source:{...binding.source,provider:"linvix"},terminalAndPaymentTimeVerified:true,
+    qualification:{approvedSalesOnly:true,completeLedger:true}};
+  const report=(unit:string)=>({version:1 as const,localDate:"2026-10-22",lines:1,unitsMilli:2000,totalCents:222,
+    sales:[{sourceSaleId:"42",paymentCompletionAt:new Date(main.fromMs+5000).toISOString(),unitsMilli:2000,totalCents:222,
+      fiscalDetails:{version:1 as const,items:[{lineId:"1",productCode:"001",name:"private",unit,quantity:"2.000",
+        cancelledQuantity:"0.000",unitPrice:"1.1100",totalAmount:"2.22",discount:"0.00",recordedAt:null,cancelledAt:null}]}}]});
+  const s=linvixVisitSnapshot(b,report("UN"),end+300);
+  assert.equal(fiscalCheck(s,s,undefined,{kind:"linvix",binding:b,read:report("UN")}).state,"compatible");
+  assert.equal(s.observed.itemCancellation,"missing");
+  assert.equal(fiscalCheck(linvixVisitSnapshot(b,report("KG"),end+300)).state,"hold");
+  assert.throws(()=>linvixVisitSnapshot({...b,terminalAndPaymentTimeVerified:false},report("UN"),end+300));
+  assert.throws(()=>linvixVisitSnapshot(b,{...report("UN"),unitsMilli:1},end+300));
+});
+
+test("authorized module receipt feeds both the private review and the exact signed-panel anchor",()=>{
+  const source={...binding.source,provider:"syndata"};
+  const b={...binding,source,cameraId:checkout.cameraId,zoneId:"counter-zone",
+    qualification:{approvedSalesOnly:false,completeLedger:true}};
+  const {moduleId,branchCode,terminalId,provider}=source;
+  const row={module_id:moduleId,sale_id:"127",terminal_id:terminalId,revision:5,
+    receipt:{source:provider,branchCode,terminalId,saleId:"127",receivedAt:new Date(transaction.atMs).toISOString(),
+      openedAt:null,hasPaymentRecord:true,isReversed:false,registeredUnits:"1.000",cancelledUnits:"1.000",
+      totalAmount:"1.00",fiscalDetails:{version:1,items:[{lineId:"1",productCode:"001",name:"private",unit:"UN",
+        quantity:"2.000",cancelledQuantity:"1.000",unitPrice:"1.0000",totalAmount:"1.00",discount:"0.00",
+        recordedAt:null,cancelledAt:null}]}}};
+  const sale=projectModuleSale({id:moduleId,provider,branch_code:branchCode},row,
+    [{module_id:moduleId,terminal_id:terminalId,camera_id:b.cameraId,zone_id:b.zoneId}]);
+  assert.ok(sale);
+  const read={...site,day:period,total:1,limited:false,sales:[sale]};
+  const s=moduleVisitSnapshot(b,read,end+10);
+  const result=fiscalCheck(s,s,undefined,{kind:"module",binding:b,read});
+  assert.equal(result.reason,"more_units_observed");
+  assert.ok("cancelledUnits" in result && result.cancelledUnits===1);
+  assert.throws(()=>moduleVisitSnapshot(b,{...read,limited:true},end+10));
+  assert.throws(()=>moduleVisitSnapshot({...b,zoneId:"neighbor"},read,end+10));
+  const detail=localMonitoringSale(sale,"Caixa");
+  assert.ok(detail);
+  const panel={...site,provider,moduleId,branchCode,terminalId,zoneId:b.zoneId,zonePolygonHash:"0".repeat(64),cameras:[
+    {agentId:entrance.agentId,profileId:entrance.profileRevision,planCode:"standard"},
+    {agentId:checkout.agentId,profileId:checkout.profileRevision,planCode:"intensive"}] as const};
+  const anchor=rubiFiscalAnchor(site.organizationId,detail,panel,b.cameraId);
+  assert.ok(anchor);
+  assert.notEqual(anchor.revision,rubiFiscalAnchor(site.organizationId,{...detail,localRevision:6},panel,b.cameraId)?.revision);
+  assert.equal(rubiFiscalAnchor(site.organizationId,detail,panel,"neighbor"),null);
+  assert.doesNotMatch(JSON.stringify({result,anchor}),/private|syndata:/);
 });

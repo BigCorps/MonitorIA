@@ -106,7 +106,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
   label:labels[index]??("Imagem "+(index+1)),
  }));
  const onii=sale.localReceipt?.provider==="onii";
- const rubiPair=onii?await loadRubiPanelPair(user.id,org.id,sale):null;
+ const rubiPair=sale.localReceipt?await loadRubiPanelPair(user.id,org.id,sale):null;
  const fiscalVideos=visual?.videos??[];
  const contextVideos=onii?await loadOniiContextVideos(org.id,sale,fiscalVideos):[];
  const videos:PdvMediaClip[]=[...fiscalVideos,...contextVideos].map((video,index)=>{
@@ -184,7 +184,10 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
     </p>:null}
    </section>
 
-   {rubiPair?<section className={styles.panel} aria-label="Conferência privada das duas câmeras">
+   {rubiPair?.kind==="unavailable"?<section className={styles.panel} aria-label="Visita indisponível">
+    <h2>Visita indisponível</h2>
+    <p>Ainda não foi possível verificar o percurso completo entre a entrada e a saída. Confira os registros da venda acima.</p>
+   </section>:rubiPair?<section className={styles.panel} aria-label="Conferência privada das duas câmeras">
     <div className={styles.sectionHeading}><div><h2>{rubiPair.kind==="approximate_window"?"Prévia aproximada das duas câmeras":"Visita com origem e intervalo verificados"}</h2></div></div>
     <p>{fmt(new Date(rubiPair.startMs).toISOString())} a {fmt(new Date(rubiPair.endMs).toISOString())}</p>
     <p className={styles.caution}>{rubiPair.kind==="approximate_window"

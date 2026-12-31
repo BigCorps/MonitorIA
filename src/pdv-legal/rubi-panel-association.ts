@@ -17,17 +17,19 @@ function canonical(v:unknown):unknown{
 export type FiscalAnchor=Readonly<{lookup:string;revision:string;atMs:number}>;
 export function rubiFiscalAnchor(org:string,sale:PdvMonitoringSale,b:RubiBindings,checkout:string):FiscalAnchor|null{
  try{
-  const r=sale.localReceipt;
-  if(org!==b.organizationId||!UUID.test(org)||r?.provider!=="onii"||r.moduleId!==b.moduleId||
-   !/^[0-9a-f]{24}$/.test(r.saleId)||sale.key!==["onii",r.moduleId,r.saleId].join(":")||
+  const r=sale.localReceipt,legacy=b.provider===undefined;
+  if(!legacy&&(typeof sale.localRevision!=="number"||!Number.isSafeInteger(sale.localRevision)||sale.localRevision<1))return null;
+  if(org!==b.organizationId||!UUID.test(org)||!r||r.provider!==(legacy?"onii":b.provider)||r.moduleId!==b.moduleId||
+   !(legacy?/^[0-9a-f]{24}$/:/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/).test(r.saleId)||
+   sale.key!==[r.provider,r.moduleId,r.saleId].map(encodeURIComponent).join(":")||
    sale.cameraId!==checkout||sale.zoneId!==b.zoneId||sale.branchCode!==b.branchCode||sale.terminalId!==b.terminalId)return null;
   const atMs=Date.parse(sale.receivedAt);
   if(!Number.isSafeInteger(atMs)||atMs<=0||![sale.registeredUnits,sale.cancelledUnits,sale.totalAmount].every(finite))return null;
-  const lookup=hash(domain+JSON.stringify([org,b.siteId,r.moduleId,b.branchCode,b.terminalId,r.saleId]));
+  const lookup=hash(domain+JSON.stringify([org,b.siteId,r.moduleId,b.branchCode,b.terminalId,r.saleId,...(legacy?[]:[r.provider])]));
   // Bind the fiscal revision, not the visit identity; a corrected report must
   // obtain a newly signed mapping. Never serialize the underlying details.
   const encoded=JSON.stringify(canonical([sale.receivedAt,sale.openedAt,sale.registeredUnits,sale.cancelledUnits,
-   sale.totalAmount,sale.hasItemCancellation,sale.hasPaymentRecord??null,sale.isReversed??null,sale.fiscalDetails??null]));
+   sale.totalAmount,sale.hasItemCancellation,sale.hasPaymentRecord??null,sale.isReversed??null,sale.fiscalDetails??null,...(legacy?[]:[sale.localRevision])]));
   if(Buffer.byteLength(encoded)>512*1024)return null;
   return {lookup,revision:hash(domain+lookup+"\0"+encoded),atMs};
  }catch{return null;}

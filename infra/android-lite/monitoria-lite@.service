@@ -1,0 +1,46 @@
+[Unit]
+Description=MonitorIA Android Lite ingress (%i)
+Requires=monitoria-cloud-network-%i.service
+After=monitoria-cloud-network-%i.service network-online.target
+PartOf=monitoria-cloud-%i.target
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=simple
+DynamicUser=yes
+NetworkNamespacePath=/run/netns/mc-%i
+BindReadOnlyPaths=/etc/monitoria-cloud/%i/hosts:/etc/hosts /etc/monitoria-cloud/%i/resolv.conf:/etc/resolv.conf
+LoadCredential=gateway.json:/etc/monitoria-lite/%i/gateway.json
+LoadCredential=fullchain.pem:/etc/monitoria-lite/%i/fullchain.pem
+LoadCredential=privkey.pem:/etc/monitoria-lite/%i/privkey.pem
+ExecStart=/usr/bin/python3 -sEB /opt/monitoria-lite/gateway.py %i
+UMask=0077
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+MemoryMax=192M
+TasksMax=32
+LimitNOFILE=128
+LimitCORE=0
+
+[Install]
+WantedBy=monitoria-cloud-%i.target

@@ -13,6 +13,9 @@ const valid=(b:unknown):b is string=>typeof b==="string"&&ID.test(b)&&b.toLowerC
 const int=(b:unknown):b is number=>Number.isSafeInteger(b);
 const same=(a:CatalogSlot,b:CatalogSlot)=>a.visitRef===b.visitRef&&a.viewVersion===b.viewVersion;
 export type RubiBindings=Readonly<{
+ // Absent only on the legacy Onii pilot. Explicit profiles have a separate
+ // signed namespace even for that same provider and module.
+ provider?:string;
  organizationId:string;siteId:string;moduleId:string;branchCode:string;terminalId:string;zoneId:string;zonePolygonHash:string;
  cameras:readonly [Readonly<{agentId:string;profileId:string;planCode:string}>,Readonly<{agentId:string;profileId:string;planCode:"intensive"}>];
 }>;
@@ -23,9 +26,11 @@ export function authorityScopeDigest(scope:readonly VisitScope[],bindings:RubiBi
  ok([bindings.organizationId,bindings.siteId,bindings.moduleId,bindings.zoneId].every(v=>UUID.test(v))&&sha(bindings.zonePolygonHash)&&
   /^[a-z0-9][a-z0-9_-]{0,29}$/.test(bindings.branchCode)&&/^[1-9]\d{0,9}$/.test(bindings.terminalId)&&
   bindings.cameras.length===2&&bindings.cameras.every(b=>UUID.test(b.agentId)&&UUID.test(b.profileId)&&valid(b.planCode))&&bindings.cameras[1].planCode==="intensive");
+ const provider=bindings.provider;
+ ok(provider===undefined||typeof provider==="string"&&/^[a-z][a-z0-9_-]{0,39}$/.test(provider));
  return hash("rubi-authority-scope-v1\0"+JSON.stringify([
   scope.map(s=>fields.map(k=>s[k])),bindings.organizationId,bindings.siteId,bindings.moduleId,bindings.branchCode,bindings.terminalId,bindings.zoneId,bindings.zonePolygonHash,
-  bindings.cameras.map(c=>[c.agentId,c.profileId,c.planCode])
+  bindings.cameras.map(c=>[c.agentId,c.profileId,c.planCode]),...(provider===undefined?[]:[provider])
  ]));
 }
 type ProofAngle=Readonly<{camera:string;clipBinding:string;sourceManifestSha256:string;frameEvidenceSha256:string;anchorSha256:string;
