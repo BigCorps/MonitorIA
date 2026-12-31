@@ -15,8 +15,9 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
   const c=rubiPanelConfig();if(!c)return [];
   const b=c.config.bindings,camera=c.config.scope[0].camera;
   if(org!==b.organizationId||session.siteId!==b.siteId||session.cameraId!==camera||session.chapters.length===0||session.chapters.length>LIMIT)return [];
-  const signal=AbortSignal.timeout(12000);
-  if(!await rubiLivePrincipal(org)(principal,signal))return [];
+  const pending=(reason:string):ReviewObservation[]=>{console.warn("rubi_period_observation_pending",reason);return [];};
+  const signal=AbortSignal.timeout(18000);
+  if(!await rubiLivePrincipal(org)(principal,signal))return pending("principal");
   const eventIds=[...new Set(session.chapters.map(x=>x.eventId))];
   if(eventIds.length!==session.chapters.length)return [];
   const user=await createClient();
@@ -26,7 +27,7 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
    .eq("organization_id",org).eq("site_id",b.siteId).eq("camera_id",camera)
    .eq("profile_id",b.cameras[0].profileId).eq("operational_session_id",session.id)
    .in("id",eventIds).is("deleted_at",null).gt("expires_at",now).limit(LIMIT+1).abortSignal(signal);
-  if(signal.aborted||events.error||!events.data||!events.data.length||events.data.length>LIMIT)return [];
+  if(signal.aborted||events.error||!events.data||!events.data.length||events.data.length>LIMIT)return pending("events");
   const rows=events.data.filter(e=>typeof e.analysis_job_id==="string"&&typeof e.ended_at==="string"&&Number.isFinite(Date.parse(e.started_at)));
   const jobIds=[...new Set(rows.map(e=>e.analysis_job_id))];
   if(!jobIds.length||jobIds.length!==rows.length)return [];
@@ -37,7 +38,7 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
    .select("analysis_job_id,agent_event_id,capture_session_id,started_at,ended_at,profile_revision:ordinary_result->>profileRevision,result_agent_event_id:ordinary_result->>eventId")
    .eq("organization_id",org).eq("camera_id",camera).eq("source_agent_id",b.cameras[0].agentId)
    .eq("status","completed").in("analysis_job_id",jobIds).limit(LIMIT+1).abortSignal(signal);
-  if(signal.aborted||ing.error||!ing.data||ing.data.length>LIMIT)return [];
+  if(signal.aborted||ing.error||!ing.data||ing.data.length>LIMIT)return pending("ingestion");
   const ingRows=ing.data;
   const scope:ReviewScope={scopeDigest:c.scopeDigest,organizationId:org,cameraId:camera,secondCameraId:c.config.scope[1].camera,profileId:b.cameras[0].profileId};
   const candidates=rows.flatMap(row=>{
@@ -53,12 +54,12 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
     profileRevision:v.profile_revision,resultAgentEventId:v.result_agent_event_id,startedAt:v.started_at,endedAt:v.ended_at};
    const key=reviewObservationKey(scope,e,i);return key?[{key,e,i}]:[];
   });
-  if(!candidates.length||signal.aborted)return [];
+  if(!candidates.length||signal.aborted)return pending("tuple");
   // The current entitlement must cover the earliest candidate. All subsequent
   // candidates have real start/end times <= the parser's current clock.
   const first=Math.min(...candidates.map(v=>Date.parse(v.e.startedAt)));
-  if(!await rubiLiveCaptureScope(c.config.scope,b,first,signal))return [];
-  const storage=openRubiObservationStore(c.config.catalog,signal);if(!storage)return [];
+  if(!await rubiLiveCaptureScope(c.config.scope,b,first,signal))return pending("live_scope");
+  const storage=openRubiObservationStore(c.config.catalog,signal);if(!storage)return pending("storage_config");
   try{
    const result:ReviewObservation[]=[];
    // 4 parallel exact GETs, bounded, no prefix listing and no retries.
@@ -68,7 +69,7 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
     }));
     for(const row of batch)if(row)result.push(row);
    }
-   if(signal.aborted||!result.length||!await rubiLivePrincipal(org)(principal,signal))return [];
+   if(signal.aborted||!result.length||!await rubiLivePrincipal(org)(principal,signal))return pending("storage_or_parse");
    return result.sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
   }finally{storage.close();}
  }catch{return [];}
