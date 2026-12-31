@@ -1,10 +1,11 @@
 import Link from "next/link";
 import {loadRubiDailyReview,RUBI_ZONE} from "@/src/pdv-legal/rubi-daily-review-service";
-import {peopleByHour,periodTitle,periodDescription,periodSelection,periodRows,periodHref,hourOf,reviewOptions,fiscalOptions,PERIOD_PAGE_SIZE} from "@/src/pdv-legal/rubi-daily-review";
+import {peopleByHour,periodTitle,periodDescription,periodSelection,periodRows,periodHref,hourOf,reviewOptions,fiscalOptions,PERIOD_PAGE_SIZE,dailyPeriodOrdinals,periodSummaryMetrics} from "@/src/pdv-legal/rubi-daily-review";
 import {paginationWindow} from "@/src/lib/pagination";
 import {formatMonitoringDateTime,formatMonitoringDuration} from "@/src/lib/monitoring-display";
 import eventStyles from "../events/events.module.css";
-import {EventThumbnailImage} from "../events/event-thumbnail";
+import {PeriodCard} from "./period-card";
+import {loadRubiPeriodCardMedia} from "@/src/pdv-legal/rubi-period-card-media";
 import chartStyles from "../avisos/relatorios/reports.module.css";
 import reportStyles from "../avisos/avisos.module.css";
 import styles from "./sessions.module.css";
@@ -25,6 +26,9 @@ export async function RubiDailyPeriods({principal,org,query}:{principal:string;o
  const limit=PERIOD_PAGE_SIZE,totalPages=Math.max(1,Math.ceil(filtered.length/limit)),page=Math.min(totalPages,selection.page);
  const href=(nextPage=1,nextHour=hour)=>periodHref({...selection,page:nextPage,hour:nextHour});
  const numbered=paginationWindow(page,totalPages,5);
+ const pageRows=filtered.slice((page-1)*limit,page*limit);
+ const previews=await loadRubiPeriodCardMedia(principal,org,pageRows.map(row=>row.w));
+ const ordinals=dailyPeriodOrdinals(rows);
  return <>
   {hasReport?<section className={reportStyles.card} style={{padding:"12px 16px",minWidth:0}}>
    <div className={eventStyles.chartHeader}><div className={eventStyles.chartHeading}><h2 style={{fontSize:16,margin:"0 0 4px"}}>Pessoas observadas por horário</h2><p style={{fontSize:12,margin:0}}>{dateLabel(day)} · do horário mais recente ao mais antigo</p></div>
@@ -45,16 +49,17 @@ export async function RubiDailyPeriods({principal,org,query}:{principal:string;o
    </form>
   </details>
   {hasReport?<><div className={styles.resultHeading}><div><span>RESULTADOS</span><h2>{filtered.length} períodos para conferência</h2></div><small>Página {page} de {totalPages}</small></div>
-   <div className={styles.list}>{filtered.slice((page-1)*limit,page*limit).map(({w,candidate,sale,visual,category})=>{
-    const n=w.probable_people_count;
-    const title=periodTitle(category);
-    return <Link key={w.id} href={periodHref({...selection,page},w.id)} className={styles.card} prefetch={false}>
-     <div className={styles.thumbnail}>{w.thumbnail_asset_id?<EventThumbnailImage assetId={w.thumbnail_asset_id} mediaGeometry={mediaGeometry} fallbackClassName={styles.fallbackLogo}/>:<img className={styles.fallbackLogo} src="/favicon.svg" alt=""/>}</div>
-     <div className={styles.cardBody}><div className={styles.cardHeading}><div><span>Rubi · Geral e Caixa</span><h2>{title}</h2></div><time>{formatMonitoringDateTime(w.started_at,RUBI_ZONE)}</time></div>
-      <p>{periodDescription(candidate,sale,visual)}</p>
-      {sale?<div className={styles.meta}>{sale.sold!==null?<span>Vendidos: {sale.sold}</span>:null}{sale.found!==null?<span>Encontrados no caixa: {sale.found}</span>:null}{sale.itemCancellation?<span>Cancelados no caixa: {sale.cancelledUnits}</span>:null}</div>:null}
-      <div className={styles.meta}><span data-state={category}>Revisar visita</span><span>{typeof n==="number"&&n>0?"≈ "+n+(n===1?" pessoa":" pessoas"):"Pessoas: não estimado"}</span><span>{formatMonitoringDuration(Math.max(0,(Date.parse(w.ended_at)-Date.parse(w.started_at))/1000))}</span><span>{w.chapter_count} registros visuais</span><span>Ver evidências</span></div>
-     </div></Link>;
+   <div className={styles.list}>{pageRows.map(({w,candidate,sale,visual,category})=>{
+    const n=w.probable_people_count,pair=previews.get(w.id);
+    return <PeriodCard key={w.id} href={periodHref({...selection,page},w.id)}
+     title={periodTitle(category)} identity={"Período #"+ordinals.get(w.id)} location="Rubi"
+     time={formatMonitoringDateTime(w.started_at,RUBI_ZONE)} description={periodDescription(candidate,sale,visual)} state={category}
+     metrics={[...periodSummaryMetrics(sale),typeof n==="number"&&n>0?"≈ "+n+(n===1?" pessoa":" pessoas"):"Pessoas: não estimado",
+      formatMonitoringDuration(Math.max(0,(Date.parse(w.ended_at)-Date.parse(w.started_at))/1000)), "Revisar visita"]}
+     cameras={[
+      {id:"general",name:"Geral",assetId:w.thumbnail_asset_id,previewPath:pair?.generalPath,geometry:mediaGeometry},
+      {id:"checkout",name:"Caixa",previewPath:pair?.checkoutPath,geometry:hasReport?data.mediaGeometry[data.checkoutCameraId]:undefined}
+     ]}/>; 
    })}</div>{!filtered.length?<section className={styles.empty}><h2>Nenhum período corresponde aos filtros</h2></section>:null}
    <nav className={eventStyles.pagination} aria-label="Paginação dos períodos">
     {page>1?<Link className={eventStyles.paginationDirection} href={href(page-1)}>← Anterior</Link>:<span className={eventStyles.paginationDirectionDisabled}>← Anterior</span>}

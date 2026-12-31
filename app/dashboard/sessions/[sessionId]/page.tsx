@@ -24,7 +24,7 @@ import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
 import {loadRubiDailyReview,loadRubiAttemptedItems,rubiDailyScope,rubiLocalDay} from "@/src/pdv-legal/rubi-daily-review-service";
-import {periodCategory,periodCategoryTitles,periodSelection,periodNavigation,periodHref,periodDescription} from "@/src/pdv-legal/rubi-daily-review";
+import {periodCategory,periodCategoryTitles,periodSelection,periodNavigation,periodHref,periodDescription,dailyPeriodOrdinals} from "@/src/pdv-legal/rubi-daily-review";
 import {loadRubiReviewObservations} from "@/src/pdv-legal/rubi-observation-review-service";
 import {PdvSaleMedia} from "../../events/pdv-sale/sale-media";
 import saleStyles from "../../events/pdv-sale/sale-details.module.css";
@@ -80,6 +80,7 @@ export default async function SessionDetailPage({
     const selection=periodSelection(review.day??rubiLocalDay(new Date(session.startedAt)),(await searchParams)??{});
     const navigation=review.state==="report"?periodNavigation(review,selection,session.id):null;
     const listHref=periodHref({...selection,page:navigation?.page??selection.page});
+    const ordinal=review.state==="report"?dailyPeriodOrdinals(review.rows).get(session.id):undefined;
     const nav=()=> <nav className={detailStyles.eventNavigation} aria-label="Navegação entre períodos">
       {navigation?.previous?<Link className={detailStyles.eventNavigationItem} href={periodHref({...selection,page:navigation.page},navigation.previous.w.id)}><span>← Período anterior</span><strong>{formatMonitoringDateTime(navigation.previous.w.started_at,session.timezone)}</strong></Link>:<span className={detailStyles.eventNavigationItem+" "+detailStyles.eventNavigationDisabled}><span>← Anterior</span><strong>Início da seleção</strong></span>}
       <Link className={detailStyles.eventNavigationBack} href={listHref}>Ver todos os períodos</Link>
@@ -96,7 +97,7 @@ export default async function SessionDetailPage({
       <DashboardSidebar organizationName={organization.name} userEmail={user.email} active="sessions"/>
       <section className="dashboard-content">
         <div className={styles.detailHeader}><Link className={styles.backLink} href={listHref}>← Voltar aos períodos</Link>
-          <header className="dashboard-header"><div><span className="dashboard-eyebrow">PERÍODO · GERAL E CAIXA</span><h1>{reviewTitle}</h1><p>{formatMonitoringDateTime(session.startedAt,session.timezone)} · {formatMonitoringDuration(session.durationSeconds)}</p></div></header>
+          <header className="dashboard-header"><div><span className="dashboard-eyebrow">PERÍODO · GERAL E CAIXA</span><h1>{reviewTitle}{ordinal!==undefined?" – Período #"+ordinal:""}</h1><p>{formatMonitoringDateTime(session.startedAt,session.timezone)} · {formatMonitoringDuration(session.durationSeconds)}</p></div></header>
         </div>
         <DashboardSectionTabs group="monitoring" dailyFiscalReview/>
         {nav()}
@@ -121,17 +122,33 @@ export default async function SessionDetailPage({
           <div className={styles.rubiEvidenceGrid}>{session.chapters.map(ch=><Link key={ch.id} className={styles.rubiEvidenceLink} href={"/dashboard/events/"+ch.eventId}>
             {ch.thumbnailAssetId?<EventThumbnailImage assetId={ch.thumbnailAssetId} mediaGeometry={mediaGeometry} fallbackClassName={styles.fallbackLogo}/>:null}
             <span>{formatMonitoringDateTime(ch.startedAt,session.timezone)}</span><strong>{ch.headline}</strong>
-            <span>Conferir acontecimento</span>
+            <span>{ch.summary}</span><span>Conferir acontecimento</span>
           </Link>)}</div>
+        </section>
+        <section className={saleStyles.panel}>
+          <div className={saleStyles.sectionHeading}><h2>O que aconteceu durante o período</h2></div>
+          {session.summary?<p>{session.summary}</p>:null}
+          {session.participants.length?<div className={styles.summaryGrid}>{session.participants.map((person,i)=><div className={styles.summaryMetric} key={person.id}>
+            <span>Pessoa observada {i+1} · {participantRoleLabel(person.role)}</span>
+            <strong>{formatMonitoringDateTime(person.firstSeenAt,session.timezone)} – {formatMonitoringDateTime(person.lastSeenAt,session.timezone)}</strong>
+          </div>)}</div>:null}
+          {session.outcomes.length?<div className={styles.outcomeList}>{session.outcomes.map((outcome,i)=><div className={styles.outcome} key={outcome.code+":"+i}>
+            <strong>{operationalSessionOutcomeLabel(outcome.code)}</strong><p>{outcome.description}</p>
+          </div>)}</div>:null}
+          {session.chapters.length?<div className={styles.outcomeList}>{session.chapters.map(ch=><div className={styles.outcome} key={ch.id}>
+            <strong>{formatMonitoringDateTime(ch.startedAt,session.timezone)} · {ch.headline}</strong>
+            <p>{ch.summary}</p><Link href={"/dashboard/events/"+ch.eventId}>Conferir registro</Link>
+          </div>)}</div>:<p>Não há registros de atividade disponíveis para este período.</p>}
+          {rubiObservations.length?<p>Há {rubiObservations.length} {rubiObservations.length===1?"trecho analisado":"trechos analisados"} localmente na câmera Geral. A contagem de produtos e a associação da compra ainda estão em conferência.</p>:null}
         </section>
         <section className={saleStyles.panel}>
           <div className={saleStyles.sectionHeading}><h2>Venda registrada no horário</h2></div>
           {fiscalCandidate?.kind==="sale"?<>
             <p>Venda no mesmo horário, ainda em conferência com a visita.</p>
             <h3>Produtos comprados</h3>
-            {bought?.length?<div className={saleStyles.itemList}>{bought.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.quantity)-Number(i.cancelledQuantity))} {i.unit}</span></div>)}</div>:<p>Lista de produtos indisponível.</p>}
+            {bought?.length?<div className={saleStyles.itemList}>{bought.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.quantity)-Number(i.cancelledQuantity))} {i.unit} · {money(Number(i.unitPrice))} por {i.unit}</span></div>)}</div>:<p>Lista de produtos indisponível.</p>}
             <h3>Produtos cancelados</h3>
-            {cancelled?.length?<div className={saleStyles.itemList}>{cancelled.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.cancelledQuantity))} {i.unit}</span></div>)}</div>:<p>Cancelamentos por produto não informados pelo relatório.</p>}
+            {cancelled?.length?<div className={saleStyles.itemList}>{cancelled.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.cancelledQuantity))} {i.unit}{i.cancelledAt? " · "+formatMonitoringDateTime(i.cancelledAt,session.timezone):""}</span></div>)}</div>:<p>Cancelamentos por produto não informados pelo relatório.</p>}
             <h3>Pagamento</h3>
             {details?.payments?.length?<div className={saleStyles.itemList}>{details.payments.map(p=><div className={saleStyles.item} key={p.lineId}><strong>{p.label??method[p.method]}</strong><span>{money(Number(p.amount)-Number(p.change))}</span></div>)}</div>:<p>Forma de pagamento não disponível.</p>}
             {saleReference?.totalAmount!=null?<p><strong>Total: {money(saleReference.totalAmount)}</strong></p>:null}

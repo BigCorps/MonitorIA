@@ -603,3 +603,25 @@
 .rubiFilterForm{grid-template-columns:repeat(4,minmax(0,1fr)) auto auto!important}
 @media(max-width:850px){.rubiFilterForm{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 @media(max-width:460px){.rubiFilterForm{grid-template-columns:1fr!important}}
+
+/* Use the canonical sales card typography, borders and spacing; the only
+   layout override is the compact two-angle evidence column. */
+.periodCard{grid-template-columns:minmax(240px,36%) minmax(0,1fr)!important;align-items:center;min-height:156px;text-decoration:none}
+.periodCard[data-period-state="cancelled"],.periodCard[data-period-state="pending"]{border-color:#d5a344!important}
+.periodCameraPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px 0 10px 10px;align-self:center;min-width:0}
+.periodCameraPair[data-count="1"]{grid-template-columns:minmax(0,1fr)}
+.periodCamera{min-width:0;overflow:hidden;position:relative;border-radius:8px;background:#081525}
+.periodCameraImage{position:relative;display:grid;place-items:center;aspect-ratio:4/3;overflow:hidden}
+.periodCameraImage>img:not(.fallbackLogo){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.periodCameraName{display:block;padding:5px 8px;background:#eef3f6;color:#31465d;font-size:10px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.periodImagePending,.periodClipFrame>span{font-size:10px;line-height:1.35;text-align:center;padding:6px;color:#b8c9d9}
+.periodClipFrame{width:100%;height:100%;position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}
+.periodClipFrame canvas{width:100%;height:100%;object-fit:contain}
+.periodCardBody{min-width:0}
+.periodCardIdentity{color:#526a7d;font-weight:650;font-size:inherit;letter-spacing:inherit}
+.periodMetrics{row-gap:5px}
+@media(max-width:760px){
+ .periodCard{grid-template-columns:minmax(0,1fr)!important}
+ .periodCameraPair{padding:10px 10px 0;max-width:480px;width:100%;box-sizing:border-box;justify-self:center}
+ .periodCardBody{padding-top:12px}
+}

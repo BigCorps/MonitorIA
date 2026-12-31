@@ -62,3 +62,15 @@ test("reported unpaid items are projected without declaring them sold or duplica
  assert.equal(reportedPeriodItems([{name:"",quantityMilli:"1000",occurrences:1}]),null);
  assert.match(periodDescription({kind:"unmatched",count:0},undefined,undefined),/Nenhuma venda de caixa localizada/);
 });
+
+import {dailyPeriodOrdinals,periodSummaryMetrics} from "../src/pdv-legal/rubi-daily-review.ts";
+test("chronological period numbers do not depend on list filters or reverse display order",()=>{
+ const rows=[w("c","12:10:00","12:12:00"),w("a","12:00:00","12:01:00"),w("b","12:00:00","12:02:00")];
+ assert.deepEqual([...dailyPeriodOrdinals(rows)],[["a",1],["b",2],["c",3]]);
+});
+test("card fiscal figures are labeled as time references, not a verified visit",()=>{
+ const sale:DailySaleReference={state:"difference",title:"Divergência",summary:"",sold:2,found:3,cancelledUnits:1,itemCancellation:true,totalAmount:10};
+ const m=periodSummaryMetrics(sale);
+ assert.ok(m.includes("Vendidos no horário: 2"));assert.ok(m.includes("Encontrados no caixa: 3"));assert.ok(m.includes("Cancelados: 1"));
+ assert.deepEqual(periodSummaryMetrics(undefined),[]);
+});
