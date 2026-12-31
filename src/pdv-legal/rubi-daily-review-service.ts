@@ -41,7 +41,7 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
   // Canonical session search is read-only and selects the same representative
   // private thumbnail as Acontecimentos/Períodos. Do not finalize sessions on view.
   const search=async()=>{
-   const rows:DailyWindow[]=[];const ids=new Set<string>();
+   const rows:DailyWindow[]=[],competitors:DailyWindow[]=[];const ids=new Set<string>();
    for(let offset=0;offset<1000;offset+=200){
     const result=await db.rpc("search_operational_sessions",{
      p_organization_id:org,p_from:from,p_to:to,p_camera_id:general,p_site_id:b.siteId,
@@ -51,26 +51,46 @@ export async function loadRubiDailyReview(principal:string,org:string,requested:
     for(const row of result.data){
      if(ids.has(row.id))return null;ids.add(row.id);
      if(row.camera_id!==general||row.site_id!==b.siteId)return null;
-     if(Date.parse(row.started_at)>=Date.parse(from)&&Date.parse(row.started_at)<Date.parse(to)&&["visitor_stay","customer_service"].includes(row.session_type)&&["completed","closed_by_inactivity"].includes(row.status)&&typeof row.ended_at==="string"){
-      rows.push({id:row.id,started_at:row.started_at,ended_at:row.ended_at,status:row.status,session_type:row.session_type,chapter_count:row.chapter_count,
-       probable_people_count:row.probable_people_count,thumbnail_asset_id:row.thumbnail_asset_id});
+     if(Date.parse(row.started_at)>=Date.parse(from)&&Date.parse(row.started_at)<Date.parse(to)&&["visitor_stay","customer_service"].includes(row.session_type)&&typeof row.ended_at==="string"){
+      const window:DailyWindow={id:row.id,started_at:row.started_at,ended_at:row.ended_at,status:row.status,session_type:row.session_type,chapter_count:row.chapter_count,
+       probable_people_count:row.probable_people_count,thumbnail_asset_id:row.thumbnail_asset_id};
+      if(["completed","closed_by_inactivity"].includes(row.status))rows.push(window);
+      else competitors.push(window);
      }
     }
-    if(result.data.length<200||(Number(result.data[0]?.total_count)>0&&ids.size>=Number(result.data[0]?.total_count)))return {rows,complete:true};
+    if(result.data.length<200||(Number(result.data[0]?.total_count)>0&&ids.size>=Number(result.data[0]?.total_count)))return {rows,competitors,complete:true};
    }
-   return {rows,complete:false};
+   return {rows,competitors,complete:false};
   };
-  const [report,visual]=await Promise.all([
+  // The canonical RPC searches by start time, not overlap. Read earlier
+  // windows through the authenticated client's existing RLS. They compete
+  // with today's candidates but never appear as new periods on this day.
+  const previous=async()=>{
+   const result=await db.from("operational_sessions").select("id,started_at,ended_at,last_event_at,status,session_type,chapter_count")
+    .eq("organization_id",org).eq("camera_id",general).eq("site_id",b.siteId)
+    .in("session_type",["visitor_stay","customer_service"]).gt("chapter_count",0)
+    .lt("started_at",from).or(`ended_at.gte.${from},and(ended_at.is.null,last_event_at.gte.${from})`)
+    .limit(1000).abortSignal(signal);
+   if(result.error||!result.data)return {rows:[],complete:false};
+   const rows:DailyWindow[]=[];
+   for(const row of result.data){
+    const end=row.ended_at??row.last_event_at;
+    if(typeof row.started_at!=="string"||typeof end!=="string"||!Number.isFinite(Date.parse(row.started_at))||!Number.isFinite(Date.parse(end)))return {rows:[],complete:false};
+    rows.push({id:row.id,started_at:row.started_at,ended_at:end,status:row.status,session_type:row.session_type,chapter_count:row.chapter_count});
+   }
+   return {rows,complete:result.data.length<1000};
+  };
+  const [report,visual,earlier]=await Promise.all([
    admin.from("onii_daily_facts").select("sale_id, imported_at, review_channel, status:fact->>status, at:fact->>sourceTransactionAt")
     .eq("module_id",b.moduleId).eq("local_date",day).order("sale_id").limit(1000).abortSignal(signal),
-   search(),
+   search(),previous(),
   ]);
   if(report.error||!visual||signal.aborted||!report.data)return null;
   if(!report.data.length)return {day,lastDay,state:"awaiting" as const};
   const facts:DailyFact[]=report.data.map(f=>({id:f.sale_id,status:f.status??"",at:f.at??"",channel:f.review_channel}));
   const rows=visual.rows;
-  const complete=report.data.length<1000&&visual.complete&&facts.every(f=>Number.isFinite(Date.parse(f.at))&&["Sucesso","Cancelada","Pendente"].includes(f.status));
-  const candidates=dailyCandidates(rows,facts,complete);
+  const complete=report.data.length<1000&&visual.complete&&earlier.complete&&facts.every(f=>Number.isFinite(Date.parse(f.at))&&["Sucesso","Cancelada","Pendente"].includes(f.status));
+  const candidates=dailyCandidates(rows,facts,complete,{from,to,competitors:[...earlier.rows,...visual.competitors]});
   // Reuse the existing authorized sales and persisted analysis. Never analyse
   // a new video or assign a receipt to a person from a temporal candidate.
   const saleReferences=new Map<string,DailySaleReference>();
