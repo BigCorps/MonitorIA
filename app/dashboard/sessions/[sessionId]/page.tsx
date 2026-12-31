@@ -100,23 +100,26 @@ export default async function SessionDetailPage({
           storedResult={visualResult} reason={pdv.coverage.reason} gapCount={pdv.coverage.gaps.length} clips={pdv.clips} /> : null}
 
         {rubiSession ? <section className={saleStyles.panel} aria-label="Conferência privada das duas câmeras">
-          <div className={saleStyles.sectionHeading}><div><h2>Conferência de visita</h2></div></div>
+          <div className={saleStyles.sectionHeading}><div><h2>Vídeos do período</h2></div></div>
           {rubiSession.state==="available" ? <>
             <p>{formatMonitoringDateTime(new Date(rubiSession.startMs).toISOString(),session.timezone)} a {" "}
               {formatMonitoringDateTime(new Date(rubiSession.endMs).toISOString(),session.timezone)}</p>
-            <p className={saleStyles.caution}>Origem e intervalo do par verificados. O vínculo fiscal e as quantidades permanecem em revisão.
-              A falta de vínculo não comprova ausência de pagamento.</p>
+            <p className={saleStyles.caution}>{rubiSession.kind==="verified_visit"
+              ? "Origem e intervalo do par verificados. O vínculo fiscal e as quantidades permanecem em revisão."
+              : "Gravações aproximadas do período, para conferência. Os limites de entrada e saída e o sincronismo ainda não estão comprovados."}
+              {" "}A falta de vínculo não comprova ausência de pagamento.</p>
             <div className={saleStyles.videoSections}>
               <div><strong>Geral</strong><video controls playsInline preload="none" className={saleStyles.saleVideo} src={rubiSession.generalPath}>Vídeo indisponível.</video></div>
               <div><strong>Caixa</strong><video controls playsInline preload="none" className={saleStyles.saleVideo} src={rubiSession.checkoutPath}>Vídeo indisponível.</video></div>
             </div>
-          </> : <p className={saleStyles.caution}>Evidência das duas câmeras ainda em revisão. Esta situação não confirma compra ou falta de pagamento.</p>}
+          </> : <p className={saleStyles.caution}>Os vídeos da Geral e do Caixa estão aguardando montagem ou conferência de disponibilidade. Esta situação não confirma compra ou falta de pagamento.</p>}
         </section> : null}
 
-        {rubiObservations.length ? <section className={styles.timelineCard} aria-label="Observações da câmera Geral">
+        {rubiObservations.length || rubiSession ? <section className={styles.timelineCard} aria-label="Observações da câmera Geral">
           <div className={styles.sectionHeading}><div><h2>Observações da câmera Geral</h2></div></div>
           <p className={saleStyles.caution}>Trechos analisados localmente, em revisão. Não representam visitas completas, quantidades de produtos ou confirmação de pagamento.</p>
           <div className={styles.outcomeList}>
+            {!rubiObservations.length ? <p>As observações locais deste período ainda não estão disponíveis para conferência.</p> : null}
             {rubiObservations.map(observation=><div className={styles.outcome} key={observation.eventId}>
               <strong>{formatMonitoringDateTime(observation.startedAt,session.timezone)} a {formatMonitoringDateTime(observation.endedAt,session.timezone)}</strong>
               <p>{observation.usableSamples} de {observation.sampleCount} amostras com localização visual utilizável.</p>

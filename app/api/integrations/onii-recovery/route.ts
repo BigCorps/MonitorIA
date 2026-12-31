@@ -9,6 +9,7 @@ import {oniiClosedArchiveDays,oniiDayWindow,validOniiDay} from "@/src/pdv/onii-d
 import {handleRubiPairPublication,rubiPublicationConfig} from "@/src/pdv-legal/rubi-pair-publication-service";
 import {handleRubiSourceConservation} from "@/src/pdv-legal/rubi-source-conservation-service";
 import {handleRubiObservationIngest,rubiObservationEnabled} from "@/src/pdv-legal/rubi-observation-ingest";
+import {listRubiPeriodReviewJobs,handleRubiPeriodReviewPair,periodReviewEnabled} from "@/src/pdv-legal/rubi-period-review-service";
 import {OBSERVATION_MAX} from "@/src/pdv-legal/rubi-observation-wire";
 export const maxDuration=90;
 export const runtime="nodejs";
@@ -19,12 +20,17 @@ const archiveConfig=z.object({version:z.literal(1),keyHash:z.string().regex(/^[0
 const saleId=z.string().regex(/^[a-f0-9]{24}$/i);
 const pairClip=z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/),byteSize:z.number().int().min(10000).max(100*1024*1024),durationSeconds:z.number().min(137).max(143)}).strict();
 const pairComplete=pairClip.extend({etag:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/)}).strict();
+const periodClip=pairClip.extend({byteSize:z.number().int().min(10000).max(68*1024*1024),durationSeconds:z.number().min(7).max(483)}).strict();
+const periodComplete=periodClip.extend({etag:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/)}).strict();
+const periodIdentifier={sessionId:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)};
 const source=z.object({role:z.enum(["GERAL","CAIXA"]),sha256:z.string().regex(/^[a-f0-9]{64}$/),
  byteSize:z.number().int().min(13).max(8*1024*1024),firstCloseMs:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
  lastCloseMs:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).strict();
 const action=z.discriminatedUnion("action",[
  z.object({action:z.literal("rubi_source_prepare"),source}).strict(),
  z.object({action:z.literal("rubi_source_confirm"),source,etag:z.string().regex(/^[a-f0-9]{32}$/)}).strict(),
+ z.object({action:z.literal("rubi_period_prepare"),...periodIdentifier,clips:z.tuple([periodClip,periodClip])}).strict(),
+ z.object({action:z.literal("rubi_period_publish"),...periodIdentifier,clips:z.tuple([periodComplete,periodComplete])}).strict(),
  z.object({action:z.literal("claim"),saleId}).strict(),
  z.object({action:z.literal("rubi_pair_prepare"),saleId,clips:z.tuple([pairClip,pairClip])}).strict(),
  z.object({action:z.literal("rubi_pair_publish"),saleId,clips:z.tuple([pairComplete,pairComplete])}).strict(),
@@ -88,6 +94,13 @@ export async function GET(request:Request){
  try{
   const auth=await scope(request);if(!auth)return reply({ok:false,error:"unauthorized"},401);
   const {db,grant}=auth;
+  if(new URL(request.url).searchParams.get("rubiPeriod")==="1"){
+   if(!auth.daily||auth.day||!periodReviewEnabled()||!rubiPublicationConfig(grant))return reply({ok:false,error:"unavailable"},404);
+   const offset=new URL(request.url).searchParams.get("offset")??"0";
+   if(!/^(?:0|[1-9][0-9]{0,3})$/.test(offset)||Number(offset)>2000)return reply({ok:false,error:"invalid"},400);
+   const data=await listRubiPeriodReviewJobs(grant,auth.captureFrom,grant.captureEndsAt,Number(offset),request.signal);
+   return data?reply(data):reply({ok:false,error:"period_pending"},409);
+  }
   if(auth.daily&&!auth.day){
    const days=await Promise.all(auth.days.map(async day=>{
     const found=await db.from("onii_daily_facts").select("sale_id").eq("module_id",grant.moduleId).eq("local_date",day).limit(1);
@@ -146,6 +159,13 @@ export async function POST(request:Request){
    if(!rate.allowed)return reply({ok:false,error:"source_pending"},429);
    const result=await handleRubiSourceConservation(grant,auth.captureFrom,v.source,v.action==="rubi_source_confirm"?v.etag:undefined,request.signal);
    return result?reply({ok:true,...result}):reply({ok:false,error:"source_pending"},409);
+  }
+  if(v.action==="rubi_period_prepare"||v.action==="rubi_period_publish"){
+   if(!auth.daily||auth.day||!periodReviewEnabled()||!rubiPublicationConfig(grant))return reply({ok:false,error:"unavailable"},404);
+   const rate=await consumeRateLimit({scope:"rubi-period-review-pair",subject:grant.moduleId,limit:4,windowSeconds:60});
+   if(!rate.allowed)return reply({ok:false,error:"period_pending"},429);
+   const result=await handleRubiPeriodReviewPair(grant,auth.captureFrom,grant.captureEndsAt,v,v.action==="rubi_period_publish",request.signal);
+   return result?reply({ok:true,...result}):reply({ok:false,error:"period_pending"},409);
   }
   const planned=await loadWindows(auth);if(!planned)return reply({ok:false,error:"unavailable"},503);
   const w=planned.windows.find(x=>x.saleId===v.saleId);if(!w)return reply({ok:false,error:"window_unavailable"},404);
