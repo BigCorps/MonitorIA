@@ -79,3 +79,20 @@ export async function persistProduct(raw:string,c:Bound,store:ObservationStore,a
  if(found?.body!==raw||signal.aborted||!await authorize()||signal.aborted)return null;
  return {ok:true,kind:"product_review_only",receipt:sha(raw),sourceRelease:false};
 }
+
+// The second window belongs to one exact first reading, never just an event.
+export function doorProductContext(ctx:Bound,primary:string):Bound{
+ const ref=sha(["rubi-door-v1",ctx.key,sha(primary)].join("\0"));
+ return {...ctx,key:ctx.key.slice(0,ctx.key.lastIndexOf("/")+1)+ref+".json"};
+}
+
+export function hasDistinctFrames(primary:string,follow:string){
+ const a=productRequest(primary),b=productRequest(follow);
+ if(!a||!b||"probe" in a||"probe" in b)return false;
+ return new Set([...a.frames.general,...a.frames.checkout,...b.frames.general,...b.frames.checkout].map(f=>f.digest)).size===12;
+}
+
+export function sameProductAnchor(a:z.infer<typeof anchor>,b:z.infer<typeof anchor>){
+ return a.frameId===b.frameId&&a.frameDigest===b.frameDigest&&a.capturedAt===b.capturedAt&&
+  a.agentEventId===b.agentEventId&&a.captureSessionId===b.captureSessionId&&a.profileRevision===b.profileRevision;
+}
