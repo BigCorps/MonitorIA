@@ -16,6 +16,9 @@ type Binding=Pick<VisitFiscalSnapshot,"organizationId"|"siteId"|"bindingRevision
 type Point={id:number;machineBoxId:number|null};
 type Account={id:string;revision:string;siteId:string;point:Point};
 type Audit=Readonly<{day:string;pointOfSaleId:number;totalCents:number;lineCount:number;unitCount:number;
+  // Stamped by the live reader. Historical qualification reports predate this
+  // marker and still require their own independently authenticated binding.
+  readScope?:Readonly<{connectionId:string;revision:string;siteId:string;machineBoxId:number}>;
   sales:readonly Readonly<{uuid:string;pointOfSaleId:number;transactionAt:string;paymentAmountCents:number;
     items:readonly Readonly<{productId:number;quantity:number;priceCents:number}>[]}>[]}>;
 type Report=Readonly<{version:1;localDate:string;lines:number;unitsMilli:number;totalCents:number;
@@ -72,6 +75,11 @@ export function touchPayVisitSnapshot(b:Binding & {account:Account},read:{
   check(present(a.id) && present(a.revision) && a.id===read.connectionId && a.revision===read.revision &&
     a.siteId===b.siteId && positive(p.id) && positive(p.machineBoxId) && p.id===a.point.id &&
     p.machineBoxId===a.point.machineBoxId && p.id===d.pointOfSaleId);
+  if ("readScope" in d) {
+    const scope=d.readScope;
+    check(scope && scope.connectionId===a.id && scope.revision===a.revision &&
+      scope.siteId===a.siteId && scope.machineBoxId===p.machineBoxId);
+  }
   const view=projection(b,"touchpay",d.day,nowMs,[a.id,p.id,p.machineBoxId]);
   let amount=0n,units=0n,lines=0;
   for(const sale of d.sales){

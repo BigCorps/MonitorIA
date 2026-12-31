@@ -1,16 +1,17 @@
+import type {Matrix,Outcome} from "./visit-capabilities";
 import {createHash} from "node:crypto";
 import {indexVisitJourneys} from "../lib/visit-journeys";
 import {settledVisitDay, visitDayCoverage, type FiscalClosure, type VisitDay,type ActiveVisitDay} from "../lib/visit-day";
 import {visitGoods,type GoodsReview} from "../lib/visit-goods";
-import type {OniiDailySnapshot} from "./onii-daily-snapshot";
-import {oniiVisitFields,sameScope,visitCapabilities,type FieldReport,type Scope,type Matrix,type Outcome,type VisitContext} from "./visit-capabilities";
+import type {OniiDailySnapshot,OniiTransaction} from "./onii-daily-snapshot";
+import {oniiVisitFields,sameScope,visitCapabilities,resolveFields,type FieldReport,type Scope,type VisitContext} from "./visit-capabilities";
 
 type VisitBatch=Parameters<typeof indexVisitJourneys>[1];
 type Observed=Extract<ReturnType<typeof visitGoods>,{state:"observed"}>;
 // Internal projections only. Never accept these grants, outcomes or links from
 // the recorder, a browser or spreadsheet. The fiscal adapter owns reconciliation
 // of totals and revisions prior to handing over the entire civil day.
-type BasketLine=Readonly<{sku:string;quantityMilli:string;occurrences:number;cancelledMilli?:string|null}>;
+type BasketLine=Pick<OniiTransaction["items"][number],"sku"|"quantityMilli"|"occurrences"> & Readonly<{cancelledMilli?:string|null}>;
 type Basket=Readonly<{identity:string;paidQuantityMilli:string|null;attemptedQuantityMilli:string|null;items:readonly BasketLine[]}>;
 type RecordLine={transaction:Basket; report:FieldReport; at:number};
 export type VisitFiscalSnapshot=Readonly<{
@@ -83,7 +84,7 @@ function paidBasket(rows:readonly RecordLine[],allowed:ReadonlySet<string>) {
 }
 
 const hold=(reason:string)=>({state:"hold",reason} as const);
-function compare(scope:Scope,g:Observed,rows:RecordLine[],allowed:ReadonlySet<string>,window:FieldReport) {
+function compareWithWindow(window:FieldReport,scope:Scope,g:Observed,rows:RecordLine[],allowed:ReadonlySet<string>) {
   const range={minimum:g.minimum,maximum:g.maximum,returned:g.returned};
   if(g.minimum!==g.maximum) return {...hold("uncertain_movement"),...range};
   if(!g.corroborated) return {...hold("independent_check"),...range};
@@ -143,22 +144,8 @@ function unique<T extends {sessionId:string}>(rows:readonly T[],expected:Readonl
   return map;
 }
 
-/** Read-only and private. Original fiscal results and the legacy delivery
- * path are never mutated. All inputs are from authenticated internal sources. */
-export function reviewOniiVisits(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:VisitSettlement) {
-  return review(day,batch,reviews,f,active=>{
-    const snapshot=f.snapshot;
-    if(active.sourceRevision!==oniiVisitRevision(snapshot)) return hold("source_revision_changed");
-    const reports=oniiVisitFields(active.plan,snapshot.localDate,{scope:f.scope,snapshot});
-    if(reports.length!==snapshot.transactions.length) return hold("incomplete_fiscal_window");
-    const lines=snapshot.transactions.map((t,i)=>({transaction:t,report:reports[i],at:Date.parse(t.sourceTransactionAt)}));
-    const fields={saleId:"confirmed",paymentStatus:"confirmed",transactionAt:"confirmed"} as const;
-    return {state:"ready",lines,window:{scope:f.scope,kind:"window",declared:fields,observed:fields,
-      candidateCount:0,allRevisionsSettled:true}};
-  });
-}
-
 export function reviewFiscalVisits(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:FiscalVisitSettlement) {
+  if(day.mode!=="compare") return {state:"off"} as const;
   return review(day,batch,reviews,f,active=>{
     const s=f.snapshot,source=active.plan.source;
     if(s.version!==1 || s.organizationId!==f.scope.organization || s.siteId!==f.scope.site ||
@@ -182,9 +169,32 @@ export function reviewFiscalVisits(day:VisitDay,batch:VisitBatch,reviews:readonl
   });
 }
 
-function review(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:Omit<VisitSettlement,"snapshot">,
-  read:(day:ActiveVisitDay)=>{state:"ready";lines:RecordLine[];window:FieldReport}|ReturnType<typeof hold>) {
+/** Read-only and private. Original fiscal results and the legacy delivery
+ * path are never mutated. All inputs are from authenticated internal sources. */
+export type VisitAssociationCandidate=Readonly<{
+  sessionId:string; sourceRevision:string; fromMs:number; toMs:number;
+  kind:"linked_receipts"|"no_compatible_receipt"; transactionKeys:readonly string[];
+  // A handoff for private independent signing, never evidence of payment or loss.
+  individualAttribution:"unconfirmed"; publication:"pending_independent_authority";
+}>;
+export function reviewOniiVisits(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:VisitSettlement,
+  options?:Readonly<{includeAssociationCandidates:true}>) {
   if(day.mode!=="compare") return {state:"off"} as const;
+  return review(day,batch,reviews,f,active=>{
+    const snapshot=f.snapshot;
+    if(active.sourceRevision!==oniiVisitRevision(snapshot)) return hold("source_revision_changed");
+    const reports=oniiVisitFields(active.plan,snapshot.localDate,{scope:f.scope,snapshot});
+    if(reports.length!==snapshot.transactions.length) return hold("incomplete_fiscal_window");
+    const lines=snapshot.transactions.map((t,i)=>({transaction:t,report:reports[i],at:Date.parse(t.sourceTransactionAt)}));
+    const fields={saleId:"confirmed",paymentStatus:"confirmed",transactionAt:"confirmed"} as const;
+    return {state:"ready",lines,window:{scope:f.scope,kind:"window",declared:fields,observed:fields,
+      candidateCount:0,allRevisionsSettled:true}};
+  },options);
+}
+
+function review(day:ActiveVisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:Omit<VisitSettlement,"snapshot">,
+  read:(day:ActiveVisitDay)=>{state:"ready";lines:RecordLine[];window:FieldReport}|ReturnType<typeof hold>,
+  options?:Readonly<{includeAssociationCandidates:true}>) {
   const {scope,window}=day.plan;
   if(!sameScope(scope,f.scope)) throw Error("visit_scope_mismatch");
   if(!day.closed || window.fromMs!==day.day.fromMs || window.toMs!==day.day.toMs ||
@@ -217,6 +227,7 @@ function review(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:O
 
   const ledger=read(day);
   if(ledger.state==="hold") return ledger;
+  const compare=compareWithWindow.bind(null,ledger.window);
   const lines=ledger.lines.sort((a,b)=>a.at-b.at);
   // Count claims including unreviewed and ambiguous sessions before assigning
   // any receipt. Prefix sums avoid expanding the visit x receipt product.
@@ -241,6 +252,7 @@ function review(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:O
     count+=delta[i];
     contested.push(contested[i]+Number(count>1));
   }
+  const associationCandidates:VisitAssociationCandidate[]=[];
   const results=windows.map(({o,lo,hi,boundary,covered})=>{
     const sessionId=o.sessionId;
     const block=(reason:string)=>({sessionId,...hold(reason)});
@@ -250,16 +262,32 @@ function review(day:VisitDay,batch:VisitBatch,reviews:readonly GoodsReview[],f:O
     if(repeated.has(sessionId)) return block("shared_evidence");
     if(contested[hi]!==contested[lo]) return block("shared_transaction");
     const g=goods.get(sessionId);
-    if(!g || g.state==="hold") return block(g?.reason??"no_review");
+    // A verified boundary and fiscal link can be handed to the independent
+    // authority before the inventory is conclusive. The review outcome below
+    // remains pending. Legacy callers still receive exactly the old result.
     const link=links.get(sessionId);
-    if(!link || link.basis!=="isolated_visit" || link.alternativesResolved!==true)
-      return block("unresolved_link");
-    const keys=new Set(link.transactionKeys);
+    const linked=link?.basis==="isolated_visit" && link.alternativesResolved===true;
+    const keys=new Set(linked?link.transactionKeys:[]);
     const rows=lines.slice(lo,hi);
-    if(keys.size!==link.transactionKeys.length || rows.length!==keys.size ||
-       !rows.every(r=>keys.has(r.transaction.identity))) return block("changed_candidates");
-    return {sessionId,...compare(scope,g,rows,f.unitSkus,ledger.window)};
+    const consistent=linked && keys.size===link.transactionKeys.length && rows.length===keys.size &&
+       rows.every(r=>keys.has(r.transaction.identity));
+    if(options?.includeAssociationCandidates===true && consistent &&
+       rows.every(({report:r})=>{
+        if(r.kind!=="transaction" || r.outcome==="pending" || r.outcome==="unknown")return false;
+        const d=resolveFields(scope,r);
+        return d.saleId==="confirmed" && d.paymentStatus==="confirmed" && d.transactionAt==="confirmed";
+       })){
+      const v=sessions.get(sessionId)!;
+      associationCandidates.push({sessionId,sourceRevision:day.sourceRevision,fromMs:v.fromMs,toMs:v.toMs,
+       kind:rows.length?"linked_receipts":"no_compatible_receipt",
+       transactionKeys:[...keys].sort(),individualAttribution:"unconfirmed",publication:"pending_independent_authority"});
+    }
+    if(!g || g.state==="hold") return block(g?.reason??"no_review");
+    if(!linked) return block("unresolved_link");
+    if(!consistent) return block("changed_candidates");
+    return {sessionId,...compare(scope,g,rows,f.unitSkus)};
   });
   return {state:"review_only",coverage:indexed.state,assessmentKey:scope.assessmentKey,
-    individualAttribution:"unconfirmed",results} as const;
+    individualAttribution:"unconfirmed",results,
+    ...(options?.includeAssociationCandidates===true?{associationCandidates}:{})} as const;
 }

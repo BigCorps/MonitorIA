@@ -8,8 +8,8 @@ import {inspectRubiSource,rubiSourcePlan,SOURCE_MAX,type SourcePlan,type SourceR
 import type {ArchivePort} from "./archive-port";
 import type {ClosedSegment} from "./journal-reader";
 
-const HOUR=3_600_000;
-export const LOCAL_MS=2*HOUR, WINDOW_MS=30*HOUR;
+const HOUR=3_600_000, SLOT_MS=300_000;
+export const LOCAL_MS=2*HOUR, OUTAGE_MS=2*HOUR, WINDOW_MS=30*HOUR;
 export const roles=["CAIXA","GERAL"] as const;
 const uuid=/^[0-9a-f]{8}(?:-[a-f0-9]{4}){3}-[0-9a-f]{12}$/;
 const sha=(value:Buffer|string)=>createHash("sha256").update(value).digest("hex");
@@ -47,6 +47,7 @@ export function packageSegments(scope:string,role:SourceRole,segments:ClosedSegm
   return {plan,body};
 }
 type Pending=SourceRequest&{id:number;etag:string|null};
+type Indexed=Pending&{info:string;infoHash:string};
 type Detail=Pick<ClosedSegment,"epoch"|"sequence"|"relativeStartUs"|"relativeEndUs"|"observedMs"|"digest"|"previous"|"continuity">;
 export type Restored=Detail&{cameraId:string;role:SourceRole;name:string;bytes:number;mtimeNs:string;
   sha256:string;body:Buffer;independentCivilProof:false};
@@ -94,7 +95,7 @@ export class LiteArchive {
       ({epoch,sequence,relativeStartUs,relativeEndUs,observedMs,digest,previous,continuity}));
     // Two hours retained + two additional hours while the store is unreachable.
     // A busy channel must not use up the second camera's outage budget.
-    const maxBytes=Math.ceil(this.lease.kbps[role==="CAIXA"?0:1]*450000*4*1.20);
+    const maxBytes=Math.ceil(this.lease.kbps[role==="CAIXA"?0:1]*450000*(LOCAL_MS+OUTAGE_MS)/HOUR*1.20);
     this.db.exec("BEGIN IMMEDIATE");
     try{
       check(this.cursor(role)===before);
@@ -115,7 +116,7 @@ export class LiteArchive {
   }
   async publishOne(){
     const now=this.active();
-    const row=this.db.prepare("SELECT "+columns+" FROM packs WHERE etag IS NULL AND lastCloseMs>=? AND retryAt<=? ORDER BY id LIMIT 1").get(now-WINDOW_MS,now) as Pending|undefined;
+    const row=this.db.prepare("SELECT "+columns+" FROM packs WHERE etag IS NULL AND lastCloseMs>=? AND retryAt<=? ORDER BY max(retryAt,lastCloseMs),id LIMIT 1").get(now-WINDOW_MS,now) as Pending|undefined;
     if(!row)return false;
     // A rejected or interrupted object must not starve the other camera.
     this.db.prepare("UPDATE packs SET retryAt=? WHERE id=?").run(now+45000,row.id);
@@ -132,17 +133,37 @@ export class LiteArchive {
   }
   async trimOne(){
     const now=this.active();
-    const row=this.db.prepare("SELECT "+columns+" FROM packs WHERE copy IS NOT NULL AND etag IS NOT NULL AND lastCloseMs BETWEEN ? AND ? AND retryAt<=? ORDER BY lastCloseMs LIMIT 1")
-      .get(now-WINDOW_MS,now-LOCAL_MS,now) as Pending|undefined;
+    const row=this.db.prepare("SELECT "+columns+",info,infoHash FROM packs WHERE copy IS NOT NULL AND etag IS NOT NULL AND lastCloseMs BETWEEN ? AND ? AND retryAt<=? ORDER BY max(retryAt,lastCloseMs+?),id LIMIT 1")
+      .get(now-WINDOW_MS,now-LOCAL_MS,now,LOCAL_MS) as Indexed|undefined;
     if(!row)return false;
     // A rejected or interrupted object must not starve the other camera.
     this.db.prepare("UPDATE packs SET retryAt=? WHERE id=?").run(now+45000,row.id);
     const plan=this.plan(row);
-    check(row.etag && await this.r2.current(plan,row.etag));
-    check(this.active()-plan.lastCloseMs>=LOCAL_MS);
+    // A HEAD alone cannot demonstrate recoverability. Reuse our conditional GET
+    // to verify the entire immutable package, including each segment, once.
+    check(row.etag && row.infoHash===sha(this.scope+row.sha256+row.info));
+    try{
+      check(inspectRubiSource(plan,await this.r2.get(plan,row.etag)));
+    }catch(error){
+      // Only an explicit, scoped NoSuchKey can invalidate the old receipt.
+      // A timeout, access problem, 412 or bad hash cannot authorize recreation.
+      // Reuse the existing conditional-create queue, never overwrite an object.
+      const failure=error as {name?:string;$metadata?:{httpStatusCode?:number}}|null;
+      if(failure?.name==="NoSuchKey" && failure.$metadata?.httpStatusCode===404 &&
+          this.active()-plan.lastCloseMs<=WINDOW_MS){
+        const local=this.db.prepare("SELECT copy FROM packs WHERE id=?").get(row.id)?.copy;
+        check(local instanceof Uint8Array && inspectRubiSource(plan,local));
+        check(this.db.prepare(`UPDATE packs SET etag=NULL,verifiedMs=NULL,retryAt=?
+          WHERE id=? AND sha256=? AND etag=? AND infoHash=? AND copy IS NOT NULL`)
+          .run(this.active()+45000,row.id,row.sha256,row.etag,row.infoHash).changes===1);
+      }
+      throw error;
+    }
+    const age=this.active()-plan.lastCloseMs;
+    check(age>=LOCAL_MS && age<=WINDOW_MS);
     // Only our redundant copy is retired. No filesystem delete or R2 delete.
-    check(this.db.prepare("UPDATE packs SET copy=NULL WHERE id=? AND sha256=? AND etag=? AND verifiedMs IS NOT NULL AND copy IS NOT NULL")
-      .run(row.id,row.sha256,row.etag).changes===1);
+    check(this.db.prepare("UPDATE packs SET copy=NULL,retryAt=0 WHERE id=? AND sha256=? AND etag=? AND info=? AND infoHash=? AND verifiedMs IS NOT NULL AND copy IS NOT NULL")
+      .run(row.id,row.sha256,row.etag,row.info,row.infoHash).changes===1);
     return true;
   }
   expireIndex(){
@@ -161,6 +182,39 @@ export class LiteArchive {
   lastClose(role:SourceRole){
     this.active();
     return Number(this.db.prepare("SELECT max(lastCloseMs) AS last FROM packs WHERE role=?").get(role)?.last??0);
+  }
+  /** Aggregate the index only. A recorded close in a slot is NOT continuous
+   * footage, an independent clock or evidence the object still exists in R2.
+   * Never fill time between first/last closes across a recording interruption. */
+  coverage(){
+    const now=this.active(),end=Math.floor(now/SLOT_MS)*SLOT_MS;
+    const from=end-WINDOW_MS;
+    const channels=roles.map(role=>{
+      const local=new Set<number>(),verified=new Set<number>();
+      const rows=this.db.prepare(`SELECT firstCloseMs,lastCloseMs,copy IS NOT NULL AS local,
+          etag IS NOT NULL AND verifiedMs IS NOT NULL AS remote
+          FROM packs WHERE role=? AND lastCloseMs>=? AND firstCloseMs<?`);
+      for(const row of rows.iterate(role,from,end)){
+        for(const at of [Number(row.firstCloseMs),Number(row.lastCloseMs)]){
+          if(at<Math.max(now-WINDOW_MS,this.lease.fromMs) || at>=end)continue;
+          const slot=Math.floor(at/SLOT_MS)*SLOT_MS;
+          if(row.remote)verified.add(slot);
+          if(row.local && at>=now-LOCAL_MS)local.add(slot);
+        }
+      }
+      // Count missing complete slots only since authorization. Allow the
+      // producer to close the newest batch before reporting a backlog.
+      const first=Math.ceil(Math.max(now-WINDOW_MS,this.lease.fromMs)/SLOT_MS)*SLOT_MS;
+      let expected=0,missing=0,longest=0,run=0;
+      for(let slot=first;slot+SLOT_MS<=now-90000;slot+=SLOT_MS){
+        expected++;
+        if(verified.has(slot)){run=0;continue;}
+        missing++;longest=Math.max(longest,++run);
+      }
+      return {role,verifiedSlots:verified.size,localSlots:local.size,
+        expectedMatureSlots:expected,missingMatureSlots:missing,longestMissingSlots:longest};
+    });
+    return {slotMs:SLOT_MS,endMs:end,channels,independentCivilProof:false as const};
   }
   /** Periodic readback deliberately uses a pack whose local copy is gone.
    * One small sample per camera, never evidence of 30 hours of continuous coverage. */
@@ -181,23 +235,41 @@ export class LiteArchive {
     }
     return {oldestPairAgeMs:Math.min(...result),independentCivilProof:false};
   }
+  /** Normal consumers may use checked spool bytes during an outage. This
+   * does not create an R2 receipt or advance the upload checkpoint. */
+  recover(role:SourceRole,from:number,to:number){
+    return this.readPeriod(role,from,to,true);
+  }
+  /** Remote-only reads for independent restoration probes. */
+  restore(role:SourceRole,from:number,to:number){
+    return this.readPeriod(role,from,to,false);
+  }
   /** Private streaming recovery. The window addresses observed closes, not a
    * statement of complete coverage, matching, or civil time. Enforce both
    * time and camera scope for the lifetime of the read. Never mix in stale local bytes. */
-  async *restore(role:SourceRole,from:number,to:number):AsyncGenerator<Restored>{
+  private async *readPeriod(role:SourceRole,from:number,to:number,useCache:boolean):AsyncGenerator<Restored>{
     const now=this.active();
     check(roles.includes(role) && Number.isSafeInteger(from) && Number.isSafeInteger(to) &&
       from>=Math.max(this.lease.fromMs,now-WINDOW_MS) && from<to && to<=now);
     const rows=this.db.prepare("SELECT "+columns+",info,infoHash FROM packs WHERE role=? AND lastCloseMs>=? AND firstCloseMs<? ORDER BY id")
-      .all(role,from,to) as (Pending&{info:string;infoHash:string})[];
+      .all(role,from,to) as Indexed[];
     let count=0;
     for(const row of rows){
       const plan=this.plan(row);
-      check(row.etag && plan.role===role);
-      const b=await this.r2.get(plan,row.etag);
-      const inspected=inspectRubiSource(plan,b);
-      check(inspected);
-      check(row.infoHash===sha(this.scope+row.sha256+row.info));
+      check(plan.role===role && row.infoHash===sha(this.scope+row.sha256+row.info));
+      // Read at most one BLOB at a time. A bad or concurrently trimmed copy
+      // may be recovered only from the exact verified object.
+      const copy=useCache && this.active()-plan.lastCloseMs<=LOCAL_MS+OUTAGE_MS
+        ? this.db.prepare("SELECT copy FROM packs WHERE id=? AND sha256=?").get(row.id,row.sha256)?.copy
+        : null;
+      let b:Buffer|null=copy instanceof Uint8Array?Buffer.from(copy):null;
+      let inspected=b?inspectRubiSource(plan,b):null;
+      if(!inspected){
+        check(row.etag);
+        b=await this.r2.get(plan,row.etag);
+        inspected=inspectRubiSource(plan,b);
+      }
+      check(b && inspected);
       const details=JSON.parse(row.info) as Detail[];
       check(Array.isArray(details));
       check(details.length===inspected.manifest.segments.length);

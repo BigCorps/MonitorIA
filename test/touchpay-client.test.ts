@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
+import { touchPayDayReader } from "../src/pdv/visit-day-readers";
+import { touchPayVisitSnapshot } from "../src/pdv/visit-report-adapters";
 import {
   createTouchPayClient,
   hasTouchPayOrigin,
@@ -346,4 +348,89 @@ test("an expired audit budget prevents all outgoing traffic", async (t) => {
   const { api, calls } = fixture();
   await assert.rejects(api.listPointsOfSale(), rejected("timeout"));
   assert.equal(calls.length, 0);
+});
+
+test("an authorization change stops before the next page or the closing total", async () => {
+  const items = Array.from({ length: 1000 }, (_, index) => ({
+    ...sale,
+    uuid: "bf000000-0000-4000-8000-" + String(index + 1).padStart(12, "0"),
+  }));
+  for (const first of [page(items, 1, 1001), page([sale])]) {
+    for (const check of [async () => false, async () => { throw Error(key); }]) {
+      const { api, calls } = fixture([point], first);
+      await assert.rejects(api.auditDay(1, day, check), rejected("unauthorized"));
+      assert.equal(calls.length, 2);
+    }
+  }
+});
+
+test("daily readers isolate simultaneous stores even for identical PDV, UUID and values", async () => {
+  const now = Date.parse("2025-04-29T06:00:00.000Z");
+  const boxes = new Map([["store-a", 17], ["store-b", 32], ["store-c", 46]]);
+  const calls = new Map<string, number>();
+  const request: typeof fetch = async (url, init) => {
+    const auth = new Headers(init?.headers).get("Authorization");
+    const site = [...boxes.keys()].find(id => auth === "Bearer " + key + "." + id);
+    if (!site) throw Error("unexpected account");
+    calls.set(site, (calls.get(site) ?? 0) + 1);
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith("/pointsOfSale")) return Response.json([{ ...point, machineBoxId: boxes.get(site) }]);
+    return Response.json(path.endsWith("/transactions") ? page([sale]) : page([aggregate]));
+  };
+  const reader = touchPayDayReader(async (connectionId, revision, siteId) => ({
+    siteId, connectionId, revision, bearer: key + "." + siteId,
+  }), request);
+  assert.equal(reader.kind, "touchpay");
+  const { open } = reader;
+  const load = async (siteId: string) => {
+    const connectionId = "connection-" + siteId;
+    const revision = "1";
+    const api = await open(connectionId, revision, siteId);
+    const [point] = await api.listPointsOfSale();
+    const audit = await api.auditDay(1, day);
+    const binding = {
+      organizationId: "demo", siteId, bindingRevision: "cfg", validUntilMs: now + 60_000,
+      source: { provider: "touchpay", moduleId: "module", branchCode: "one", terminalId: "1", timeZone: "America/Sao_Paulo" },
+      account: { id: connectionId, siteId, revision, point },
+      qualification: { approvedSalesOnly: true, completeLedger: true },
+    };
+    const read = { connectionId, revision, point, audit };
+    const snapshot = touchPayVisitSnapshot(binding, read, now);
+    assert.equal(point.machineBoxId, boxes.get(siteId));
+    assert.equal(calls.get(siteId), 3);
+    assert.doesNotMatch(JSON.stringify([snapshot, audit]), /SYNTHETIC_ONLY_KEY|PRIVATE/);
+    return { binding, read, identity: snapshot.transactions[0].identity };
+  };
+  const stores = await Promise.all([...boxes.keys()].map(load));
+  assert.equal(new Set(stores.map(s => s.identity)).size, 3);
+  const [a, b] = stores;
+  assert.throws(() => touchPayVisitSnapshot(a.binding, { ...a.read, audit: b.read.audit }, now),
+    /visit_report_unavailable/);
+  for (const change of [{ revision: "2" }, { siteId: "store-b" }, { machineBoxId: 32 }, { connectionId: "other" }]) {
+    const audit = { ...a.read.audit, readScope: { ...a.read.audit.readScope!, ...change } };
+    assert.throws(() => touchPayVisitSnapshot(a.binding, { ...a.read, audit }, now), /visit_report_unavailable/);
+  }
+});
+
+test("a live reader rejects a shared machine and rechecks its grant before totals", async () => {
+  let lookups = 0;
+  const requests: string[] = [];
+  const reader = touchPayDayReader(async (connectionId, revision, siteId) => {
+    lookups++;
+    return { siteId, connectionId, revision, bearer: key };
+  }, async url => {
+    const path = new URL(String(url)).pathname;
+    requests.push(path);
+    if (path.endsWith("/pointsOfSale")) return Response.json(lookups === 1 ? [point, { ...point, id: 2 }] : [point]);
+    return Response.json(page([sale]));
+  });
+  assert.equal(reader.kind, "touchpay");
+  const first = await reader.open("account", "1", "store");
+  await first.listPointsOfSale();
+  await assert.rejects(first.auditDay(1, day), /visit_source_mismatch/);
+  const next = await reader.open("account", "2", "store", async () => false);
+  await next.listPointsOfSale();
+  await assert.rejects(next.auditDay(1, day), rejected("unauthorized"));
+  assert.equal(lookups, 2);
+  assert.deepEqual(requests, ["/api/public/pointsOfSale", "/api/public/pointsOfSale", "/api/public/transactions"]);
 });

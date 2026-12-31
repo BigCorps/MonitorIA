@@ -24,6 +24,11 @@ node_modules/.bin/esbuild infra/android-lite/archive-cli.ts --bundle --platform=
   --banner:js='import {createRequire as archiveRequire} from "node:module"; const require=archiveRequire(import.meta.url);' \
   --outfile="$out/archive.mjs"
 node --check "$out/archive.mjs"
+# Separate module. The archive daemon must never start a daily review.
+node_modules/.bin/esbuild infra/android-lite/visit-worker.ts --bundle --platform=node \
+  --target=node22.13 --format=esm --legal-comments=external \
+  --outfile="$out/visit-worker.mjs"
+node --check "$out/visit-worker.mjs"
 code=0
 node "$out/archive.mjs" || code=$?
 test "$code" = 64

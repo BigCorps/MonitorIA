@@ -115,9 +115,9 @@ export async function runService(ns:string){
     while(live()){
       try{
         const changed=await archive[operation]();
+        if(!changed){await sleep(10000);continue;}
         if(delay)console.info("LITE_STORAGE_RESUMED",operation);
         delay=0;
-        if(!changed)await sleep(10000);
       }catch{
         if(!delay)console.error("LITE_STORAGE_PENDING",operation);
         delay=Math.min(60000,delay?delay*2:2000);
@@ -126,11 +126,17 @@ export async function runService(ns:string){
     }
   }
   async function health(){
-    let nextProbe=born;
+    let nextProbe=born,nextCoverage=born;
     while(live()){
       archive.expireIndex();
       const status=archive.status();
       console.info("LITE_SPOOL",JSON.stringify(status));
+      // Reuse the existing health loop. No extra timer, R2 request or API call.
+      if(Date.now()>=nextCoverage){
+        const coverage=archive.coverage();
+        console.info("LITE_SLOT_SUMMARY",JSON.stringify(coverage));
+        nextCoverage=coverage.endMs+coverage.slotMs;
+      }
       for(const role of roles){
         if(pressure.has(role))console.error("LITE_JOURNAL_NEAR_CAPACITY",role);
         if(Date.now()-(archive.lastClose(role)||born)>180000)console.error("LITE_CAPTURE_STALE",role);

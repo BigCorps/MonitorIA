@@ -33,7 +33,7 @@ export type VisitDayApproval=Readonly<{
   }>;
 }>;
 type Reader=
- | {kind:"touchpay";open:(connectionId:string,revision:string,siteId:string)=>Promise<TouchReader>}
+ | {kind:"touchpay";open:(connectionId:string,revision:string,siteId:string,current?:()=>Promise<boolean>)=>Promise<TouchReader>}
  | {kind:"linvix";readWorkbook:(localDate:string,siteId:string)=>Promise<Buffer>;parseLinvixDaily:(file:Buffer,day:string)=>Linvix[1]};
 type Evidence=ReturnType<Parameters<typeof runPrivateVisitReview>[3]>;
 type Reviewed=Extract<ReturnType<typeof runPrivateVisitReview>,{state:"review_only"}>;
@@ -42,7 +42,8 @@ type Input={
   reader:Reader;
   // This callback loads existing reviews. Candidate keys are for a separately
   // checked association, never an instruction to match the nearest timestamp.
-  evidence:(day:ActiveVisitDay,candidates:readonly {identity:string;atMs:number}[])=>Promise<Evidence>;
+  evidence:(day:ActiveVisitDay,candidates:readonly {identity:string;atMs:number}[],
+    stillAuthorized?:()=>Promise<boolean>)=>Promise<Evidence>;
   // Consumer must acknowledge a durable idempotent private write by this key.
   // No token, URL, image, product, payment or customer information supplied.
   accept:(key:string,review:Reviewed)=>Promise<boolean>;
@@ -93,14 +94,14 @@ async function project(a:VisitDayApproval,reader:Reader,clock:()=>number,current
   const r=a.source,d=a.close.localDate;
   if(r.kind==="touchpay"&&reader.kind==="touchpay"){
     const b=r.binding.account;
-    const api=await reader.open(b.id,b.revision,a.config.siteId);
+    const api=await reader.open(b.id,b.revision,a.config.siteId,current);
     if(api.connectionId!==b.id||api.revision!==b.revision||clock()>=r.binding.validUntilMs||!await current())return null;
     const list=await api.listPointsOfSale();
     const matches=list.filter(p=>p.id===b.point.id||p.machineBoxId===b.point.machineBoxId);
     if(list.length>500||matches.length!==1||matches[0].id!==b.point.id||
        matches[0].machineBoxId!==b.point.machineBoxId||!await current())return null;
     const audit=await api.auditDay(b.point.id,d);
-    if(audit.day!==d)return null;
+    if(audit.day!==d||!audit.readScope||!await current())return null;
     return touchPayVisitSnapshot(r.binding,{connectionId:api.connectionId,revision:api.revision,point:matches[0],audit},clock());
   }
   if(r.kind==="linvix"&&reader.kind==="linvix"){
@@ -125,7 +126,8 @@ export function dailyVisitWorker(db:DatabaseSync,clock:()=>number=Date.now){
       lease_until=excluded.lease_until,done=0
     WHERE lease_until<=? AND (revision<excluded.revision OR (revision=excluded.revision AND job=excluded.job AND done=0))`);
   const existing=db.prepare("SELECT done,job FROM private_visit_days_v1 WHERE slot=?");
-  const owned=db.prepare("SELECT 1 FROM private_visit_days_v1 WHERE slot=? AND owner=? AND done=0 AND lease_until>?");
+  const owned=db.prepare("SELECT lease_until FROM private_visit_days_v1 WHERE slot=? AND owner=? AND done=0 AND lease_until>?");
+  const renew=db.prepare("UPDATE private_visit_days_v1 SET lease_until=? WHERE slot=? AND owner=? AND done=0 AND lease_until>?");
   const finish=db.prepare("UPDATE private_visit_days_v1 SET done=1,lease_until=0 WHERE slot=? AND owner=? AND done=0 AND lease_until>?");
   const release=db.prepare("UPDATE private_visit_days_v1 SET lease_until=0 WHERE slot=? AND owner=? AND done=0");
 
@@ -143,14 +145,19 @@ export function dailyVisitWorker(db:DatabaseSync,clock:()=>number=Date.now){
       lease=slot;
       const current=async()=>{
         const fresh=await input.authorize(),t=clock();
-        return t>=now&&t<a.source.binding.validUntilMs&&preflight(fresh,t)?.key===key&&!!owned.get(slot,owner,t);
+        if(!Number.isSafeInteger(t)||t<now||t>=a.source.binding.validUntilMs||preflight(fresh,t)?.key!==key)return false;
+        const row=owned.get(slot,owner,t);
+        if(!row)return false;
+        // Extend on verified progress only. No background timer, no revival
+        // of an expired claim or of a claim taken over after a restart.
+        return Number(row.lease_until)>t+60000||renew.run(t+120000,slot,owner,t).changes===1;
       };
       const s=await project(a,input.reader,clock,current);
       if(!s||!s.completeLedger||visitLedgerDigest(s)!==a.close.ledgerDigest)return hold("unverified_ledger");
       if(!await current())return hold("authorization_changed");
       const day=planVisitDay(a.config,a.grants,s.day,visitFiscalRevision(s),clock());
       if(day.mode!=="compare")return hold("authorization_changed");
-      const evidence=await input.evidence(day,s.transactions.map(({identity,atMs})=>({identity,atMs})));
+      const evidence=await input.evidence(day,s.transactions.map(({identity,atMs})=>({identity,atMs})),current);
       if(!await current()||evidence.settlement.closure.confirmedAtMs!==a.close.confirmedAtMs)
         return hold("authorization_or_close");
       const result=runPrivateVisitReview(a.config,a.grants,{kind:"normalized",snapshot:s},()=>evidence,clock());

@@ -4,20 +4,21 @@ import {DatabaseSync} from "node:sqlite";
 import {mkdtempSync,rmSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
-import {createHash} from "node:crypto";
+import {randomUUID,createHash} from "node:crypto";
 import {dailyVisitWorker,visitLedgerDigest,type VisitDayApproval} from "../src/pdv/visit-daily-review";
 import {touchPayVisitSnapshot,linvixVisitSnapshot} from "../src/pdv/visit-report-adapters";
 
 type Input=Parameters<ReturnType<typeof dailyVisitWorker>>[0];
 const date="2026-10-22",start=Date.parse(date+"T00:00:00-03:00"),end=start+86400000,now=end+1000;
-const entrance={cameraId:"wide",agentId:"agent",profileRevision:"front"};
-const checkout={cameraId:"top",agentId:"agent",profileRevision:"counter"};
+const agentId=randomUUID();
+const entrance={cameraId:randomUUID(),agentId,profileRevision:"front"};
+const checkout={cameraId:randomUUID(),agentId,profileRevision:"counter"};
 const payment=new Date(start+630000).toISOString();
 const workbook=Buffer.from("synthetic workbook");
 const digest=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
 
-function fixture(kind:"touchpay"|"linvix"="touchpay",siteId="store"){
- const scope={organizationId:"tenant",siteId};
+function fixture(kind:"touchpay"|"linvix"="touchpay",siteId="store",organizationId="tenant"){
+ const scope={organizationId,siteId};
  const source={moduleId:"module",provider:kind,branchCode:"branch",terminalId:"1",timeZone:"America/Sao_Paulo"};
  const validUntilMs=now+3600000;
  const base={...scope,source,bindingRevision:"cfg",validUntilMs,qualification:{approvedSalesOnly:true,completeLedger:true}};
@@ -29,7 +30,8 @@ function fixture(kind:"touchpay"|"linvix"="touchpay",siteId="store"){
  const touch={...base,account},linvix={...base,terminalAndPaymentTimeVerified:true};
  const sale={uuid:"fe09b823-379d-48ec-abf4-6abcd0045678",pointOfSaleId:1,transactionAt:payment,paymentMethod:null,
    paymentAmountCents:123,totalPriceCents:null,items:[{productId:1,productDescription:null,quantity:1,priceCents:123,totalPriceCents:null}]};
- const audit={day:date,pointOfSaleId:1,totalCents:123,lineCount:1,unitCount:1,sales:[sale]};
+ const audit={readScope:{connectionId:account.id,revision:account.revision,siteId,machineBoxId:point.machineBoxId},
+   day:date,pointOfSaleId:1,totalCents:123,lineCount:1,unitCount:1,sales:[sale]};
  const excel={version:1 as const,localDate:date,lines:1,unitsMilli:1000,totalCents:123,
    sales:[{sourceSaleId:"001",paymentCompletionAt:payment,unitsMilli:1000,totalCents:123,
      fiscalDetails:{version:1 as const,items:[{lineId:"1",productCode:"1",name:"private",unit:"UN",quantity:"1.000",
@@ -226,5 +228,132 @@ test("real provider bindings hold on wrong account and reconcile one approved le
  }finally{
    db.close();
    if(old===undefined)delete process.env.TOUCHPAY_API_ORIGIN;else process.env.TOUCHPAY_API_ORIGIN=old;
+ }
+});
+
+test("daily reader holds on missing or foreign scope and an unqualified empty day",async t=>{
+ const db=new DatabaseSync(":memory:"),run=dailyVisitWorker(db,()=>now);
+ t.after(()=>db.close());
+ for(const scenario of ["missing","foreign","empty"]){
+   const f=fixture();
+   if(scenario==="missing")Reflect.deleteProperty(f.audit,"readScope");
+   if(scenario==="foreign")f.audit.readScope.siteId="other";
+   if(scenario==="empty")Object.assign(f.audit,{sales:[],lineCount:0,totalCents:0,unitCount:0});
+   assert.equal((await run(f.input)).state,"hold");
+   assert.equal(f.counts.evidence+f.counts.writes,0);
+ }
+});
+test("verified progress renews a long review without reviving an expired worker",async t=>{
+ const db=new DatabaseSync(":memory:"),f=fixture();
+ t.after(()=>db.close());
+ let time=now;
+ const run=dailyVisitWorker(db,()=>time);
+ const outcome=await run({...f.input,async evidence(day,keys,current){
+   time+=70000;
+   assert.equal(await current!(),true);
+   time+=70000;
+   return f.input.evidence(day,keys);
+ }});
+ assert.equal(outcome.state,"reviewed");
+ assert.equal(f.counts.writes,1);
+});
+
+import {LiteArchive,roles,type Lease} from "../infra/android-lite/archive";
+import {liteVisitWorker,type LiteReview,type ApprovedPair} from "../infra/android-lite/visit-worker";
+import type {ClosedSegment} from "../infra/android-lite/journal-reader";
+
+async function pairFixture(db:DatabaseSync,discontinuous=false){
+ const org=randomUUID(),site=randomUUID(),f=fixture("touchpay",site,org);
+ const lease:Lease={enabled:true,namespaceId:randomUUID(),installationId:randomUUID(),organizationId:org,siteId:site,
+   agentId,cameras:{CAIXA:checkout.cameraId,GERAL:entrance.cameraId},kbps:[1074,512],fromMs:start,untilMs:end+3600000};
+ const blobs=new Map<string,Buffer>();
+ const network={reads:0,afterGet:()=>{}};
+ const archive=new LiteArchive(db,lease,{
+   async create(p,bytes){blobs.set(p.key,Buffer.from(bytes));return '"receipt"';},
+   async get(p){network.reads++;network.afterGet();return Buffer.from(blobs.get(p.key)!);},
+   async current(){throw Error("unexpected HEAD");}
+ },()=>now);
+ const pairId=digest(Buffer.from("pair")),at=start+630000;
+ const chains={} as Record<typeof roles[number],ApprovedPair["CAIXA"]>;
+ for(const role of roles){
+   const epoch=randomUUID();
+   const rows:ClosedSegment[]=[];
+   for(const sequence of [0,1]){
+     const time=at+3000*sequence,body=Buffer.alloc(940,sequence+(role==="GERAL"?2:4));
+     rows.push({sequence,epoch,cameraId:lease.cameras[role],name:time+"-00000"+sequence+".ts",
+       body,bytes:body.length,mtimeNs:String(time)+"000000",observedMs:time,sha256:digest(body),
+       continuity:sequence===0?"start":discontinuous&&role==="GERAL"?"gap":"next",
+       digest:digest(Buffer.from(role+sequence)),previous:rows[0]?.digest??"0".repeat(64),
+       relativeStartUs:3000000*sequence,relativeEndUs:3000000*(sequence+1),cursor:randomUUID(),independentCivilProof:false});
+   }
+   chains[role]={count:2,firstDigest:rows[0].digest,lastDigest:rows[1].digest};
+   archive.stage(role,rows,null);
+   assert.ok(await archive.publishOne());
+   assert.ok(await archive.trimOne());
+ }
+ const staged:string[]=[];
+ const input:LiteReview={...f.input,
+   async lookup(assessmentKey){return {...chains,assessmentKey,pairId,archiveScope:archive.scope,
+      fromCloseMs:at,toCloseMs:at+6000};},
+   async evidence(day,keys,readPair){
+     await readPair(pairId,async row=>{
+       assert.equal(row.independentCivilProof,false);
+       assert.equal(row.body.buffer.byteLength,row.bytes);
+       assert.equal(digest(row.body),row.sha256);
+       staged.push(row.role+row.sequence);
+     });
+     return f.input.evidence(day,keys);
+   }};
+ network.reads=0;
+ return {run:liteVisitWorker(db,archive,lease,()=>now),f,lease,input,network,staged,pairId};
+}
+
+test("a private daily review recovers both trimmed chains once, rejects cross-site or stale plans",async t=>{
+ const db=new DatabaseSync(":memory:");
+ t.after(()=>db.close());
+ const {run,input,f,network,staged,lease,pairId}=await pairFixture(db);
+ const foreign=fixture("touchpay",randomUUID(),lease.organizationId);
+ assert.equal((await run({...input,authorize:foreign.input.authorize})).state,"hold");
+ assert.equal(f.counts.reads,0);
+ for(const change of [{archiveScope:"0".repeat(64)},{assessmentKey:"0".repeat(64)},{fromCloseMs:start-1}]){
+   const result=await run({...input,lookup:async(key,id)=>({...await input.lookup(key,id)!,...change} as ApprovedPair)});
+   assert.equal(result.state,"hold");
+ }
+ assert.equal(network.reads,0);
+ assert.equal(f.counts.writes,0);
+ let saved:Parameters<LiteReview["evidence"]>[2]|undefined;
+ const result=await run({...input,evidence:async(day,keys,read,check)=>{
+   saved=read;
+   return input.evidence(day,keys,read,check);
+ }});
+ assert.equal(result.state,"reviewed");
+ assert.deepEqual(staged,["CAIXA0","CAIXA1","GERAL0","GERAL1"]);
+ assert.equal((await run(input)).state,"duplicate");
+ await assert.rejects(saved!(pairId,async()=>{}));
+ assert.equal(f.counts.writes,1);
+ assert.equal(network.reads,2);
+});
+
+test("a missing link, wrong digest or revoked grant cannot be hidden by a review callback",async()=>{
+ for(const scenario of ["gap","digest","revoke","truncated"]){
+   const db=new DatabaseSync(":memory:");
+   try{
+     const {run,input,f,network,lease,pairId,staged}=await pairFixture(db,scenario==="gap");
+     if(scenario==="revoke")network.afterGet=()=>{lease.enabled=false;};
+     let caught=false;
+     const outcome=await run({...input,async lookup(key,id){
+       const p=(await input.lookup(key,id))!;
+       if(scenario==="digest")return {...p,GERAL:{...p.GERAL,lastDigest:"0".repeat(64)}};
+       if(scenario==="truncated")return {...p,toCloseMs:p.fromCloseMs+1};
+       return p;
+     },async evidence(day,keys,read){
+       try{await read(pairId,async row=>{staged.push(row.role);});}catch{caught=true;}
+       return f.input.evidence(day,keys);
+     }});
+     assert.equal(caught,true,scenario);
+     assert.equal(outcome.state,"hold",scenario);
+     assert.equal(f.counts.writes,0);
+     if(scenario==="revoke")assert.equal(staged.length,0);
+   }finally{db.close();}
  }
 });

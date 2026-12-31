@@ -365,7 +365,11 @@ export function createTouchPayClient(bearer: string, request: typeof fetch = fet
     return points;
   }
 
-  async function auditDay(pointId: number, day: string): Promise<TouchPayAudit> {
+  async function auditDay(
+    pointId: number,
+    day: string,
+    beforeNextRequest?: () => Promise<boolean>,
+  ): Promise<TouchPayAudit> {
     const window = dayWindow(day);
     positive(pointId, "point");
     if (!permitted) await listPointsOfSale();
@@ -396,6 +400,17 @@ export function createTouchPayClient(bearer: string, request: typeof fetch = fet
         totalCents = add(totalCents, sale.paymentAmountCents);
         lineCount = add(lineCount, sale.items.length);
         for (const item of sale.items) unitCount = add(unitCount, item.quantity);
+      }
+      // Visiting a new page (including the single totals request) must still
+      // belong to the same live grant. Never retry a revoked credential.
+      if (beforeNextRequest) {
+        let authorized = false;
+        try {
+          authorized = await beforeNextRequest();
+        } catch {
+          fail("unauthorized");
+        }
+        if (authorized !== true) fail("unauthorized");
       }
       if (index >= batch.pages) break;
     }

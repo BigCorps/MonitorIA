@@ -90,3 +90,18 @@ A renovação do painel não renova a credencial local. Revalidar o perfil e rei
 - `LITE_JOURNAL_NEAR_CAPACITY` sinaliza 48 MiB ou 1.536 arquivos. `LITE_CAPTURE_STALE` indica mais de três minutos sem novo fechamento observado. `LITE_STORAGE_AT_RISK` pede revisão de espaço, fila ou vencimento. Investigar antes de renovar, preservar as pendências e marcar cobertura parcial.
 - `LITE_PAIR_READBACK` registra a recuperação periódica de uma amostra dos dois canais. Conferir também toda a janela aprovada e a sincronização. Tratar uma lacuna, um canal trocado ou a ausência de prova fiscal como revisão pendente.
 - Antes de agendar a sessão, validar com fonte sintética o percurso completo pela VM, certificado, autorização, reinício, fila, R2 via S3 e consumidor. Conferir o [mapa de destinos](ROUTING.md), a [assinatura interna](../../android-lite/SIGNING.md) e o [roteiro no aparelho](../../android-lite/README.md#uma-sessão-assistida). Depois, provar a visita real da entrada à saída e a venda no PDV correto, sem gravar segredos no atendimento.
+
+## Recuperação para a revisão diária
+
+A compilação gera `visit-worker.mjs` como biblioteca separada. Importar o módulo ou iniciar o arquivo de retenção não agenda revisões. O serviço fiscal privado precisa fornecer autorização atual por unidade, fechamento independente, índice dos pares aprovados, avaliações visuais e confirmação idempotente. A integração com esses serviços e a publicação no painel ainda dependem da validação conjunta. Nenhuma credencial fiscal vai para o Android.
+
+- Em `liteVisitWorker`, reutilizar as análises já verificadas. Quando faltarem trechos, `readPair` admite apenas um par por vez. O índice confiável vincula a avaliação, a instalação, a janela de fechamentos e as duas sequências pelos resumos inicial e final e pela contagem. Tratar os segmentos como provisórios durante a leitura. Descartar o resultado parcial em caso de interrupção. Só `accept` pode confirmar a revisão privada.
+- Ler primeiro a cópia local íntegra dentro da janela de duas horas e da contingência de mais duas horas. Fora dela, recuperar o objeto confirmado no R2 até o limite de 30 horas. A presença de segmentos em `LITE_SLOT_SUMMARY` por intervalos de cinco minutos é um diagnóstico. A cobertura civil independente das duas câmeras continua obrigatória. A autorização deve ser conferida localmente durante o processamento. Se a avaliação demorar, confirmar o progresso com `checkpoint` antes de 120 segundos. Após o vencimento, uma nova tentativa reaproveita a mesma chave.
+- Cada leitura atual da TouchPay exige o vínculo da conta, revisão, unidade e caixa. Uma unidade sem vendas no dia inteiro permanece pendente enquanto a origem não distinguir de forma confiável um total zero de uma resposta sem dados. Uma visita sem venda compatível em um dia com outras vendas pode ser revisada sem atribuição automática de perda.
+- Antes de retirar uma cópia redundante, a VM lê o objeto completo mais uma vez. A 1.586 kbps somados, essa conferência adicional transfere aproximadamente 17,13 GB por dia do R2 para a VM, fora da restauração diária e de novas tentativas. Considerar a banda dessa leitura e da conferência inicial ao dimensionar o host. Se o R2 confirmar ausência, reenfileirar a cópia íntegra sem sobrescrever objetos. Preservar a cópia em caso de erro de acesso ou divergência.
+
+Para verificar o fluxo sem contas, vídeos nem rede externa, usar os testes sintéticos no ambiente de desenvolvimento.
+
+```bash
+node --import tsx --test test/lite-archive-retention.test.ts test/visit-daily-review.test.ts test/touchpay-client.test.ts
+```

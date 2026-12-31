@@ -21,6 +21,14 @@ try {
    }
    if(name==="rubi-panel-service"){
      src=src.replace(/^import ["']server-only["'];\s*/m,"");
+     // Session-enabled builds have a second entry point. Keep its real
+     // association checks and fail the test on any extra session DB lookup.
+     if(src.includes('"./rubi-session-association"')){
+       const session=readFileSync("src/pdv-legal/rubi-session-association.ts","utf8");
+       writeFileSync(root+"rubi-session-association.mjs",stripTypeScriptTypes(session,{mode:"transform"}));
+       src=src.replace('"./rubi-session-association"','"./rubi-session-association.mjs"')
+         .replace('"@/src/lib/operational-session-data"','"./offline-boundaries.mjs"');
+     }
      for(const p of ["@/src/lib/auth","@/src/lib/dashboard-data","@/src/lib/pdv-module-sales-data","@/src/pdv/local-monitoring-sale",
        "./rubi-panel-config","./rubi-visit-r2-catalog-store","./rubi-visit-live-scope","./rubi-visit-catalog-service","./rubi-visit-r2"]){
        if(!src.includes('"'+p+'"')) throw Error("Missing mock boundary "+p);
@@ -35,6 +43,7 @@ const state=()=>globalThis.__rubiOffline;
 import {rubiPanelConfig as selectProfile} from "./rubi-panel-config.mjs";
 export const rubiPanelConfig=selector=>state().cfg==="select"?selectProfile(selector):state().cfg;
 export const getAuthenticatedUser=async()=>({id:state().principal});
+export const getOperationalSessionEvidenceSnapshot=async()=>{state().db++;throw Error("unexpected session read");};
 export const getCurrentOrganization=async()=>({id:state().org});
 export const rubiLivePrincipal=org=>async()=>org===state().org?Date.now()+10000:null;
 export const loadRecentModuleSales=async()=>{state().db++;return {limited:false,sales:[state().sale]};};
