@@ -3,7 +3,7 @@
 import {createHash,createPublicKey,verify} from "node:crypto";
 import type {PdvMonitoringSale} from "./monitoring-sales";
 import type {RubiBindings} from "./rubi-visit-authority";
-import type {CatalogSlot} from "./rubi-visit-catalog";
+import type {CatalogSlot,CatalogStore,ResolvePublication} from "./rubi-visit-catalog";
 const SHA=/^[a-f0-9]{64}$/;
 const UUID=/^[a-f0-9-]{36}$/;
 const hash=(s:string)=>createHash("sha256").update(s,"utf8").digest("hex");
@@ -53,5 +53,82 @@ export function readRubiAssociation(wire:string,scopeDigest:string,lookup:string
    a.atMs<=0||a.issuedAtMs<a.atMs||a.issuedAtMs>now||a.untilMs<=now||a.untilMs>a.atMs+168*3600000||
    !["verified_visit","approximate_window"].includes(a.kind))return null;
   return {association:a,revision:hash(domain+e.body)};
+ }catch{return null;}
+}
+
+/** Promote the existing fiscal detail, never create a second fiscal row or
+ * interpret a preview as proof. Internal authority handoff only. The signed
+ * association is independently emitted; this function has no signing key.
+ * A different physical visit may replace an approximate window only with the
+ * exact previous association revision, a new independently verified catalog
+ * slot and the same live fiscal revision. No downgrade or source release. */
+export async function promoteRubiAssociation(input:Readonly<{
+ scopeDigest:string;fiscal:FiscalAnchor;wire:string;publicKeySpki:Uint8Array;
+ previousAssociationRevision:string|null;
+}>, store:CatalogStore, resolve:ResolvePublication,
+ publish:(slot:CatalogSlot,fresh:ResolvePublication,signal:AbortSignal)=>
+   Promise<{state:string;receipt:string;sourceRelease:false}|null>,
+ recheck:(signal:AbortSignal)=>Promise<boolean>,signal:AbortSignal,clock=Date.now){
+ try{
+  const {scopeDigest:sd,fiscal:f,wire,publicKeySpki,previousAssociationRevision:previous}=input;
+  if(previous!==null&&!SHA.test(previous))return null;
+  let last=0;
+  const now=()=>{const n=clock();if(signal.aborted||!Number.isSafeInteger(n)||n<=0||n<last)throw Error("unavailable");last=n;return n;};
+  const candidate=readRubiAssociation(wire,sd,f.lookup,publicKeySpki,now());
+  if(!candidate)return null;
+  const a=candidate.association;
+  if(a.kind!=="verified_visit"||a.fiscalRevision!==f.revision||a.atMs!==f.atMs)return null;
+  const same=(x:CatalogSlot,y:CatalogSlot)=>x.visitRef===y.visitRef&&x.viewVersion===y.viewVersion;
+  const key=rubiAssociationKey(sd,f.lookup);
+  const read=async()=>{
+   const row=await store.read(key,signal);
+   if(row&&!/^"[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}"$/.test(row.etag))throw Error("unavailable");
+   return {row,parsed:row?readRubiAssociation(row.body,sd,f.lookup,publicKeySpki,now()):null};
+  };
+  const live=async()=>{if(now()>=a.untilMs||!await recheck(signal)||now()>=a.untilMs)throw Error("unavailable");};
+  const acceptable=(v:Awaited<ReturnType<typeof read>>)=>{
+   if(!v.row)return previous===null;
+   if(!v.parsed)return false;
+   if(v.row.body===wire)return true; // exact idempotent resume; still re-check everything below
+   const b=v.parsed.association;
+   return previous===v.parsed.revision&&b.kind==="approximate_window"&&
+     b.fiscalRevision===f.revision&&b.atMs===f.atMs&&a.issuedAtMs>=b.issuedAtMs&&
+     b.slot.visitRef!==a.slot.visitRef; // catalog slot is immutable, not a relabel
+  };
+  await live();
+  const before=await read();
+  if(!acceptable(before))return null;
+  const fresh:ResolvePublication=async(slot,active)=>{
+   if(active.aborted||!same(slot,a.slot))return null;
+   await live();
+   const p=await resolve(slot,active);
+   if(!p||p.kind!=="verified_visit"||!same(p.slot,a.slot)||p.revision!==a.authorityRevision||
+     !p.proofRef||!SHA.test(p.proofRef)||p.validUntilMs< a.untilMs||
+     p.expected.length!==2||p.expected.some(e=>e.object.visit!==a.slot.visitRef||
+       e.captureStartMs>f.atMs||e.captureEndMs<=f.atMs||e.expiresMs<a.untilMs))return null;
+   return p;
+  };
+  const authorized=await fresh(a.slot,signal);
+  if(!authorized)return null;
+  // The catalog implementation revalidates full bytes and the live authority
+  // before returning its durable receipt. Reuse it, don't trust Agent ACK.
+  const receipt=await publish(a.slot,fresh,signal);
+  if(!receipt||receipt.state!=="published"||!SHA.test(receipt.receipt)||receipt.sourceRelease!==false||
+    !await fresh(a.slot,signal))return null;
+  await live();
+  const current=await read();
+  if(current.row?.body!==before.row?.body||current.row?.etag!==before.row?.etag||
+     !acceptable(current))return null;
+  if(current.row?.body!==wire){
+   // Conditional single change to the *same fiscal lookup*. The old route's
+   // associationRevision stops matching immediately. Never retry a failed CAS.
+   if(!await store.cas(key,current.row?.etag??null,wire,signal))return null;
+  }
+  const saved=await read();
+  if(saved.row?.body!==wire||saved.parsed?.revision!==candidate.revision||
+     !await fresh(a.slot,signal))return null;
+  await live();
+  return {kind:"verified_visit" as const,receipt:receipt.receipt,
+    associationRevision:candidate.revision,sourceRelease:false as const};
  }catch{return null;}
 }

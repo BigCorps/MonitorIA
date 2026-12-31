@@ -375,3 +375,117 @@ export async function getOperationalSessionDetail(
     }),
   };
 }
+
+/** Minimal RLS-protected snapshot for the opt-in two-camera session view.
+ * Unlike the detail loader this does not fetch people, thumbnails, assets or
+ * outcomes, and never finalizes sessions as a side effect. */
+export async function getOperationalSessionEvidenceSnapshot(
+  organizationId:string,siteId:string,cameraId:string,profileId:string,sessionId:string,signal:AbortSignal,
+):Promise<import("../pdv-legal/rubi-session-association").SessionSnapshot|null>{
+  try{
+    if(signal.aborted||![organizationId,siteId,cameraId,profileId,sessionId].every(
+      id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)))return null;
+    const supabase=await createClient();
+    const session=await supabase.from("operational_sessions")
+      .select("id,organization_id,site_id,camera_id,session_type,status,started_at,ended_at,chapter_count,probable_people_count")
+      .eq("organization_id",organizationId).eq("site_id",siteId).eq("camera_id",cameraId).eq("id",sessionId)
+      .eq("status","completed").abortSignal(signal).maybeSingle();
+    const s=session.data;
+    if(signal.aborted||session.error||!s||s.id!==sessionId||s.organization_id!==organizationId||
+      s.site_id!==siteId||s.camera_id!==cameraId||s.status!=="completed"||
+      typeof s.session_type!=="string"||!["visitor_stay","customer_service"].includes(s.session_type)||s.probable_people_count!==1||
+      typeof s.chapter_count!=="number"||!Number.isSafeInteger(s.chapter_count)||s.chapter_count<1||s.chapter_count>128||
+      typeof s.started_at!=="string"||typeof s.ended_at!=="string")return null;
+    // Do not look up any chapters until the session itself has been proven
+    // visible under RLS AND belongs to the exact configured camera/location.
+    const chapters=await supabase.from("operational_session_events").select("id,event_id,chapter_order,chapter_type")
+      .eq("organization_id",organizationId).eq("session_id",sessionId).order("chapter_order",{ascending:true})
+      .limit(129).abortSignal(signal);
+    const c=chapters.data;
+    if(signal.aborted||chapters.error||!c||c.length!==s.chapter_count)return null;
+    const ids=c.map(v=>v.event_id);if(new Set(ids).size!==ids.length)return null;
+    const events=await supabase.from("events")
+      .select("id,profile_id,profile_version,started_at,ended_at,primary_event_type,corrected_event_type,human_verdict")
+      .eq("organization_id",organizationId).eq("site_id",siteId).eq("camera_id",cameraId).eq("profile_id",profileId)
+      .in("id",ids).is("deleted_at",null).gt("expires_at",new Date().toISOString()).limit(129).abortSignal(signal);
+    if(signal.aborted||events.error||!events.data||events.data.length!==ids.length)return null;
+    const byId=new Map(events.data.map(e=>[e.id,e]));
+    const rows=c.map(v=>{
+      const e=byId.get(v.event_id);if(!e||!e.ended_at||!e.profile_id||typeof e.profile_version!=="number"||
+        typeof e.started_at!=="string"||typeof v.chapter_order!=="number"||typeof v.chapter_type!=="string"||
+        typeof (e.corrected_event_type??e.primary_event_type)!=="string")throw Error("unavailable");
+      return {chapterId:v.id,eventId:v.event_id,order:v.chapter_order,chapterType:v.chapter_type,
+        profileId:e.profile_id,profileVersion:e.profile_version,startedAt:e.started_at,endedAt:e.ended_at,
+        eventType:(e.corrected_event_type??e.primary_event_type) as string,humanVerdict:e.human_verdict??null};
+    });
+    return {id:s.id,organizationId:s.organization_id,siteId:s.site_id,cameraId:s.camera_id,
+      sessionType:s.session_type,status:s.status,startedAt:s.started_at,endedAt:s.ended_at,
+      chapterCount:s.chapter_count,probablePeopleCount:s.probable_people_count,chapters:rows};
+  }catch{return null;}
+}
+
+/** A private detector observation supplies the native event/capture-session
+ * tuple, not a dashboard session ID. Resolve only the existing authenticated
+ * ingestion → analysis job → event → chapter relationship. The private
+ * receipt callback belongs to the already-authenticated, live Rubi grant;
+ * dashboard events/chapters use normal user RLS. No new permission/RPC. */
+export type RubiCapturePointer=Readonly<{
+  agentEventId:string;captureSessionId:string;profileId:string;profileVersion:number;
+  startedAt:string;endedAt:string;
+}>;
+export type RubiCaptureReceipt=Readonly<{
+  organization_id:string;camera_id:string;source_agent_id:string|null;agent_event_id:string|null;
+  capture_session_id:string|null;analysis_job_id:string|null;started_at:string;ended_at:string|null;status:string;
+}>;
+export async function getOperationalSessionForRubiCapture(
+  organizationId:string,siteId:string,cameraId:string,agentId:string,profileId:string,
+  pointer:RubiCapturePointer,
+  loadReceipt:(pointer:RubiCapturePointer,signal:AbortSignal)=>Promise<readonly RubiCaptureReceipt[]|null>,
+  signal:AbortSignal,
+):Promise<import("../pdv-legal/rubi-session-association").SessionSnapshot|null>{
+  const uuid=(v:unknown):v is string=>typeof v==="string"&&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+  const ms=(v:unknown)=>typeof v==="string"&&v.length<=40&&/(?:Z|[+-]\d\d:\d\d)$/.test(v)
+    ?Date.parse(v):NaN;
+  try{
+    if(signal.aborted||!pointer||![organizationId,siteId,cameraId,agentId,profileId,
+      pointer.agentEventId,pointer.captureSessionId,pointer.profileId].every(uuid)||
+      pointer.profileId!==profileId||!Number.isSafeInteger(pointer.profileVersion)||pointer.profileVersion<1)return null;
+    const from=ms(pointer.startedAt),to=ms(pointer.endedAt);
+    if(![from,to].every(Number.isSafeInteger)||from<=0||from>=to)return null;
+    const supabase=await createClient();
+    // These are the exact tuple fields returned by claim_ordinary_event:
+    // eventId = agent_event_id; sessionId = capture_session_id. They are NOT
+    // the IDs in operational_sessions. Require the completed existing receipt.
+    const receipts=await loadReceipt(pointer,signal);
+    const i=receipts?.[0];
+    if(signal.aborted||receipts?.length!==1||!i||
+      i.organization_id!==organizationId||i.camera_id!==cameraId||i.source_agent_id!==agentId||
+      i.agent_event_id!==pointer.agentEventId||i.capture_session_id!==pointer.captureSessionId||
+      i.status!=="completed"||!uuid(i.analysis_job_id)||ms(i.started_at)!==from||ms(i.ended_at)!==to)return null;
+    const event=await supabase.from("events")
+      .select("id,organization_id,site_id,camera_id,profile_id,profile_version,analysis_job_id,started_at,ended_at")
+      .eq("organization_id",organizationId).eq("site_id",siteId).eq("camera_id",cameraId)
+      .eq("profile_id",profileId).eq("profile_version",pointer.profileVersion)
+      .eq("analysis_job_id",i.analysis_job_id).is("deleted_at",null)
+      .gt("expires_at",new Date().toISOString()).limit(2).abortSignal(signal);
+    const e=event.data?.[0];
+    if(signal.aborted||event.error||event.data?.length!==1||!e||!uuid(e.id)||
+      e.organization_id!==organizationId||e.site_id!==siteId||e.camera_id!==cameraId||
+      e.profile_id!==profileId||e.profile_version!==pointer.profileVersion||
+      e.analysis_job_id!==i.analysis_job_id||ms(e.started_at)!==from||ms(e.ended_at)!==to)return null;
+    const chapter=await supabase.from("operational_session_events")
+      .select("id,event_id,session_id").eq("organization_id",organizationId).eq("event_id",e.id)
+      .limit(2).abortSignal(signal);
+    const c=chapter.data?.[0];
+    if(signal.aborted||chapter.error||chapter.data?.length!==1||!c||
+      c.event_id!==e.id||!uuid(c.id)||!uuid(c.session_id))return null;
+    const snapshot=await getOperationalSessionEvidenceSnapshot(organizationId,siteId,cameraId,profileId,c.session_id,signal);
+    // Recheck membership on the canonical snapshot: a changed or expired
+    // chapter/session cannot be used by the independent authority.
+    if(signal.aborted||!snapshot||snapshot.chapters.filter(v=>v.chapterId===c.id&&v.eventId===e.id&&
+      v.profileId===profileId&&v.profileVersion===pointer.profileVersion&&
+      ms(v.startedAt)===from&&ms(v.endedAt)===to).length!==1)return null;
+    return snapshot;
+  }catch{return null;}
+}
