@@ -2,12 +2,42 @@
  * canonical report's reported transaction time is not a payment instant. */
 export type DailyFact=Readonly<{id:string;at:string;status:string;channel:string|null}>;
 export type DailyWindow=Readonly<{id:string;started_at:string;ended_at:string;status:string;session_type?:string;chapter_count:number;probable_people_count?:number|null;thumbnail_asset_id?:string|null}>;
-export type DailyCandidate=Readonly<{kind:"sale"|"cancelled"|"pending"|"ambiguous"|"unmatched";count:number;factId?:string}>;
+export type DailyCandidate=Readonly<{kind:"sale"|"cancelled"|"pending"|"ambiguous"|"unmatched";count:number;factId?:string;cancelledTransactionTimes?:readonly string[]}>;
 /** Competing observations can reserve a timestamp without creating a second
  * visible period. A report for one civil day cannot resolve a crossing visit. */
-export type DailyCandidateScope=Readonly<{from:string;to:string;competitors:readonly DailyWindow[]}>;
+export type DailyCandidateScope=Readonly<{from:string;to:string;competitors:readonly DailyWindow[];cancellationFromMs?:number|null}>;
+// Source transaction times only. Never use them as the instant of cancellation,
+// proof of return or the identity of a buyer. Preserve distinct simultaneous attempts.
+function canShowCancellations(facts:readonly DailyFact[],complete:boolean,scope?:DailyCandidateScope){
+ if(!scope||!complete)return false;
+ const from=Date.parse(scope.from),to=Date.parse(scope.to);
+ return from<to&&new Set(facts.map(f=>f.id)).size===facts.length&&facts.every(f=>{
+  const at=Date.parse(f.at);
+  return !!f.id&&from<=at&&at<to&&["Sucesso","Cancelada","Pendente"].includes(f.status);
+ });
+}
+function cancellationTimes(facts:readonly DailyFact[],scope:DailyCandidateScope){
+ const floor=scope.cancellationFromMs===undefined?Date.parse(scope.from):scope.cancellationFromMs;
+ if(floor===null||!Number.isFinite(floor))return [];
+ return facts.filter(f=>f.channel==="tef"&&f.status==="Cancelada"&&Date.parse(f.at)>=floor)
+ .map(f=>f.at).sort((a,b)=>Date.parse(a)-Date.parse(b));
+}
+
+// Compute once using all visible closed periods, before filtering or pagination.
+// A competitor that began yesterday is not a visible period in today's list.
+export function unplacedCancellations(windows:readonly DailyWindow[],facts:readonly DailyFact[],complete:boolean,scope:DailyCandidateScope){
+ if(!canShowCancellations(facts,complete,scope))return [];
+ const from=Date.parse(scope.from),to=Date.parse(scope.to);
+ const intervals=windows.map(w=>[Date.parse(w.started_at),Date.parse(w.ended_at)])
+  .filter(([a,b])=>from<=a&&a<b&&b<to);
+ return cancellationTimes(facts,scope).filter(t=>{
+  const at=Date.parse(t);
+  return !intervals.some(([a,b])=>a<=at&&at<=b);
+ });
+}
 export function dailyCandidates(windows:readonly DailyWindow[],facts:readonly DailyFact[],complete:boolean,scope?:DailyCandidateScope){
  const matches=new Map<string,DailyCandidate>();
+ const showCancellations=canShowCancellations(facts,complete,scope);
  const unique=new Map([...windows,...(scope?.competitors??[])].map(w=>[w.id,w]));
  const intervals=[...unique.values()].map(w=>({id:w.id,from:Date.parse(w.started_at),to:Date.parse(w.ended_at)}));
  const from=scope?Date.parse(scope.from):-Infinity,to=scope?Date.parse(scope.to):Infinity;
@@ -29,7 +59,8 @@ export function dailyCandidates(windows:readonly DailyWindow[],facts:readonly Da
   const f=list[0];
   const kind:DailyCandidate["kind"]=!complete||!valid||list.length>1||(f&&counts.get(f.id)!==1)?"ambiguous":
     !f?"unmatched":f.status==="Sucesso"?"sale":f.status==="Cancelada"?"cancelled":f.status==="Pendente"?"pending":"ambiguous";
-  matches.set(w.id,{kind,count:list.length,...(f&&kind!=="ambiguous"&&kind!=="unmatched"?{factId:f.id}:{})});
+  const times=scope&&showCancellations&&valid?cancellationTimes(list,scope):[];
+  matches.set(w.id,{kind,count:list.length,...(times.length?{cancelledTransactionTimes:times}:{}),...(f&&kind!=="ambiguous"&&kind!=="unmatched"?{factId:f.id}:{})});
  }
  return matches;
 }
@@ -85,13 +116,14 @@ export const PERIOD_PAGE_SIZE=20;
 export function periodHref(s:PeriodSelection,id?:string){
  return "/dashboard/sessions"+(id?"/"+encodeURIComponent(id):"")+"?"+new URLSearchParams({day:s.day,review:s.review,fiscal:s.fiscal,...(s.hour?{hour:s.hour}:{}),page:String(s.page)});
 }
+const hasCancelledTransaction=(c?:DailyCandidate)=>c?.kind==="cancelled"||!!c?.cancelledTransactionTimes?.length;
 export function periodRows(data:PeriodListData,s:PeriodSelection){
  return data.rows.map(w=>{
  const candidate=data.candidates.get(w.id),sale=candidate?.factId?data.saleReferences.get(candidate.factId):undefined,visual=data.visualReviews.get(w.id);
  return {w,candidate,sale,visual,category:periodCategory(candidate,sale,!!visual)};
  }).filter(({w,category,candidate,sale})=>(s.review==="all"||s.review==="needs_review"||s.review===category||
-  (s.review==="cancelled"&&(candidate?.kind==="cancelled"||sale?.itemCancellation)))&&
-  (s.fiscal==="all"||s.fiscal===(candidate?.kind??"ambiguous"))&&(!s.hour||hourOf(w.started_at)===Number(s.hour)))
+  (s.review==="cancelled"&&(hasCancelledTransaction(candidate)||sale?.itemCancellation)))&&
+  (s.fiscal==="all"||s.fiscal===(candidate?.kind??"ambiguous")||(s.fiscal==="cancelled"&&hasCancelledTransaction(candidate)))&&(!s.hour||hourOf(w.started_at)===Number(s.hour)))
  .sort((a,b)=>Date.parse(b.w.started_at)-Date.parse(a.w.started_at)||a.w.id.localeCompare(b.w.id));
 }
 export function periodNavigation(data:PeriodListData,s:PeriodSelection,id:string){
@@ -100,6 +132,11 @@ export function periodNavigation(data:PeriodListData,s:PeriodSelection,id:string
  return {page:Math.floor(index/PERIOD_PAGE_SIZE)+1,previous:rows[index-1]??null,next:rows[index+1]??null};
 }
 export function periodDescription(candidate:DailyCandidate|undefined,sale:DailySaleReference|undefined,visual:string|undefined){
+ const n=candidate?.cancelledTransactionTimes?.length??0;
+ if(n&&(candidate?.kind==="ambiguous"||visual)){
+  const label=n===1?"Uma transação cancelada no caixa":n+" transações canceladas no caixa";
+  return label+" neste intervalo. "+(visual||"Confira nas imagens a qual atendimento cada registro se refere.");
+ }
  if(visual)return visual;
  if(sale)return "Venda no horário: "+sale.title+". "+sale.summary;
  switch(candidate?.kind){

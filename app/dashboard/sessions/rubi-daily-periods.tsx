@@ -23,6 +23,9 @@ export async function RubiDailyPeriods({principal,org,query}:{principal:string;o
  const counts=peopleByHour(rows,hourOf);
  const peak=Math.max(1,...counts.map(h=>h.people));
  const filtered=hasReport?periodRows(data,selection):[];
+ const showOutside=hasReport&&["all","cancelled","needs_review"].includes(kind)&&["all","cancelled"].includes(fiscal);
+ const outside=showOutside?data.unplacedCancellations.filter(at=>!hour||hourOf(at)===Number(hour)):[];
+ const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:RUBI_ZONE,hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
  const limit=PERIOD_PAGE_SIZE,totalPages=Math.max(1,Math.ceil(filtered.length/limit)),page=Math.min(totalPages,selection.page);
  const href=(nextPage=1,nextHour=hour)=>periodHref({...selection,page:nextPage,hour:nextHour});
  const numbered=paginationWindow(page,totalPages,5);
@@ -49,6 +52,11 @@ export async function RubiDailyPeriods({principal,org,query}:{principal:string;o
    </form>
   </details>
   {hasReport?<><div className={styles.resultHeading}><div><span>RESULTADOS</span><h2>{filtered.length} períodos para conferência</h2></div><small>Página {page} de {totalPages}</small></div>
+   {outside.length>0&&page===1?<details>
+    <summary>{outside.length===1?"1 transação cancelada no caixa":outside.length+" transações canceladas no caixa"} sem período correspondente inteiramente dentro deste dia</summary>
+    <p>Horários das transações no relatório do caixa. A visita precisa ser identificada.</p>
+    <p>{outside.map(at=>clock.format(Date.parse(at))).join(" · ")}</p>
+   </details>:null}
    <div className={styles.list}>{pageRows.map(({w,candidate,sale,visual,category})=>{
     const n=w.probable_people_count,pair=previews.get(w.id);
     return <PeriodCard key={w.id} href={periodHref({...selection,page},w.id)}

@@ -178,10 +178,12 @@ export default async function SessionDetailPage({
           <div className={saleStyles.sectionHeading}><h2>Transações no horário</h2></div>
           {reportContext?.length?<div className={styles.outcomeList}>
             {reportContext.map((r,i)=><div className={styles.outcome} key={i}>
-              <strong>{clock.format(r.atMs)} · {r.channel}</strong> · {r.status}
+              <strong>{clock.format(r.atMs)} · {r.channel}</strong> · {fiscalCandidate?.cancelledTransactionTimes?.length&&r.status==="Transação cancelada"&&r.channel==="Caixa"?<strong>{r.status}</strong>:r.status}
             </div>)}
             <p>O horário do registro não confirma quem fez a compra.{reportContext.some(r=>r.channel==="Aplicativo")?" A retirada de uma compra pelo aplicativo pode ocorrer em outro horário.":""}</p>
           </div>:null}
+          {reportContext?.length&&fiscalCandidate?.kind==="ambiguous"&&fiscalCandidate.cancelledTransactionTimes?.length?
+            <p>Confira nas duas câmeras se houve devolução ou outra tentativa de pagamento. O relatório informa a hora da transação, que pode ser diferente da hora do cancelamento.</p>:null}
           {fiscalCandidate?.kind==="sale"?<>
             <p>Os dados abaixo são da venda no caixa. A associação com a visita está em conferência.</p>
             <h3>Produtos comprados</h3>
