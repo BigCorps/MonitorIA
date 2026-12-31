@@ -23,6 +23,7 @@ import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
+import {loadRubiReviewObservations} from "@/src/pdv-legal/rubi-observation-review-service";
 import saleStyles from "../../events/pdv-sale/sale-details.module.css";
 import { loadStoredVisualResult } from "@/src/pdv-legal/visual-dashboard";
 
@@ -57,7 +58,10 @@ export default async function SessionDetailPage({
   const mediaGeometry=(await loadCameraDisplayGeometry(organization.id,[session.cameraId]))[session.cameraId];
   const pdv=await loadPdvSessionEvidence(organization.id,sessionId);
   const visualResult=pdv?await loadStoredVisualResult(organization.id,sessionId):null;
-  const rubiSession=await loadRubiSessionPanel(user.id,organization.id,session);
+  const [rubiSession,rubiObservations]=await Promise.all([
+    loadRubiSessionPanel(user.id,organization.id,session),
+    loadRubiReviewObservations(user.id,organization.id,session),
+  ]);
 
   return (
     <main className="dashboard-shell">
@@ -107,6 +111,18 @@ export default async function SessionDetailPage({
               <div><strong>Caixa</strong><video controls playsInline preload="none" className={saleStyles.saleVideo} src={rubiSession.checkoutPath}>Vídeo indisponível.</video></div>
             </div>
           </> : <p className={saleStyles.caution}>Evidência das duas câmeras ainda em revisão. Esta situação não confirma compra ou falta de pagamento.</p>}
+        </section> : null}
+
+        {rubiObservations.length ? <section className={styles.timelineCard} aria-label="Observações da câmera Geral">
+          <div className={styles.sectionHeading}><div><h2>Observações da câmera Geral</h2></div></div>
+          <p className={saleStyles.caution}>Trechos analisados localmente, em revisão. Não representam visitas completas, quantidades de produtos ou confirmação de pagamento.</p>
+          <div className={styles.outcomeList}>
+            {rubiObservations.map(observation=><div className={styles.outcome} key={observation.eventId}>
+              <strong>{formatMonitoringDateTime(observation.startedAt,session.timezone)} a {formatMonitoringDateTime(observation.endedAt,session.timezone)}</strong>
+              <p>{observation.usableSamples} de {observation.sampleCount} amostras com localização visual utilizável.</p>
+              <Link href={`/dashboard/events/${observation.eventId}`}>Ver acontecimento</Link>
+            </div>)}
+          </div>
         </section> : null}
 
         <section className={styles.summaryCard}>
@@ -323,3 +339,4 @@ export default async function SessionDetailPage({
     </main>
   );
 }
+
