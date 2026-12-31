@@ -169,6 +169,7 @@ export async function handleRubiVerifiedSessionAssociation(grant:Grant,input:Rea
   // daily Agent's fiscal grant alone. The independent decision must be supplied.
   const user=await getAuthenticatedUser();
   if(!user||!await rubiLivePrincipal(b.organizationId)(user.id,signal))return null;
+  const reviewerId=user.id;
   const capture=input.capture===undefined?undefined:{...input.capture};
   async function load(active:AbortSignal){
    const v=capture===undefined
@@ -178,7 +179,7 @@ export async function handleRubiVerifiedSessionAssociation(grant:Grant,input:Rea
         b.cameras[0].agentId,b.cameras[0].profileId,capture,async(pointer,readSignal)=>{
           // event_ingestions is service-role-only by the existing schema.
           // Do NOT expose it through RLS changes or user-supplied filters.
-          if(!enabled()||readSignal.aborted||!await rubiLivePrincipal(b.organizationId)(user.id,readSignal)||
+          if(!enabled()||readSignal.aborted||!await rubiLivePrincipal(b.organizationId)(reviewerId,readSignal)||
             !await rubiLiveCaptureScope(config.scope,b,Date.parse(pointer.startedAt),readSignal))return null;
           const admin=createAdminClient();
           const row=await admin.from("event_ingestions")
