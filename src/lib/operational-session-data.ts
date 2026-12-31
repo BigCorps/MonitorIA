@@ -375,3 +375,51 @@ export async function getOperationalSessionDetail(
     }),
   };
 }
+
+/** Minimal RLS-protected snapshot for the opt-in two-camera session view.
+ * Unlike the detail loader this does not fetch people, thumbnails, assets or
+ * outcomes, and never finalizes sessions as a side effect. */
+export async function getOperationalSessionEvidenceSnapshot(
+  organizationId:string,siteId:string,cameraId:string,profileId:string,sessionId:string,signal:AbortSignal,
+):Promise<import("../pdv-legal/rubi-session-association").SessionSnapshot|null>{
+  try{
+    if(signal.aborted||![organizationId,siteId,cameraId,profileId,sessionId].every(
+      id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)))return null;
+    const supabase=await createClient();
+    const session=await supabase.from("operational_sessions")
+      .select("id,organization_id,site_id,camera_id,session_type,status,started_at,ended_at,chapter_count,probable_people_count")
+      .eq("organization_id",organizationId).eq("site_id",siteId).eq("camera_id",cameraId).eq("id",sessionId)
+      .eq("status","completed").abortSignal(signal).maybeSingle();
+    const s=session.data;
+    if(signal.aborted||session.error||!s||s.id!==sessionId||s.organization_id!==organizationId||
+      s.site_id!==siteId||s.camera_id!==cameraId||s.status!=="completed"||
+      typeof s.session_type!=="string"||!["visitor_stay","customer_service"].includes(s.session_type)||s.probable_people_count!==1||
+      typeof s.chapter_count!=="number"||!Number.isSafeInteger(s.chapter_count)||s.chapter_count<1||s.chapter_count>128||
+      typeof s.started_at!=="string"||typeof s.ended_at!=="string")return null;
+    // Do not look up any chapters until the session itself has been proven
+    // visible under RLS AND belongs to the exact configured camera/location.
+    const chapters=await supabase.from("operational_session_events").select("id,event_id,chapter_order,chapter_type")
+      .eq("organization_id",organizationId).eq("session_id",sessionId).order("chapter_order",{ascending:true})
+      .limit(129).abortSignal(signal);
+    const c=chapters.data;
+    if(signal.aborted||chapters.error||!c||c.length!==s.chapter_count)return null;
+    const ids=c.map(v=>v.event_id);if(new Set(ids).size!==ids.length)return null;
+    const events=await supabase.from("events")
+      .select("id,profile_id,profile_version,started_at,ended_at,primary_event_type,corrected_event_type,human_verdict")
+      .eq("organization_id",organizationId).eq("site_id",siteId).eq("camera_id",cameraId).eq("profile_id",profileId)
+      .in("id",ids).is("deleted_at",null).gt("expires_at",new Date().toISOString()).limit(129).abortSignal(signal);
+    if(signal.aborted||events.error||!events.data||events.data.length!==ids.length)return null;
+    const byId=new Map(events.data.map(e=>[e.id,e]));
+    const rows=c.map(v=>{
+      const e=byId.get(v.event_id);if(!e||!e.ended_at||!e.profile_id||typeof e.profile_version!=="number"||
+        typeof e.started_at!=="string"||typeof v.chapter_order!=="number"||typeof v.chapter_type!=="string"||
+        typeof (e.corrected_event_type??e.primary_event_type)!=="string")throw Error("unavailable");
+      return {chapterId:v.id,eventId:v.event_id,order:v.chapter_order,chapterType:v.chapter_type,
+        profileId:e.profile_id,profileVersion:e.profile_version,startedAt:e.started_at,endedAt:e.ended_at,
+        eventType:(e.corrected_event_type??e.primary_event_type) as string,humanVerdict:e.human_verdict??null};
+    });
+    return {id:s.id,organizationId:s.organization_id,siteId:s.site_id,cameraId:s.camera_id,
+      sessionType:s.session_type,status:s.status,startedAt:s.started_at,endedAt:s.ended_at,
+      chapterCount:s.chapter_count,probablePeopleCount:s.probable_people_count,chapters:rows};
+  }catch{return null;}
+}

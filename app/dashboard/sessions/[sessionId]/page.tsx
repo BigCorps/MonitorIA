@@ -22,6 +22,8 @@ import {EventThumbnailImage} from "../../events/event-thumbnail";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
+import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
+import saleStyles from "../../events/pdv-sale/sale-details.module.css";
 import { loadStoredVisualResult } from "@/src/pdv-legal/visual-dashboard";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +57,7 @@ export default async function SessionDetailPage({
   const mediaGeometry=(await loadCameraDisplayGeometry(organization.id,[session.cameraId]))[session.cameraId];
   const pdv=await loadPdvSessionEvidence(organization.id,sessionId);
   const visualResult=pdv?await loadStoredVisualResult(organization.id,sessionId):null;
+  const rubiSession=await loadRubiSessionPanel(user.id,organization.id,session);
 
   return (
     <main className="dashboard-shell">
@@ -91,6 +94,20 @@ export default async function SessionDetailPage({
         {pdv ? <PdvSessionEvidence organizationId={organization.id} sessionId={sessionId}
           cameraId={pdv.cameraId} zoneId={pdv.zoneId} branchId={pdv.branchId} terminalId={pdv.terminalId}
           storedResult={visualResult} reason={pdv.coverage.reason} gapCount={pdv.coverage.gaps.length} clips={pdv.clips} /> : null}
+
+        {rubiSession ? <section className={saleStyles.panel} aria-label="Conferência privada das duas câmeras">
+          <div className={saleStyles.sectionHeading}><div><h2>Conferência de visita</h2></div></div>
+          {rubiSession.state==="available" ? <>
+            <p>{formatMonitoringDateTime(new Date(rubiSession.startMs).toISOString(),session.timezone)} a {" "}
+              {formatMonitoringDateTime(new Date(rubiSession.endMs).toISOString(),session.timezone)}</p>
+            <p className={saleStyles.caution}>Origem e intervalo do par verificados. O vínculo fiscal e as quantidades permanecem em revisão.
+              A falta de vínculo não comprova ausência de pagamento.</p>
+            <div className={saleStyles.videoSections}>
+              <div><strong>Geral</strong><video controls playsInline preload="none" className={saleStyles.saleVideo} src={rubiSession.generalPath}>Vídeo indisponível.</video></div>
+              <div><strong>Caixa</strong><video controls playsInline preload="none" className={saleStyles.saleVideo} src={rubiSession.checkoutPath}>Vídeo indisponível.</video></div>
+            </div>
+          </> : <p className={saleStyles.caution}>Evidência das duas câmeras ainda em revisão. Esta situação não confirma compra ou falta de pagamento.</p>}
+        </section> : null}
 
         <section className={styles.summaryCard}>
           <div className={styles.summaryGrid}>
