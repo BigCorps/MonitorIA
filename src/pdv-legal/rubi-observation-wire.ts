@@ -62,6 +62,23 @@ export function parseRubiObservation(raw:string,now=Date.now()):ObservationPoint
   return {observationRef,sourceRevision,organizationId,cameraId,secondCameraId,profileId,profileVersion,profileRevision,agentEventId,captureSessionId,startedAt,endedAt,startMs,endMs};
  }catch{return null;}
 }
+/** Detector windows retain the timestamps of actual sampled frames, not
+ * the source event's full bounds. A source event may have an unsampled edge
+ * up to the local reader's 2s cadence. Never round/extend the observation,
+ * accept a frame outside its event, or use time proximity as identity. */
+export const OBSERVATION_MAX_EDGE_MS=2000;
+export type ObservationEventBounds=Readonly<{startMs:number;endMs:number}>;
+export function observationEventBounds(p:Pick<ObservationPointer,"startMs"|"endMs">,startedAt:unknown,endedAt:unknown,admissionMs:number,now=Date.now()):ObservationEventBounds|null{
+ const startMs=at(startedAt),endMs=at(endedAt);
+ if(!i(admissionMs,1,now)||!i(p.startMs,admissionMs,now)||!i(p.endMs,p.startMs,now)||
+  !i(startMs,admissionMs,p.startMs)||!i(endMs,p.endMs,now)||
+  p.startMs-startMs>OBSERVATION_MAX_EDGE_MS||endMs-p.endMs>OBSERVATION_MAX_EDGE_MS)return null;
+ return {startMs,endMs};
+}
+export function sameObservationEventBounds(bounds:ObservationEventBounds,startedAt:unknown,endedAt:unknown):boolean{
+ return at(startedAt)===bounds.startMs&&at(endedAt)===bounds.endMs;
+}
+
 export const observationAck=(p:ObservationPointer)=>({ok:true,kind:"review_only",observationRef:p.observationRef,sourceRevision:p.sourceRevision,sourceRelease:false});
 export type ObservationStore={read(key:string,signal:AbortSignal):Promise<{body:string}|null>;cas(key:string,previous:null,body:string,signal:AbortSignal):Promise<boolean>};
 /** Immutable create/read-back. An ACK cannot be supplied by the request itself. */

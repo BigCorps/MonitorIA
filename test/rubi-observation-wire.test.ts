@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {parseRubiObservation,persistRubiObservation,observationAck} from "../src/pdv-legal/rubi-observation-wire";
+import {parseRubiObservation,persistRubiObservation,observationAck,observationEventBounds,sameObservationEventBounds} from "../src/pdv-legal/rubi-observation-wire";
 const uuid=(n:number)=>"00000000-0000-0000-0000-"+String(n).padStart(12,"0");
 const sha=(s:string)=>createHash("sha256").update(s).digest("hex");
 const now=Date.parse("2026-12-30T20:00:00Z"),from=now-4000,to=now-1000;
@@ -36,4 +36,33 @@ test("revocation and uncertain storage never issue ACK",async()=>{
  assert.equal(await persistRubiObservation(raw,p,'e'.repeat(64),store,async()=>false,seen),null);assert.equal(writes,0);
  assert.equal(await persistRubiObservation(raw,p,'e'.repeat(64),store,async()=>true,seen),null);assert.equal(writes,1);
  let checks=0;assert.equal(await persistRubiObservation(raw,p,'e'.repeat(64),{...store,read:async()=>({body:raw})},async()=>++checks===1,seen),null);
+});
+
+test("accepts exact bounds and bounded inset real observations without changing their times",()=>{
+ const start=1798730182980,end=start+124000,p={startMs:start+42,endMs:end-1495},gate=start-60000;
+ const bounds=observationEventBounds(p,iso(start),iso(end),gate,end+10000);
+ assert.deepEqual(bounds,{startMs:start,endMs:end});
+ assert.deepEqual(p,{startMs:start+42,endMs:end-1495});
+ assert.deepEqual(observationEventBounds({startMs:start,endMs:end},iso(start),iso(end),gate,end+10000),bounds);
+ assert.deepEqual(observationEventBounds({startMs:start+2000,endMs:end-2000},iso(start),iso(end),gate,end+10000),bounds);
+ assert.equal(sameObservationEventBounds(bounds!,iso(start),iso(end)),true);
+ assert.equal(sameObservationEventBounds(bounds!,iso(start+1),iso(end)),false);
+});
+test("rejects outer frames, excessive edge gap, reversed and malformed ranges",()=>{
+ const start=now-12000,end=now-1000,gate=start-60000;
+ for(const p of [
+  {startMs:start-1,endMs:end},{startMs:start,endMs:end+1},
+  {startMs:start+2001,endMs:end},{startMs:start,endMs:end-2001},
+  {startMs:end,endMs:start},{startMs:NaN,endMs:end}
+ ])assert.equal(observationEventBounds(p,iso(start),iso(end),gate,now),null);
+ assert.equal(observationEventBounds({startMs:start,endMs:end},null,iso(end),gate,now),null);
+ assert.equal(observationEventBounds({startMs:start,endMs:end},iso(start),null,gate,now),null);
+});
+test("requires original event to be inside admission and not future, and canonical event to agree",()=>{
+ const start=now-12000,end=now-1000,p={startMs:start+1000,endMs:end-1000};
+ assert.equal(observationEventBounds(p,iso(start),iso(end),start+1,now),null);
+ assert.equal(observationEventBounds(p,iso(start),iso(now+1),start-10000,now),null);
+ const b=observationEventBounds(p,iso(start),iso(end),start-1,now)!;
+ assert.equal(sameObservationEventBounds(b,iso(start),iso(end-1)),false);
+ assert.equal(sameObservationEventBounds(b,iso(start),null),false);
 });
