@@ -79,3 +79,8 @@ export function openRubiAssociationStore(config:StoreProfile,deadline:AbortSigna
 export function openRubiSourceReceiptStore(config:StoreProfile,deadline:AbortSignal,write=false){
  return openStore(config,deadline,/^origens\/recibos\/v1\/[a-f0-9]{64}\.json$/,write===true);
 }
+
+/** Private immutable, unverified observer records, never authority decisions. */
+export function openRubiObservationStore(config:StoreProfile,deadline:AbortSignal,write=false){
+ return openStore(config,deadline,/^visitas\/observacoes\/v1\/[a-f0-9]{64}\/[a-f0-9]{64}\.json$/,write===true);
+}

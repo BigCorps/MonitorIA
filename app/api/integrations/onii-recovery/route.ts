@@ -8,6 +8,8 @@ import {planOniiArchiveWindows,ONII_SHARED_CONTEXT_CODE,ONII_SHARED_CONTEXT_SUMM
 import {oniiClosedArchiveDays,oniiDayWindow,validOniiDay} from "@/src/pdv/onii-daily-archive";
 import {handleRubiPairPublication,rubiPublicationConfig} from "@/src/pdv-legal/rubi-pair-publication-service";
 import {handleRubiSourceConservation} from "@/src/pdv-legal/rubi-source-conservation-service";
+import {handleRubiObservationIngest,rubiObservationEnabled} from "@/src/pdv-legal/rubi-observation-ingest";
+import {OBSERVATION_MAX} from "@/src/pdv-legal/rubi-observation-wire";
 export const maxDuration=90;
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -120,6 +122,20 @@ export async function GET(request:Request){
 export async function POST(request:Request){
  try{
   const auth=await scope(request);if(!auth)return reply({ok:false,error:"unauthorized"},401);
+  // Larger input is isolated to the explicit opt-in observation transport.
+  // The legacy POST parser and its 2 KiB contract remain unchanged.
+  if(new URL(request.url).searchParams.get("rubiObservation")==="1"){
+   if(!auth.daily||auth.day||!rubiObservationEnabled()||!rubiPublicationConfig(auth.grant))return reply({ok:false,error:"unavailable"},404);
+   const rate=await consumeRateLimit({scope:"rubi-observation-ingest",subject:auth.grant.moduleId,limit:4,windowSeconds:60});
+   if(!rate.allowed)return reply({ok:false,error:"observation_pending"},429);
+   const length=Number(request.headers.get("content-length")??0);
+   if(!Number.isSafeInteger(length)||length<0||length>OBSERVATION_MAX||!request.body)return reply({ok:false,error:"invalid"},400);
+   const reader=request.body.getReader();let size=0;const parts:Uint8Array[]=[];
+   try{while(true){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.length;if(size>OBSERVATION_MAX){await reader.cancel();return reply({ok:false,error:"invalid"},400);}parts.push(chunk.value);}}finally{reader.releaseLock();}
+   const raw=new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(parts,size));
+   const result=await handleRubiObservationIngest(auth.grant,auth.captureFrom,raw,request.signal);
+   return result?reply(result):reply({ok:false,error:"observation_pending"},409);
+  }
   if(Number(request.headers.get("content-length")??0)>2048)return reply({ok:false,error:"invalid"},400);
   const raw=await request.text();if(raw.length>2048)return reply({ok:false,error:"invalid"},400);
   const parsed=action.safeParse(JSON.parse(raw));if(!parsed.success)return reply({ok:false,error:"invalid"},400);

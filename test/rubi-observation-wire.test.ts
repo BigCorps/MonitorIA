@@ -1,0 +1,39 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {parseRubiObservation,persistRubiObservation,observationAck} from "../src/pdv-legal/rubi-observation-wire";
+const uuid=(n:number)=>"00000000-0000-0000-0000-"+String(n).padStart(12,"0");
+const sha=(s:string)=>createHash("sha256").update(s).digest("hex");
+const now=Date.parse("2026-12-30T20:00:00Z"),from=now-4000,to=now-1000;
+const seen=new AbortController().signal;
+const iso=(n:number)=>new Date(n).toISOString();
+function wire(overrides:Record<string,unknown>={}){
+ const organizationId=uuid(1),cameraId=uuid(2),profileRevision="a".repeat(64),agentEventId=uuid(3);
+ const d:Record<string,unknown>={version:1,state:"review_only",organizationId,cameraId,secondCameraId:uuid(4),profileId:uuid(5),profileVersion:6,profileRevision,producerRelease:"ordinary-test",agentEventId,captureSessionId:uuid(6),startedAt:iso(from),endedAt:iso(to),prospectiveSince:Math.floor(from/1000)-1,observationRef:sha(organizationId+cameraId+profileRevision+agentEventId),samples:[["f1","b".repeat(64),iso(from),"one_usable_zone_sample",[uuid(7)],false],["f2","c".repeat(64),iso(to),"uncertain",[],false]],reviewCounts:{samples:2,person_frames:1,near:1,concurrent:0,inward:0,outward:0},reviewSpans:[[from/1000,to/1000]],civil:"pending_independent_clock",secondAngle:"pending",sessionLink:"pending_authenticated_ingestion",quantity:"pending_independent_review",fiscal:"pending_independent_link",sourceRelease:false,...overrides};
+ const enc=(v:Record<string,unknown>)=>JSON.stringify(Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)));
+ const n=enc(d);return enc({...d,sourceRevision:sha("rubi-native-observation-v1\0"+n)});
+}
+test("accepts prospectively bound exact immutable wire",()=>{const p=parseRubiObservation(wire(),now);assert.ok(p);assert.equal(p.organizationId,uuid(1));assert.equal(observationAck(p).sourceRelease,false);});
+test("rejects mutated, duplicate, unverified-as-verified and wrong references",()=>{
+ const raw=wire();assert.equal(parseRubiObservation(raw.replace('"state":"review_only"','"state":"verified_visit"'),now),null);assert.equal(parseRubiObservation(wire({sourceRelease:true}),now),null);assert.equal(parseRubiObservation(wire({observationRef:'d'.repeat(64)}),now),null);assert.equal(parseRubiObservation(raw.replace('"state":"review_only"','"state":"review_only","state":"review_only"'),now),null);
+});
+test("rejects retroactive, out-of-order, uncertain tracking and unknown fields",()=>{
+ assert.equal(parseRubiObservation(wire({prospectiveSince:Math.floor(from/1000)+1}),now),null);
+ assert.equal(parseRubiObservation(wire({extra:"not permitted"}),now),null);
+ const d=JSON.parse(wire());d.samples[1][5]=true;assert.equal(parseRubiObservation(wire({samples:d.samples}),now),null);
+ d.samples[1][2]=iso(from);assert.equal(parseRubiObservation(wire({samples:d.samples}),now),null);
+});
+test("durable read-back required, duplicate is idempotent, conflict refuses",async()=>{
+ const raw=wire(),p=parseRubiObservation(raw,now)!;let body:string|null=null,puts=0;
+ const store={read:async()=>body===null?null:{body},cas:async(_k:string,_prev:null,b:string)=>{puts++;body=b;return true;}};
+ const sc='d'.repeat(64);assert.deepEqual(await persistRubiObservation(raw,p,sc,store,async()=>true,seen),observationAck(p));
+ assert.equal(puts,1);assert.deepEqual(await persistRubiObservation(raw,p,sc,store,async()=>true,seen),observationAck(p));assert.equal(puts,1);
+ body='conflict';assert.equal(await persistRubiObservation(raw,p,sc,store,async()=>true,seen),null);assert.equal(puts,1);
+});
+test("revocation and uncertain storage never issue ACK",async()=>{
+ const raw=wire(),p=parseRubiObservation(raw,now)!;let writes=0;
+ const store={read:async()=>null,cas:async()=>{writes++;return true;}};
+ assert.equal(await persistRubiObservation(raw,p,'e'.repeat(64),store,async()=>false,seen),null);assert.equal(writes,0);
+ assert.equal(await persistRubiObservation(raw,p,'e'.repeat(64),store,async()=>true,seen),null);assert.equal(writes,1);
+ let checks=0;assert.equal(await persistRubiObservation(raw,p,'e'.repeat(64),{...store,read:async()=>({body:raw})},async()=>++checks===1,seen),null);
+});
