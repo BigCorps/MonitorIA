@@ -110,6 +110,9 @@ export default async function SessionDetailPage({
     const human=review.state==="report"&&review.day===day&&review.reportContext!==null?humanReview:null;
     const stationWindows=periodStationWindows(session,rubiObservations);
     const samples=rubiObservations.flatMap(o=>o.product?[{...o.product,eventId:o.eventId}]:[]);
+    const trails=rubiObservations.flatMap(o=>o.trail?[{...o.trail,eventId:o.eventId}]:[]);
+    const checkDoor=samples.some(s=>s.hands!==null||s.counter!==null)&&stationWindows.some(w=>
+      w.kind==="door"&&!trails.some(t=>t.eventId===w.eventId&&w.fromMs<=t.doorFromMs&&t.doorFromMs<=w.lastMs));
     const visible=(n:number|null,read:boolean)=>n!==null?"≈ "+n:read?"Inconclusivo":"Sem amostra";
     const reportContext=review.state==="report"?review.reportContext:null;
     const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:session.timezone,hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
@@ -134,7 +137,7 @@ export default async function SessionDetailPage({
             <div className={styles.summaryMetric}><span>Pessoas observadas</span><strong>{session.probablePeopleCount>0?"≈ "+session.probablePeopleCount:"—"}</strong></div>
             <div className={styles.summaryMetric}><span>Na saída · conferência manual</span><strong>{human?.units??"Em revisão"}</strong></div>
             <div className={styles.summaryMetric}><span>Vendidos no horário</span><strong>{saleReference?.sold??"—"}</strong></div>
-            <div className={styles.summaryMetric}><span>Encontrados no caixa</span><strong>{saleReference?.found??"—"}</strong></div>
+            <div className={styles.summaryMetric}><span>Encontrados no caixa no horário</span><strong>{saleReference?.found??"—"}</strong></div>
           </div>
         </section>
         <section className={saleStyles.panel} id="videos">
@@ -178,7 +181,22 @@ export default async function SessionDetailPage({
         </section>
         {day>="2026-12-30"?<section className={saleStyles.panel}>
           <div className={saleStyles.sectionHeading}><h2>Produtos nas imagens</h2></div>
+          {trails.length?<>
+            <h3>Movimento do interior até a porta · câmera Geral</h3>
+            <p>A sequência de imagens termina na soleira. Ela não confirma a travessia, a identidade de quem aparece ou se os produtos são os mesmos.</p>
+            <div className={styles.outcomeList}>{trails.map(t=><div className={styles.outcome} key={t.eventId}>
+              <strong>{clock.format(t.fromMs)} – {clock.format(t.lastMs)} · Sequência para conferir</strong>
+              {t.removalAtMs!==null?<p>{clock.format(t.removalAtMs)} · Possível retirada de produto</p>:null}
+              {t.handsAtMs!==null?<p>{clock.format(t.handsAtMs)} · Indício de produto nas mãos no interior</p>:null}
+              <p>{clock.format(t.doorFromMs)} – {clock.format(t.lastMs)} · Na soleira<br/>
+                {t.doorHands!==null?"Estimativa de itens visíveis nas mãos · ≈ "+t.doorHands:"Quantidade nas mãos inconclusiva"}
+              </p>
+              <Link href={"/dashboard/events/"+t.eventId}>Conferir a sequência na Geral</Link>
+            </div>)}</div>
+          </>:null}
+          {checkDoor?<p>Há movimento perto da porta sem uma sequência contínua que o ligue aos produtos. Confira os trechos da porta na câmera Geral antes de avaliar a saída.</p>:null}
           {samples.length?<>
+            <h3>Estimativas por câmera</h3>
             <p>Cada estimativa exige ao menos dois quadros da mesma câmera. O mesmo produto pode aparecer várias vezes. Os relógios das câmeras podem divergir.</p>
             <div className={styles.outcomeList}>{samples.map(s=><div className={styles.outcome} key={s.eventId}>
               <strong>{clock.format(s.atMs)} · Referência da Geral</strong>
@@ -204,14 +222,14 @@ export default async function SessionDetailPage({
           {reportContext?.length&&fiscalCandidate?.kind==="ambiguous"&&fiscalCandidate.cancelledTransactionTimes?.length?
             <p>Confira nas duas câmeras se houve devolução ou outra tentativa de pagamento. O relatório informa a hora da transação, que pode ser diferente da hora do cancelamento.</p>:null}
           {fiscalCandidate?.kind==="sale"?<>
-            <p>Os dados abaixo são da venda no caixa. A associação com a visita está em conferência.</p>
-            <h3>Produtos comprados</h3>
+            <p>Esta venda do caixa aparece aqui pelo horário. A conferência manual dos comprovantes fica separada.</p>
+            <h3>Produtos da venda no horário</h3>
             {bought?.length?<div className={saleStyles.itemList}>{bought.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.quantity)-Number(i.cancelledQuantity))} {i.unit} · {money(Number(i.unitPrice))} por {i.unit}</span></div>)}</div>:<p>Lista de produtos indisponível.</p>}
-            <h3>Produtos cancelados</h3>
+            <h3>Itens cancelados nessa venda</h3>
             {cancelled?.length?<div className={saleStyles.itemList}>{cancelled.map(i=><div className={saleStyles.item} key={i.lineId}><strong>{i.name}</strong><span>{quantity(Number(i.cancelledQuantity))} {i.unit}{i.cancelledAt? " · "+formatMonitoringDateTime(i.cancelledAt,session.timezone):""}</span></div>)}</div>:<p>Cancelamentos por produto não informados pelo relatório.</p>}
-            <h3>Pagamento</h3>
+            <h3>Pagamento dessa venda</h3>
             {details?.payments?.length?<div className={saleStyles.itemList}>{details.payments.map(p=><div className={saleStyles.item} key={p.lineId}><strong>{p.label??method[p.method]}</strong><span>{money(Number(p.amount)-Number(p.change))}</span></div>)}</div>:<p>Forma de pagamento não disponível.</p>}
-            {saleReference?.totalAmount!=null?<p><strong>Total: {money(saleReference.totalAmount)}</strong></p>:null}
+            {saleReference?.totalAmount!=null?<p><strong>Total da venda no horário · {money(saleReference.totalAmount)}</strong></p>:null}
           </>:fiscalCandidate?.kind==="cancelled"||fiscalCandidate?.kind==="pending"?<>
             <h3>{fiscalCandidate.kind==="cancelled"?"Transação cancelada":"Transação pendente"}</h3>
             <p>Itens da tentativa no caixa, sem confirmação de compra.</p>

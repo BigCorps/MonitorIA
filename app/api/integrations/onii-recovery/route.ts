@@ -141,6 +141,9 @@ export async function POST(request:Request){
   // The legacy POST parser and its 2 KiB contract remain unchanged.
   const params=new URL(request.url).searchParams;
   const product=params.get("rubiProduct")==="1";
+  const door=params.has("door");
+  if(door&&(!product||params.get("door")!=="1"||params.getAll("door").length!==1||params.getAll("rubiProduct").length!==1))
+   return reply({ok:false,error:"invalid"},400);
   if(product||params.get("rubiObservation")==="1"){
    if(product&&params.has("rubiObservation"))return reply({ok:false,error:"invalid"},400);
    const maxBytes=product?PRODUCT_MAX:OBSERVATION_MAX;
@@ -153,7 +156,7 @@ export async function POST(request:Request){
    try{while(true){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.length;if(size>maxBytes){await reader.cancel();return reply({ok:false,error:"invalid"},400);}parts.push(chunk.value);}}finally{reader.releaseLock();}
    const raw=new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(parts,size));
    if(product){
-    const saved=await handleRubiProduct(auth.grant,auth.captureFrom,auth.grant.captureEndsAt,raw,request.signal);
+    const saved=await handleRubiProduct(auth.grant,auth.captureFrom,auth.grant.captureEndsAt,raw,request.signal,door);
     return saved?reply(saved):reply({ok:false,error:"product_pending"},409);
    }
    const result=await handleRubiObservationIngest(auth.grant,auth.captureFrom,raw,request.signal);

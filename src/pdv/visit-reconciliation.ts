@@ -1,3 +1,4 @@
+import {measuredLineUnits} from "../lib/visit-measured-units";
 import {createHash} from "node:crypto";
 import {indexVisitJourneys} from "../lib/visit-journeys";
 import {settledVisitDay, visitDayCoverage, type FiscalClosure, type VisitDay} from "../lib/visit-day";
@@ -35,13 +36,10 @@ function paidBasket(rows:readonly RecordLine[],allowed:ReadonlySet<string>) {
     if(t.status!=="Sucesso" || !t.items.length) return null;
     let sum=0n;
     for(const item of t.items) {
-      if(!item.sku.trim() || !allowed.has(item.sku) || !/^[1-9]\d{0,13}$/.test(item.quantityMilli) ||
-         !Number.isSafeInteger(item.occurrences) || item.occurrences<1) return null;
-      const quantity=BigInt(item.quantityMilli);
-      if(quantity%1000n) return null;
-      const milli=quantity*BigInt(item.occurrences);
-      items.set(item.sku,(items.get(item.sku)??0n)+milli/1000n);
-      sum+=milli;
+      const units=measuredLineUnits(item);
+      if(!item.sku.trim() || !allowed.has(item.sku) || units===null) return null;
+      items.set(item.sku,(items.get(item.sku)??0n)+units);
+      sum+=units*1000n;
     }
     if(sum.toString()!==t.paidQuantityMilli || sum.toString()!==t.attemptedQuantityMilli) return null;
     total+=sum/1000n;

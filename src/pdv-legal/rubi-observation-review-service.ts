@@ -4,12 +4,14 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 import type {OperationalSessionDetail} from "@/src/lib/operational-session-data";
 import {rubiPanelConfig} from "./rubi-panel-config";
 import {rubiLivePrincipal,rubiLiveCaptureScope} from "./rubi-visit-live-scope";
-import {productContext,productSample,PRODUCT_START,type ProductSample} from "./rubi-product-review";
+import {productContext,productSample,PRODUCT_START,doorProductContext,hasDistinctFrames,type ProductSample} from "./rubi-product-review";
+import {rubiDoorAnchor,rubiExitTrail,type ExitTrail} from "./rubi-exit-trail";
 import {openRubiProductStore,openRubiObservationStore} from "./rubi-visit-r2-catalog-store";
 import {reviewObservationKey,reviewObservation,type ReviewScope,type ReviewEvent,type ReviewIngestion} from "./rubi-observation-review";
 import {rubiStationObservation,type StationObservation} from "./rubi-station-evidence";
 const LIMIT=32;
-type DetailObservation=StationObservation&{product?:ProductSample};
+type DetailObservation=StationObservation&{product?:ProductSample;trail?:ExitTrail};
+type Parent=NonNullable<ReturnType<typeof productContext>>&{eventId:string};
 /** Existing authenticated period detail only; no list scans, new jobs,
  * signed visit, model calls, writes or storage URLs. */
 export async function loadRubiReviewObservations(principal:string,org:string,session:OperationalSessionDetail):Promise<DetailObservation[]>{
@@ -35,10 +37,10 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
   const jobIds=[...new Set(rows.map(e=>e.analysis_job_id))];
   if(!jobIds.length||jobIds.length!==rows.length)return [];
   // Only exact RLS-authorized chapters and this configured camera/agent.
-  // Keep the common query limited to the original receipt metadata.
+  // Use the original receipt and the geometry frozen for this analysis.
   const admin=createAdminClient();
   const ing=await admin.from("event_ingestions")
-   .select("id,analysis_job_id,agent_event_id,capture_session_id,started_at,ended_at,profile_revision:ordinary_result->>profileRevision,result_agent_event_id:ordinary_result->>eventId,station_reason:ordinary_result->>reason,station_resolution:ordinary_result->>resolution,station_anchors:ordinary_result->anchors,station_duration:ordinary_result->metrics->durationMs,station_qwen:ordinary_result->metrics->>qwen,station_calls:ordinary_result->metrics->qwenCalls,station_coverage:ordinary_result->metrics->coverage")
+   .select("id,analysis_job_id,agent_event_id,capture_session_id,started_at,ended_at,profile_revision:ordinary_result->>profileRevision,result_agent_event_id:ordinary_result->>eventId,station_reason:ordinary_result->>reason,station_resolution:ordinary_result->>resolution,station_anchors:ordinary_result->anchors,station_duration:ordinary_result->metrics->durationMs,station_qwen:ordinary_result->metrics->>qwen,station_calls:ordinary_result->metrics->qwenCalls,station_coverage:ordinary_result->metrics->coverage,profile_id:analysis_context->>profileId,profile_version:analysis_context->profileVersion,profile_revision_frozen:analysis_context->>ordinaryProfileRevision,profile_camera:analysis_context->cameraProfile->>cameraId,goals:analysis_context->cameraProfile->monitoringGoals,zones:analysis_context->cameraProfile->zones")
    .eq("organization_id",org).eq("camera_id",camera).eq("source_agent_id",b.cameras[0].agentId)
    .eq("status","completed").in("analysis_job_id",jobIds).limit(LIMIT+1).abortSignal(signal);
   if(signal.aborted||ing.error||!ing.data||ing.data.length>LIMIT)return pending("ingestion");
@@ -63,7 +65,9 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
     metrics:{durationMs:v.station_duration,qwen:v.station_qwen,qwenCalls:v.station_calls,coverage:v.station_coverage},
    }:null;
    const ingestion=gesture&&source&&typeof v.id==="string"?v.id:null;
-   const key=reviewObservationKey(scope,e,i);return key?[{key,e,i,source,ingestion,expires:Date.parse(row.expires_at),reviewed:row.human_verdict!==null}]:[];
+   const frozen={cameraId:v.profile_camera,profileId:v.profile_id,profileVersion:v.profile_version,
+    profileRevision:v.profile_revision_frozen,monitoringGoals:v.goals,zones:v.zones};
+   const key=reviewObservationKey(scope,e,i);return key?[{key,e,i,source,ingestion,frozen,expires:Date.parse(row.expires_at),reviewed:row.human_verdict!==null}]:[];
   });
   if(!candidates.length||signal.aborted)return pending("tuple");
   // The current entitlement must cover the earliest candidate. All subsequent
@@ -100,15 +104,30 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
   const storage=openRubiObservationStore(c.config.catalog,signal);if(!storage)return pending("storage_config");
   try{
    const result:DetailObservation[]=[];
-   const parents=new Map<string,string>();
+   const start=Date.parse(session.startedAt),end=Date.parse(session.endedAt);
+   const parents=new Map<string,{ctx:Parent;item:DetailObservation;eligible:boolean}>();
    // 4 parallel exact GETs, bounded, no prefix listing and no retries.
    for(let pos=0;pos<candidates.length&&!signal.aborted;pos+=4){
-    const batch=await Promise.all(candidates.slice(pos,pos+4).map(async ({key,e,i,source,reviewed,expires})=>{
+    const batch=await Promise.all(candidates.slice(pos,pos+4).map(async ({key,e,i,source,reviewed,expires,frozen})=>{
      try{
       if(!(Math.min(deadline,expires)>Date.now())||signal.aborted)return null;
       const row=await storage.store.read(key,signal);if(!row)return null;
-      const item=reviewed?reviewObservation(row.body,scope,e,i):rubiStationObservation(row.body,scope,e,i,cues.get(key)??source);
-      if(item&&e.profileVersion===6&&Date.parse(e.startedAt)>=PRODUCT_START)parents.set(key,row.body);
+      const item:DetailObservation|null=reviewed?reviewObservation(row.body,scope,e,i):rubiStationObservation(row.body,scope,e,i,cues.get(key)??source);
+      if(item&&e.profileVersion===6&&Date.parse(e.startedAt)>=PRODUCT_START)try{
+       const bound=productContext(row.body,scope,e,i,session.id);
+       if(bound){
+        const ctx={...bound,eventId:e.id};
+        const eligible=!reviewed&&!!item.doorWindows?.length&&start<=ctx.from&&ctx.until<=end&&
+         start<=Date.parse(item.startedAt)&&Date.parse(item.endedAt)<=end&&candidates.filter(x=>x.key===key).length===1;
+        parents.set(e.id,{ctx,item,eligible});
+        // A gesture followed by a sustained approach can stand on its own,
+        // even if the product store is unavailable. It supplies no count.
+        if(eligible){
+         const trail=rubiExitTrail(ctx,frozen,item);
+         if(trail)item.trail=trail;
+        }
+       }
+      }catch{/* Optional metadata must not hide this detector observation. */}
       return item;
      }catch{return null;}
     }));
@@ -120,20 +139,40 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
     const deadlineProduct=AbortSignal.any([signal,AbortSignal.timeout(3500)]);
     const products=openRubiProductStore(c.config.catalog,deadlineProduct);
     if(products)try{
-     const start=Date.parse(session.startedAt),end=Date.parse(session.endedAt);
+     const followups:(()=>Promise<void>)[]=[];
      for(let pos=0;pos<candidates.length&&!deadlineProduct.aborted;pos+=4){
-      await Promise.all(candidates.slice(pos,pos+4).map(async ({key,e,i,expires})=>{
+      await Promise.all(candidates.slice(pos,pos+4).map(async ({e,expires,frozen})=>{
        try{
-        const parent=parents.get(key),item=result.find(x=>x.eventId===e.id);
-        if(!parent||!item||!(Math.min(deadline,expires)>Date.now()))return;
-        const ctx=productContext(parent,scope,e,i,session.id);
-        if(!ctx)return;
+        const parent=parents.get(e.id);
+        if(!parent||deadlineProduct.aborted||!(Math.min(deadline,expires)>Date.now()))return;
+        const {ctx,item,eligible}=parent;
         const saved=await products.store.read(ctx.key,deadlineProduct);
-        const sample=saved&&productSample(saved.body,ctx);
-        if(sample&&start<=sample.atMs-1000&&sample.atMs+1000<=end)item.product=sample;
+        if(!saved||deadlineProduct.aborted)return;
+        const sample=productSample(saved.body,ctx);
+        if(!sample||!(start<=sample.atMs-1000&&sample.atMs+1000<=end))return;
+        item.product=sample;
+        if(!eligible||sample.hands===null)return;
+        const trail=rubiExitTrail(ctx,frozen,item,saved.body);
+        if(!trail)return;
+        item.trail=trail;
+        if(trail.handsAtMs===null||trail.doorHands!==null)return;
+        followups.push(async ()=>{
+         try{
+          if(deadlineProduct.aborted||!(Math.min(deadline,expires)>Date.now()))return;
+          if(!rubiDoorAnchor(ctx,frozen,saved.body))return;
+          const follow=await products.store.read(doorProductContext(ctx,saved.body).key,deadlineProduct);
+          if(!follow||deadlineProduct.aborted||!hasDistinctFrames(saved.body,follow.body))return;
+          const checked=rubiExitTrail(ctx,frozen,item,saved.body,follow.body);
+          if(checked&&checked.doorHands!==null)item.trail=checked;
+         }catch{/* Keep the approach and primary reading without a door count. */}
+        });
        }catch{/* Unavailable or invalid evidence leaves counts unknown. */}
       }));
      }
+     // Prioritize all first readings. Each eligible event gets at most one
+     // additional exact GET under the same deadline and concurrency limit.
+     for(let pos=0;pos<followups.length&&!deadlineProduct.aborted;pos+=4)
+      await Promise.all(followups.slice(pos,pos+4).map(read=>read()));
     }finally{products.close();}
    }
    if(signal.aborted||!result.length||!await rubiLivePrincipal(org)(principal,signal))return pending("storage_or_parse");
