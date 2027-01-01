@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./events.module.css";
 import {pdvDisplayAspect,type PdvMediaGeometry} from "@/src/pdv-legal/media-geometry";
 
@@ -11,9 +11,10 @@ type Props = {
   alt?: string;
   mediaGeometry?: PdvMediaGeometry;
   fallbackClassName?: string;
+  unavailableFallback?: ReactNode;
 };
 
-export function EventThumbnailImage({ assetId, alt = "", mediaGeometry, fallbackClassName=styles.fallbackLogo }: Props) {
+export function EventThumbnailImage({ assetId, alt = "", mediaGeometry, unavailableFallback, fallbackClassName=styles.fallbackLogo }: Props) {
   const [ratio,setRatio]=useState<number|undefined>();
   const [attempt, setAttempt] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
@@ -31,6 +32,7 @@ export function EventThumbnailImage({ assetId, alt = "", mediaGeometry, fallback
   }, [assetId]);
 
   if (unavailable) {
+    if (unavailableFallback) return unavailableFallback;
     return (
       <img
         className={fallbackClassName}

@@ -22,6 +22,8 @@ import {EventThumbnailImage} from "../../events/event-thumbnail";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
+import {RubiContextEvidence} from "../rubi-context-evidence";
+import {loadReviewContext} from "@/src/pdv-legal/rubi-continuity-service";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
 import {loadRubiDailyReview,loadRubiAttemptedItems,rubiDailyScope,rubiLocalDay} from "@/src/pdv-legal/rubi-daily-review-service";
 import {periodCategory,periodCategoryTitles,periodSelection,periodNavigation,periodHref,periodDescription,dailyPeriodOrdinals} from "@/src/pdv-legal/rubi-daily-review";
@@ -109,6 +111,10 @@ export default async function SessionDetailPage({
     const attempted=review.state==="report"?await loadRubiAttemptedItems(user.id,organization.id,review.day!,fiscalCandidate):null;
     const human=review.state==="report"&&review.day===day&&review.reportContext!==null?humanReview:null;
     const stationWindows=periodStationWindows(session,rubiObservations);
+    const focus={a:segment?.startMs??Date.parse(session.startedAt),b:segment?.endMs??Date.parse(session.endedAt)};
+    const canReview=day>="2026-12-30"&&scope?.config.bindings.siteId===session.siteId&&
+      ["visitor_stay","customer_service"].includes(session.sessionType)&&["completed","closed_by_inactivity"].includes(session.status);
+    const context=canReview?await loadReviewContext(user.id,organization.id,day,[focus]):null;
     const samples=rubiObservations.flatMap(o=>o.product?[{...o.product,eventId:o.eventId}]:[]);
     const trails=rubiObservations.flatMap(o=>o.trail?[{...o.trail,eventId:o.eventId}]:[]);
     const checkDoor=samples.some(s=>s.hands!==null||s.counter!==null)&&stationWindows.some(w=>
@@ -149,6 +155,7 @@ export default async function SessionDetailPage({
               {id:"geral",label:"Câmera Geral",url:rubiSession.generalPath},
               {id:"caixa",label:"Câmera Caixa",url:rubiSession.checkoutPath}]}/>
           </>:<p>{segment?"Os dois vídeos deste trecho ainda não estão disponíveis juntos. Os demais trechos podem ser consultados separadamente.":"Os dois vídeos ainda não estão disponíveis juntos. Confira os registros disponíveis abaixo."}</p>}
+          {canReview?<RubiContextEvidence key={session.id+"-"+focus.a} rows={context?.[0]??null} focus={focus}/>:null}
           <div className={styles.rubiEvidenceGrid}>{session.chapters.map(ch=><Link key={ch.id} className={styles.rubiEvidenceLink} href={"/dashboard/events/"+ch.eventId}>
             {ch.thumbnailAssetId?<EventThumbnailImage assetId={ch.thumbnailAssetId} mediaGeometry={mediaGeometry} fallbackClassName={styles.fallbackLogo}/>:null}
             <span>{formatMonitoringDateTime(ch.startedAt,session.timezone)}</span><strong>{ch.headline}</strong>
