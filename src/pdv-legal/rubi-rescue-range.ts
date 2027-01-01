@@ -1,6 +1,6 @@
 /** The caller authenticates each request and verifies the full private file
  * before handing it to this responder. All byte intervals are half-open. */
-const CHUNK=64*1024,MAX_RANGE=32*CHUNK;
+const CHUNK=64*1024;
 const secure={
  "Cache-Control":"private, no-store, max-age=0","Vary":"Authorization, Cookie",
  "Cross-Origin-Resource-Policy":"same-origin","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
@@ -16,11 +16,11 @@ export function rescueRange(request:Request,total:number):{a:number;b:number;sta
  const parts=/^bytes=([0-9]{0,12})-([0-9]{0,12})$/i.exec(value);
  if(!parts||(!parts[1]&&!parts[2]))return null;
  if(!parts[1]){
-  const length=Math.min(total,MAX_RANGE,Number(parts[2]));
+  const length=Math.min(total,Number(parts[2]));
   return length>0?{a:total-length,b:total,status:206}:null;
  }
  const a=Number(parts[1]);
- const b=Math.min(total,a+MAX_RANGE,parts[2]?Number(parts[2])+1:total);
+ const b=Math.min(total,parts[2]?Number(parts[2])+1:total);
  return a<b?{a,b,status:206}:null;
 }
 

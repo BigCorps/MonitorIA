@@ -20,11 +20,11 @@ test("GET streams 64 KiB chunks under private same-origin headers, HEAD has no b
  const head=respond(request("bytes=0-1",{method:"HEAD"}),null);
  assert.equal(head.status,200);assert.equal(head.body,null);assert.equal(head.headers.get("Content-Length"),String(file.length));
 });
-test("browser seeks, suffixes and open ranges expose only the requested slice, capped at 2 MiB",async()=>{
+test("browser seeks, suffixes and open ranges expose only the requested slice, including across the 2 MiB boundary",async()=>{
  const max=2*1024*1024,n=max+100;
- assert.deepEqual(rescueRange(request("bytes=0-"),n),{a:0,b:max,status:206});
- assert.deepEqual(rescueRange(request("bytes=10-99999999"),n),{a:10,b:10+max,status:206});
- assert.deepEqual(rescueRange(request("bytes=-99999999"),n),{a:100,b:n,status:206});
+ assert.deepEqual(rescueRange(request("bytes=0-"),n),{a:0,b:n,status:206});
+ assert.deepEqual(rescueRange(request("bytes=10-99999999"),n),{a:10,b:n,status:206});
+ assert.deepEqual(rescueRange(request("bytes=-99999999"),n),{a:0,b:n,status:206});
  for(const [value,a,b] of [["bytes=0-1",0,2],["bytes=-2",file.length-2,file.length],
   ["bytes=131072-",131072,file.length],["bytes=131072-131100",131072,file.length]] as const){
   const r=respond(request(value));
@@ -53,4 +53,16 @@ test("revocation interrupts even a slow reader between chunks",async()=>{
  assert.equal((await reader.read()).value?.length,65536);
  controller.abort();
  await assert.rejects(reader.read(),/rubi_rescue_unavailable/);
+});
+
+test("a single open stream reaches the end of a large recording without a second request",async()=>{
+ const req=request("bytes=0-");
+ const n=5*1024*1024+101;
+ const data=new Uint8Array(n);
+ data[n-1]=239;
+ const r=rescueResponse(req,n,rescueRange(req,n),data,Date.now()+10000);
+ assert.equal(r.headers.get("Content-Range"),"bytes 0-"+(n-1)+"/"+n);
+ const bytes=new Uint8Array(await r.arrayBuffer());
+ assert.equal(bytes.length,n);
+ assert.equal(bytes[n-1],239);
 });
