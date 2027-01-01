@@ -5,7 +5,11 @@ import eventStyles from "../events/events.module.css";
 import styles from "./sessions.module.css";
 import type {PdvMediaGeometry} from "@/src/pdv-legal/media-geometry";
 
-export type PeriodCameraCardImage=Readonly<{id:string;name:string;assetId?:string|null;previewPath?:string;geometry?:PdvMediaGeometry}>;
+export type PeriodCameraCardImage=Readonly<{id:string;name:string;assetId?:string|null;previewPath?:string;previewOnError?:boolean;geometry?:PdvMediaGeometry}>;
+function cameraPreview(cam:PeriodCameraCardImage){
+ return cam.previewPath?<PeriodClipThumbnail src={cam.previewPath} label={"Imagem do vídeo da câmera "+cam.name} geometry={cam.geometry}/>
+  :<span className={styles.periodImagePending}>{cam.assetId?"Imagem indisponível":"Imagem pendente"}</span>;
+}
 type Props=Readonly<{href:string;title:string;identity:string;location:string;time:string;description:string;
  state:"compatible"|"difference"|"cancelled"|"pending"|"review"|"unmatched"|"ambiguous"|"visual";
  metrics:readonly string[];cameras:readonly PeriodCameraCardImage[]}>;
@@ -17,9 +21,9 @@ export function PeriodCard({href,title,identity,location,time,description,state,
   <div className={styles.periodCameraPair} aria-label="Imagens do período" data-count={Math.min(2,cameras.length)}>
    {cameras.slice(0,2).map(cam=><div key={cam.id} className={styles.periodCamera}>
     <div className={styles.periodCameraImage}>
-     {cam.assetId?<EventThumbnailImage assetId={cam.assetId} alt={"Imagem da câmera "+cam.name} mediaGeometry={cam.geometry} fallbackClassName={styles.fallbackLogo}/>
-      :cam.previewPath?<PeriodClipThumbnail src={cam.previewPath} label={"Imagem do vídeo da câmera "+cam.name} geometry={cam.geometry}/>
-      :<span className={styles.periodImagePending}>Imagem pendente</span>}
+     {cam.assetId?<EventThumbnailImage assetId={cam.assetId} alt={"Imagem da câmera "+cam.name} mediaGeometry={cam.geometry}
+      fallbackClassName={styles.fallbackLogo} unavailableFallback={cam.previewOnError?cameraPreview(cam):undefined}/>
+      :cameraPreview(cam)}
     </div>
     <span className={styles.periodCameraName}>{cam.name}</span>
    </div>)}

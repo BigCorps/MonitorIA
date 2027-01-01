@@ -1,5 +1,8 @@
+import {RubiContextEvidence} from "./rubi-context-evidence";
+import {loadReviewContext} from "@/src/pdv-legal/rubi-continuity-service";
 import Link from "next/link";
-import {loadRubiDailyReview,RUBI_ZONE} from "@/src/pdv-legal/rubi-daily-review-service";
+import {periodPartCount,periodReviewAnchor} from "@/src/pdv-legal/rubi-period-review";
+import {loadRubiDailyReview,rubiDailyScope,RUBI_ZONE} from "@/src/pdv-legal/rubi-daily-review-service";
 import {peopleByHour,periodTitle,periodDescription,periodSelection,periodRows,periodHref,hourOf,reviewOptions,fiscalOptions,PERIOD_PAGE_SIZE,dailyPeriodOrdinals,periodSummaryMetrics} from "@/src/pdv-legal/rubi-daily-review";
 import {paginationWindow} from "@/src/lib/pagination";
 import {formatMonitoringDateTime,formatMonitoringDuration} from "@/src/lib/monitoring-display";
@@ -30,7 +33,21 @@ export async function RubiDailyPeriods({principal,org,query}:{principal:string;o
  const href=(nextPage=1,nextHour=hour)=>periodHref({...selection,page:nextPage,hour:nextHour});
  const numbered=paginationWindow(page,totalPages,5);
  const pageRows=filtered.slice((page-1)*limit,page*limit);
- const previews=await loadRubiPeriodCardMedia(principal,org,pageRows.map(row=>row.w));
+ const gaps=hasReport&&page===1&&["all","needs_review","review"].includes(kind)&&["all","sale"].includes(fiscal)
+  ?data.missingCheckout.filter(s=>!hour||hourOf(s.at)===Number(hour)):[];
+ const focus=gaps.map(s=>({a:Date.parse(s.at),b:Date.parse(s.at)}));
+ const [previews,context]=await Promise.all([
+  loadRubiPeriodCardMedia(principal,org,pageRows.map(row=>row.w)),
+  loadReviewContext(principal,org,day,focus.slice(0,20)),
+ ]);
+ const bindings=gaps.length?rubiDailyScope(org)?.config.bindings:undefined;
+ const neighbour=(id:string,last=false)=>{
+  const row=last?rows.find(w=>w.id===id):undefined;
+  const anchor=bindings&&row&&hasReport?periodReviewAnchor({...row,organization_id:org,
+   site_id:bindings.siteId,camera_id:data.cameraId,session_type:row.session_type??""},bindings,data.cameraId,Date.now(),true):null;
+  const part=anchor?periodPartCount(anchor):1;
+  return periodHref({day,review:"all",fiscal:"all",hour:"",page:1},id)+(part>1?"&parte="+part:"")+"#videos";
+ };
  const ordinals=dailyPeriodOrdinals(rows);
  return <>
   {hasReport?<section className={reportStyles.card} style={{padding:"12px 16px",minWidth:0}}>
@@ -52,6 +69,18 @@ export async function RubiDailyPeriods({principal,org,query}:{principal:string;o
    </form>
   </details>
   {hasReport?<><div className={styles.resultHeading}><div><span>RESULTADOS</span><h2>{filtered.length} períodos para conferência</h2></div><small>Página {page} de {totalPages}</small></div>
+   {gaps.length?<details className={saleStyles.panel}>
+    <summary style={{cursor:"pointer"}}><strong>{gaps.length===1?"1 venda do caixa":gaps.length+" vendas do caixa"} fora dos períodos</strong></summary>
+    <p>Confira os acontecimentos próximos. O horário sozinho não vincula a compra a uma visita.</p>
+    {gaps.map((g,i)=><div key={g.at+i} style={{paddingBlock:10}}>
+     <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:12}}>
+      <strong>{clock.format(focus[i].a)}</strong>
+      {g.before?<Link prefetch={false} href={neighbour(g.before,true)}>Período anterior</Link>:null}
+      {g.after?<Link prefetch={false} href={neighbour(g.after)}>Período seguinte</Link>:null}
+     </div>
+     {i<20?<RubiContextEvidence rows={context?.[i]??null} focus={focus[i]}/>:<p>Filtre pelo horário para consultar as imagens.</p>}
+    </div>)}
+   </details>:null}
    {outside.length>0&&page===1?<details>
     <summary>{outside.length===1?"1 transação cancelada no caixa":outside.length+" transações canceladas no caixa"} sem período correspondente inteiramente dentro deste dia</summary>
     <p>Horários das transações no relatório do caixa. A visita precisa ser identificada.</p>
@@ -66,7 +95,7 @@ export async function RubiDailyPeriods({principal,org,query}:{principal:string;o
       formatMonitoringDuration(Math.max(0,(Date.parse(w.ended_at)-Date.parse(w.started_at))/1000)), "Revisar visita"]}
      cameras={[
       {id:"general",name:"Geral",assetId:w.thumbnail_asset_id,previewPath:pair?.generalPath,geometry:mediaGeometry},
-      {id:"checkout",name:"Caixa",previewPath:pair?.checkoutPath,geometry:hasReport?data.mediaGeometry[data.checkoutCameraId]:undefined}
+      {id:"checkout",name:"Caixa",assetId:pair?.checkoutAssetId,previewOnError:true,previewPath:pair?.checkoutPath,geometry:hasReport?data.mediaGeometry[data.checkoutCameraId]:undefined}
      ]}/>; 
    })}</div>{!filtered.length?<section className={styles.empty}><h2>Nenhum período corresponde aos filtros</h2></section>:null}
    <nav className={eventStyles.pagination} aria-label="Paginação dos períodos">
