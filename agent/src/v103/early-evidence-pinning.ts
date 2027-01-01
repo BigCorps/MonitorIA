@@ -646,6 +646,9 @@ async function buildFromPinnedSources(
     timeline,
     request,
     selected,
+    undefined, // no receipt deadline
+    false, // never opt into fiscal tolerances
+    true, // original event pins
   ) as Promise<TimelineBuiltClip>;
 }
 
