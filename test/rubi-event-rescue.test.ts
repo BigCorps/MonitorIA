@@ -55,3 +55,51 @@ test("o detalhe usa o mesmo player, sem aba, lista ou download alternativo", asy
   assert.match(media, /active \? active.url : /);
   assert.doesNotMatch(page + media, /recuperad[oa]|resgatad[oa]/i);
 });
+
+import {eventAngle,eventPart,eventVideo} from "../src/pdv-legal/rubi-event-period";
+import {selectEventVideo} from "../app/dashboard/events/[eventId]/event-rescue";
+const start=Date.parse(event.startedAt),day=86400000,now=start+day;
+const visible={...event,siteId:"site",cameraId:"g"};
+const parent={id:other.eventId,revision:"1".repeat(64),lookup:"a".repeat(64),fromMs:start-10_000,toMs:start+170_000};
+const path="/api/pdv/rubi-session/"+parent.id+"/";
+const ref="9".repeat(64);
+const panel={startMs:parent.fromMs,endMs:parent.toMs,generalPath:path+ref+"/ordinary",checkoutPath:path+ref+"/onii"};
+
+test("a fonte do mesmo período respeita prazo, unidade, câmera e início da Rubi",()=>{
+ const angle=(extra:Partial<typeof visible>)=>eventAngle({...visible,...extra},"site","g","c",now);
+ assert.equal(angle({}),"Geral");
+ assert.equal(angle({cameraId:"c"}),"Caixa");
+ for(const change of [{siteId:"outra"},{cameraId:"outra"},{endedAt:event.startedAt},
+  {startedAt:"2026-12-29T23:59:00-03:00"},{endedAt:"invalid"}])assert.equal(angle(change),null);
+ assert.equal(eventAngle(visible,"site","g","c",start+7*day),null);
+ assert.equal(eventAngle(visible,"site","g","g",now),null);
+});
+test("o vídeo é o da mesma câmera e inicia dentro da parte, sem aceitar página, papel ou parte trocados",()=>{
+ const selected=eventPart(parent,visible)!;
+ assert.equal(selected.start,10);assert.equal(selected.end,70);
+ assert.equal(eventVideo(parent.id,"Geral",selected,panel)?.url,panel.generalPath+"#t=10,70");
+ assert.equal(eventVideo(parent.id,"Caixa",selected,panel)?.url,panel.checkoutPath+"#t=10,70");
+ for(const fields of [{generalPath:panel.checkoutPath},{generalPath:path+"1-"+ref+"/ordinary"},
+  {generalPath:"https://invalid/"+ref},{startMs:start},{endMs:panel.endMs+1}])
+  assert.equal(eventVideo(parent.id,"Geral",selected,{...panel,...fields}),null);
+ assert.equal(eventVideo(visible.id,"Geral",selected,panel),null);
+});
+test("visita longa aceita a parte correta, nunca um trecho que corta o evento",()=>{
+ const long={...parent,fromMs:start-240_000,toMs:start+480_000};
+ const part=eventPart(long,visible)!;
+ assert.equal(part.number,2);assert.equal(part.start,0);
+ assert.equal(eventPart(long,{...visible,startedAt:new Date(start-1).toISOString()}),null);
+ assert.equal(eventPart(parent,{...visible,endedAt:new Date(parent.toMs+1).toISOString()}),null);
+ assert.equal(eventPart(parent,{...visible,endedAt:null}),null);
+ const second={...panel,startMs:start,endMs:start+240_000,generalPath:path+"1-"+ref+"/ordinary"};
+ assert.ok(eventVideo(parent.id,"Geral",part,second));
+ assert.equal(eventVideo(parent.id,"Geral",part,panel),null);
+});
+test("clipe do próprio evento tem prioridade, mesma câmera precede outro ângulo",()=>{
+ const period=eventVideo(parent.id,"Geral",eventPart(parent,visible)!,panel)!;
+ const direct=eventRescue(event,false,[row]),context=eventRescue(event,false,[other]);
+ assert.equal(selectEventVideo(direct,period),direct);
+ assert.deepEqual(selectEventVideo(context,period)?.clips,[period]);
+ assert.equal(selectEventVideo(context,null),context);
+ assert.equal(selectEventVideo(null,null),null);
+});

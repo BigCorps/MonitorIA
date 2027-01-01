@@ -31,4 +31,12 @@ export function eventRescue(
   return { direct, partial: rows.some(row => row.partial), clips };
 }
 
-export type EventRescue = ReturnType<typeof eventRescue>;
+type Clip = NonNullable<ReturnType<typeof rescueClip>> & {
+  bounds?: {start:number;end:number};
+};
+export type EventRescue = { direct:boolean;partial:boolean;clips:Clip[] } | null;
+
+export function selectEventVideo(current:EventRescue,period:Clip|null):EventRescue{
+  if (current?.direct || !period?.bounds) return current;
+  return {direct:true,partial:false,clips:[period]};
+}

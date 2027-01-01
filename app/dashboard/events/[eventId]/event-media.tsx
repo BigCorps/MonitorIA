@@ -73,6 +73,7 @@ export function EventMedia({
   const active = rescue && tab === "clip" && !original
     ? rescue.clips.find(item => item.id === selected) ?? rescue.clips[0]
     : null;
+  const bounds = active?.bounds;
   const clip = active ? { id: active.id, byteSize: null } : original;
   const canPlay = Boolean(original || rescue);
   const context = Boolean(active && !rescue?.direct);
@@ -186,12 +187,30 @@ export function EventMedia({
               width: `min(100%, ${clipRatio * 68}vh, ${clipRatio * 720}px)`,
               height: "auto", maxHeight: "none", marginInline: "auto",
             } : undefined}
+            onPlay={bounds ? e => {
+              const video = e.currentTarget;
+              if (video.currentTime < bounds.start || video.currentTime >= bounds.end)
+                video.currentTime = bounds.start;
+            } : undefined}
+            onTimeUpdate={bounds ? e => {
+              const video = e.currentTarget;
+              if (video.currentTime >= bounds.end && !video.paused) video.pause();
+            } : undefined}
             onLoadedMetadata={(event) => {
               const video = event.currentTarget;
               if (!context) rememberDimensions(clip.id, video.videoWidth, video.videoHeight);
               const duration = video.duration;
+              if (bounds && active) {
+                if (!Number.isFinite(duration) || duration <= bounds.start) {
+                  video.pause();
+                  setFailed(active.id);
+                  return;
+                }
+                video.currentTime = bounds.start;
+              }
               setClipDurationSeconds(
-                Number.isFinite(duration) && duration > 0 ? duration : null,
+                bounds ? Math.min(duration, bounds.end) - bounds.start
+                  : Number.isFinite(duration) && duration > 0 ? duration : null,
               );
             }}
             poster={
@@ -208,7 +227,7 @@ export function EventMedia({
             Seu navegador não conseguiu reproduzir este vídeo.
           </SpeedControlledVideo>
           <div className={styles.clipMeta}>
-            <strong>{active && (context || rescue?.partial) ? active.label : "Vídeo do acontecimento"}</strong>
+            <strong>{active && (bounds || context || rescue?.partial) ? active.label : "Vídeo do acontecimento"}</strong>
             <span>
               Sem áudio
               {durationLabel(clipDurationSeconds)

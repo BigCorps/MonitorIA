@@ -38,7 +38,8 @@ import { DashboardSectionTabs } from "../../dashboard-section-tabs";
 import { MonitoringAnalysisDetails } from "../../monitoring-analysis-details";
 import { expectedLongTermEvidenceCount } from "@/src/clips/policy";
 import { EventMedia } from "./event-media";
-import { eventRescue } from "./event-rescue";
+import { eventRescue, selectEventVideo } from "./event-rescue";
+import { loadEventPeriod } from "@/src/pdv-legal/rubi-event-period-service";
 import { loadEventRescues } from "@/src/pdv-legal/rubi-rescue-service";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import {
@@ -349,7 +350,10 @@ export default async function EventDetailPage({
   const imageAssets = event.assets.filter(
     (asset) => asset.kind !== "preserved_clip",
   );
-  const rescue = eventRescue(event, !!clipAsset, rescueByEvent?.get(event.id));
+  const fromEvent = eventRescue(event, !!clipAsset, rescueByEvent?.get(event.id));
+  const fromPeriod = !clipAsset && !fromEvent?.direct && event.sourceKind === "live_camera"
+    ? await loadEventPeriod(user.id, organization.id, event) : null;
+  const rescue = selectEventVideo(fromEvent, fromPeriod);
   const contextOnly = rescue && !rescue.direct;
   const hasVideo = Boolean(clipAsset || rescue);
   const videoStatus = contextOnly ? "Caixa · horário coincidente"
