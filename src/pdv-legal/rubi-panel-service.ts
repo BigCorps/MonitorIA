@@ -6,6 +6,7 @@ import {rubiSessionAnchor,rubiSessionAssociationKey,readRubiSessionAssociation,t
 import {loadRecentModuleSales} from "@/src/lib/pdv-module-sales-data";
 import {localMonitoringSale} from "@/src/pdv/local-monitoring-sale";
 import type {PdvMonitoringSale} from "./monitoring-sales";
+import {reviewSegment} from "./rubi-product-continuity";
 import {periodPart,periodPartCount,periodMediaRef,parsePeriodMediaRef} from "./rubi-period-review";
 import {getRubiPeriodReviewAnchor,withPeriodReviewAssociation,periodReviewEnabled} from "./rubi-period-review-service";
 import {rubiPanelConfig} from "./rubi-panel-config";
@@ -120,7 +121,7 @@ async function withSessionPair<T>(c:Config,a:SessionAnchor,signal:AbortSignal,
  }catch{return null;}finally{s.close();}
 }
 type SessionPanel = ({state:"pending"}|({state:"available"}&RubiPanelPair))&{
- segment?:{number:number;count:number;startMs:number;endMs:number}
+ segment?:ReturnType<typeof reviewSegment>
 };
 export async function loadRubiSessionPanel(principal:string,org:string,session:Readonly<{
  id:string;cameraId:string;siteId:string;sessionType:string
@@ -155,7 +156,7 @@ export async function loadRubiSessionPanel(principal:string,org:string,session:R
   const context=periodPart(parent,count>1?number-1:undefined);
   if(!context)return {state:"pending"};
   // Fetch only the requested part. Keep navigation even if this pair is missing.
-  const segment=count>1?{number,count,startMs:context.fromMs,endMs:context.toMs}:undefined;
+  const segment=reviewSegment(parent,number);
   const preview=await withPeriodReviewAssociation(c,context,signal,async({association:v,revision},fresh)=>
    withRubiPanelPlayback(c.config,"approximate_window",true,v.authorityRevision,v.untilMs,fresh,signal,async authorize=>{
     const g=await authorize({...v.slot,principal,role:"ordinary"},signal);

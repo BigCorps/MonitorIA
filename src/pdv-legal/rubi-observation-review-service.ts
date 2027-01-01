@@ -4,17 +4,17 @@ import {createAdminClient} from "@/src/lib/supabase/admin";
 import type {OperationalSessionDetail} from "@/src/lib/operational-session-data";
 import {rubiPanelConfig} from "./rubi-panel-config";
 import {rubiLivePrincipal,rubiLiveCaptureScope} from "./rubi-visit-live-scope";
-import {productContext,productSample,PRODUCT_START,doorProductContext,hasDistinctFrames,type ProductSample} from "./rubi-product-review";
-import {rubiDoorAnchor,rubiExitTrail,type ExitTrail} from "./rubi-exit-trail";
+import {productContext,productReading,PRODUCT_START,doorProductContext,hasDistinctFrames} from "./rubi-product-review";
+import {rubiDoorAnchor,rubiExitTrail} from "./rubi-exit-trail";
 import {openRubiProductStore,openRubiObservationStore} from "./rubi-visit-r2-catalog-store";
 import {reviewObservationKey,reviewObservation,type ReviewScope,type ReviewEvent,type ReviewIngestion} from "./rubi-observation-review";
 import {rubiStationObservation,type StationObservation} from "./rubi-station-evidence";
+import {reviewSequences,type DetailObservation,type ReviewSequence} from "./rubi-product-continuity";
 const LIMIT=32;
-type DetailObservation=StationObservation&{product?:ProductSample;trail?:ExitTrail};
 type Parent=NonNullable<ReturnType<typeof productContext>>&{eventId:string};
 /** Existing authenticated period detail only; no list scans, new jobs,
  * signed visit, model calls, writes or storage URLs. */
-export async function loadRubiReviewObservations(principal:string,org:string,session:OperationalSessionDetail):Promise<DetailObservation[]>{
+export async function loadRubiReviewObservations(principal:string,org:string,session:OperationalSessionDetail):Promise<(DetailObservation&{sequence?:ReviewSequence})[]>{
  try{
   if(process.env.MONITORIA_RUBI_SESSION_PANEL_ENABLED!=="true")return [];
   const c=rubiPanelConfig();if(!c)return [];
@@ -104,6 +104,7 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
   const storage=openRubiObservationStore(c.config.catalog,signal);if(!storage)return pending("storage_config");
   try{
    const result:DetailObservation[]=[];
+   const readings=new Map<string,NonNullable<ReturnType<typeof productReading>>[]>();
    const start=Date.parse(session.startedAt),end=Date.parse(session.endedAt);
    const parents=new Map<string,{ctx:Parent;item:DetailObservation;eligible:boolean}>();
    // 4 parallel exact GETs, bounded, no prefix listing and no retries.
@@ -148,9 +149,12 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
         const {ctx,item,eligible}=parent;
         const saved=await products.store.read(ctx.key,deadlineProduct);
         if(!saved||deadlineProduct.aborted)return;
-        const sample=productSample(saved.body,ctx);
+        const reading=productReading(saved.body,ctx);
+        if(!reading)return;
+        const {sample}=reading;
         if(!sample||!(start<=sample.atMs-1000&&sample.atMs+1000<=end))return;
         item.product=sample;
+        readings.set(e.id,[reading]);
         if(!eligible||sample.hands===null)return;
         const trail=rubiExitTrail(ctx,frozen,item,saved.body);
         if(!trail)return;
@@ -163,7 +167,10 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
           const follow=await products.store.read(doorProductContext(ctx,saved.body).key,deadlineProduct);
           if(!follow||deadlineProduct.aborted||!hasDistinctFrames(saved.body,follow.body))return;
           const checked=rubiExitTrail(ctx,frozen,item,saved.body,follow.body);
-          if(checked&&checked.doorHands!==null)item.trail=checked;
+          if(checked&&checked.doorHands!==null){
+           const door=productReading(follow.body,ctx);
+           if(door){readings.get(e.id)?.push(door);item.trail=checked;}
+          }
          }catch{/* Keep the approach and primary reading without a door count. */}
         });
        }catch{/* Unavailable or invalid evidence leaves counts unknown. */}
@@ -178,8 +185,8 @@ export async function loadRubiReviewObservations(principal:string,org:string,ses
    if(signal.aborted||!result.length||!await rubiLivePrincipal(org)(principal,signal))return pending("storage_or_parse");
    const at=Date.now();
    if(signal.aborted||deadline<=at)return pending("live_scope");
-   return result.filter(r=>candidates.some(x=>x.e.id===r.eventId&&x.expires>at))
-    .sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
+   return reviewSequences(result.filter(r=>candidates.some(x=>x.e.id===r.eventId&&x.expires>at))
+    .sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt)),readings,start,end);
   }finally{storage.close();}
  }catch{return [];}
 }
