@@ -38,6 +38,8 @@ import { DashboardSectionTabs } from "../../dashboard-section-tabs";
 import { MonitoringAnalysisDetails } from "../../monitoring-analysis-details";
 import { expectedLongTermEvidenceCount } from "@/src/clips/policy";
 import { EventMedia } from "./event-media";
+import { eventRescue } from "./event-rescue";
+import { loadEventRescues } from "@/src/pdv-legal/rubi-rescue-service";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import {
   deleteEventAction,
@@ -271,12 +273,19 @@ export default async function EventDetailPage({
   ]);
 
   if (!event) notFound();
-  const [linkedSale, mediaGeometry] = await Promise.all([
+  const clipAsset =
+    event.assets.find(
+      (asset) => asset.kind === "preserved_clip",
+    ) ?? null;
+  const [linkedSale, mediaGeometry, rescueByEvent] = await Promise.all([
     loadPdvEventSaleDetails({
       organizationId:organization.id,eventId:event.id,
       cameraId:event.cameraId,startedAt:event.startedAt,endedAt:event.endedAt,
     }),
     loadCameraDisplayGeometry(organization.id, [event.cameraId]),
+    event.sourceKind === "live_camera" && !clipAsset
+      ? loadEventRescues(organization.id, [event]).catch(() => null)
+      : null,
   ]);
 
   const checkoutActivity=!linkedSale&&event.sourceKind==="live_camera"&&event.confidence>=0.7&&!event.requiresReview&&(await loadCheckoutActivityLabels(organization.id,[{id:event.id,cameraId:event.cameraId}])).has(event.id);
@@ -340,10 +349,13 @@ export default async function EventDetailPage({
   const imageAssets = event.assets.filter(
     (asset) => asset.kind !== "preserved_clip",
   );
-  const clipAsset =
-    event.assets.find(
-      (asset) => asset.kind === "preserved_clip",
-    ) ?? null;
+  const rescue = eventRescue(event, !!clipAsset, rescueByEvent?.get(event.id));
+  const contextOnly = rescue && !rescue.direct;
+  const hasVideo = Boolean(clipAsset || rescue);
+  const videoStatus = contextOnly ? "Caixa · horário coincidente"
+    : rescue?.partial ? "Parcial" : hasVideo ? "Sim" : "—";
+  const mediaSummary = contextOnly ? "Caixa no mesmo horário"
+    : rescue?.partial ? "vídeo parcial" : "vídeo disponível";
   const expectedEvidenceCount =
     expectedLongTermEvidenceCount(event.analysisPlanCode);
   const market=marketEventPresentation(event,{checkoutActivity,linkedSale:Boolean(linkedSale)});
@@ -497,7 +509,7 @@ export default async function EventDetailPage({
               {!recordingEvent ? (
                 <div>
                   <dt>Vídeo</dt>
-                  <dd>{clipAsset ? "Sim" : "—"}</dd>
+                  <dd>{videoStatus}</dd>
                 </div>
               ) : null}
             </dl>
@@ -517,13 +529,13 @@ export default async function EventDetailPage({
             <small>
               {imageAssets.length} imagem
               {imageAssets.length === 1 ? "" : "s"}
-              {!recordingEvent && clipAsset
-                ? " · vídeo disponível"
-                : ""}
+              {!recordingEvent && hasVideo ? " · " + mediaSummary : ""}
             </small>
           </div>
 
           <EventMedia
+            key={event.id}
+            rescue={rescue}
             invoiceSafeTitle={event.headline}
             images={imageAssets.map((asset) => ({
               id: asset.id,

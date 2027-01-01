@@ -7,25 +7,35 @@ import eventStyles from "../[eventId]/event-detail.module.css";
 import styles from "./sale-details.module.css";
 
 export type PdvMediaFrame=Readonly<{id:string;url:string;label:string}>;
-export type PdvMediaClip=Readonly<{id:string;url:string;downloadUrl?:string;label:string}>;
+export type PdvMediaClip=Readonly<{id:string;url:string;downloadUrl?:string;label:string;onDemand?:boolean;angle?:"Geral"|"Caixa"}>;
 
 export function PdvSaleMedia({
-  images,videos,posterUrl,mediaGeometry,period=false,
+  images,videos:primary,posterUrl,mediaGeometry,period=false,alternatives=[],
 }:{
   images:readonly PdvMediaFrame[];
   videos:readonly PdvMediaClip[];
+  alternatives?:readonly PdvMediaClip[];
   posterUrl:string|null;
   mediaGeometry?:PdvMediaGeometry;
   period?:boolean;
 }){
   const [tab,setTab]=useState<"images"|"clip">(images.length?"images":"clip");
   const [selectedCamera,setSelectedCamera]=useState<string|null>(null);
-  const switchCameras=period&&videos.length>2;
+  const [errors,setErrors]=useState<Record<string,boolean>>({});
+  // Keep each working source. On a player error, only replace that angle
+  // with authorized clips inside the current part, never another camera.
+  const videos=period&&alternatives.length?primary.flatMap(video=>{
+    if(!errors[video.id])return [video];
+    const angle=video.id==="geral"?"Geral":video.id==="caixa"?"Caixa":null;
+    const same=alternatives.filter(v=>angle&&v.angle===angle);
+    return same.length?same:[video];
+  }):primary;
+  const fragments=period&&videos.some(v=>v.angle);
+  const switchCameras=period&&(videos.length>2||fragments&&videos.length===2&&videos[0].angle===videos[1].angle);
   const activeCamera=videos.find(video=>video.id===selectedCamera)??videos[0];
   const visibleVideos=switchCameras&&activeCamera?[activeCamera]:videos;
   const [ratios,setRatios]=useState<Record<string,number|undefined>>({});
   const rememberRatio=(id:string,w:number,h:number)=>setRatios(previous=>({...previous,[id]:pdvDisplayAspect(mediaGeometry,w,h)}));
-  const [errors,setErrors]=useState<Record<string,boolean>>({});
   const [durations,setDurations]=useState<Record<string,number>>({});
   const durationLabel=(id:string)=>{
     const duration=durations[id];
@@ -43,19 +53,19 @@ export function PdvSaleMedia({
       <button type="button" role="tab" aria-selected={tab==="clip"}
         className={tab==="clip"?eventStyles.mediaTabActive:""}
         disabled={!videos.length} onClick={()=>setTab("clip")}>
-        ▶ Assistir vídeo{videos.length>1?" ("+videos.length+(period?" câmeras)":" trechos)"):""}
+        ▶ Assistir vídeo{videos.length>1?" ("+videos.length+(period&&!fragments?" câmeras)":" trechos)"):""}
       </button>
       {videos.length===1&&videos[0]!.downloadUrl?<a href={videos[0]!.downloadUrl} className={styles.downloadLink}>↓ Baixar vídeo</a>:null}
     </div>
 
     {tab==="clip"&&videos.length?(
       <div className={styles.videoSections} data-period-layout={period&&visibleVideos.length===2?"pair":undefined}>
-        {switchCameras?<div className={eventStyles.mediaTabs} role="group" aria-label="Selecionar câmera do período">
+        {switchCameras?<div className={eventStyles.mediaTabs} role="group" aria-label={fragments?"Selecionar trecho do período":"Selecionar câmera do período"}>
           {videos.map(video=><button key={video.id} type="button" aria-pressed={activeCamera?.id===video.id}
             className={activeCamera?.id===video.id?eventStyles.mediaTabActive:""} onClick={()=>setSelectedCamera(video.id)}>{video.label}</button>)}
         </div>:null}
         {visibleVideos.map((video,index)=><div className={eventStyles.clipPanel} key={video.id}>
-          <SpeedControlledVideo controls preload="metadata" playsInline poster={mediaGeometry?undefined:posterUrl??undefined}
+          <SpeedControlledVideo controls preload={video.onDemand?"none":"metadata"} playsInline poster={mediaGeometry||video.onDemand?undefined:posterUrl??undefined}
             className={period?styles.saleVideo+" "+styles.periodVideo:styles.saleVideo}
             style={ratios[video.id]?{aspectRatio:ratios[video.id],objectFit:"fill",width:`min(100%, ${ratios[video.id]!*68}vh, ${ratios[video.id]!*720}px)`,height:"auto",maxHeight:"none",marginInline:"auto"}:undefined}
             onError={period?()=>setErrors(previous=>({...previous,[video.id]:true})):undefined}
