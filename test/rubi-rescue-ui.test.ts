@@ -1,41 +1,51 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createElement} from "react";
-import {renderToStaticMarkup} from "react-dom/server";
-import {RubiRescue,RubiRescueBrowser,rescueClip,rescueWindow} from "../app/dashboard/sessions/rubi-rescue";
+import {readFileSync} from "node:fs";
+import {rescueClip,rescueWindow,matchEventRescues} from "../src/pdv-legal/rubi-rescue-media";
+import {periodContextVideos} from "../src/pdv-legal/rubi-period-media";
 
 const row={eventId:"11111111-1111-4111-8111-111111111111",index:1,total:2,partial:true,
  fromMs:Date.parse("2027-01-01T02:11:10Z"),toMs:Date.parse("2027-01-01T02:15:01Z")};
-test("o Caixa mostra o pedido em Brasília e separa os cortes sem carregar mídia no início",()=>{
- const html=renderToStaticMarkup(createElement(RubiRescue,{rows:[row,{...row,index:2}]}));
- assert.match(html,/31\/12\/2026 · 23:11:10 – 23:15:01 BRT/);
- assert.match(html,/Recuperação parcial · trecho 1 de 2.*Recuperação parcial · trecho 2 de 2/);
- assert.equal(html.match(/aria-expanded="false"/g)?.length,2);
- assert.doesNotMatch(html,/<video|<source|\/api\/|https?:|venda|sincronizado|par registrado/i);
- assert.match(renderToStaticMarkup(createElement(RubiRescue,{rows:[]})),/Nenhum vídeo/);
-});
-test("a seleção usa somente a rota local do acontecimento e o índice do trecho",()=>{
- assert.equal(rescueClip({...row,index:2})?.url,`/api/pdv/rubi-rescue/${row.eventId}/2`);
- assert.equal(rescueClip({...row,eventId:"../videos"}),null);
- assert.equal(rescueClip({...row,index:0}),null);
- assert.equal(rescueClip({...row,index:3}),null);
- assert.equal(rescueClip({...row,total:1,partial:false})?.label,"Caixa · Vídeo recuperado");
-});
-test("a lista e o detalhe só consultam após o clique e não pré-carregam vídeos",()=>{
- let calls=0;
- const loadAction=async()=>{calls++;return [row];};
- for(const focus of [undefined,{a:row.fromMs,b:row.toMs}]){
-  const html=renderToStaticMarkup(createElement(RubiRescueBrowser,{loadAction,focus}));
-  assert.match(html,focus?/neste trecho/:/31\/12\/2026/);
-  assert.doesNotMatch(html,/api\/pdv|<video|<source|23:11:10/);
+const a=row.fromMs,b=row.toMs,rows=[row,{...row,index:2}];
+const other="11111111-1111-4111-8111-111111111112";
+const camera={site:"site",general:"g",checkout:"c"};
+const event={id:row.eventId,cameraId:"c",siteId:"site",startedAt:new Date(a).toISOString(),endedAt:new Date(b).toISOString()};
+
+test("galeria normal, sem ação separada, rótulo de origem ou download do acervo",()=>{
+ for(const path of ["sessions/rubi-daily-periods.tsx","sessions/[sessionId]/page.tsx","events/pdv-sale/page.tsx","events/[eventId]/event-media.tsx"]){
+  const source=readFileSync(new URL("../app/dashboard/"+path,import.meta.url),"utf8");
+  assert.doesNotMatch(source,/RubiRescueBrowser|loadRubiRescues|vídeos? recuperados?|caixa recuperado/i);
  }
- assert.equal(calls,0);
+ const clips=periodContextVideos({a,b},[],rows);
+ assert.equal(clips.length,2);
+ assert.ok(clips.every(c=>c.onDemand&&!('downloadUrl' in c)&&!/(recuper|resgat)/i.test(c.label)));
+ assert.match(clips[1].label,/parcial 2 de 2/);
 });
-test("a seleção mostra as duas partes de pedidos sobrepostos e descarta horários adjacentes",()=>{
- const rows=[row,{...row,index:2}];
- const a=row.fromMs,b=row.toMs;
- assert.deepEqual(rescueWindow(rows,{a:a+100,b:b-50}),rows);
- assert.deepEqual(rescueWindow(rows,{a:b,b:b+100}),[]);
- assert.deepEqual(rescueWindow(rows,{a:a-100,b:a}),[]);
- assert.deepEqual(rescueWindow([{...row,fromMs:a+86400000,toMs:b+86400000}]),[]);
+test("seleção usa a rota autenticada do evento, com horário de Brasília e fragmento válido",()=>{
+ assert.equal(rescueClip({...row,index:2})?.url,`/api/pdv/rubi-rescue/${row.eventId}/2`);
+ assert.equal(rescueClip(row)?.interval,"23:11:10 – 23:15:01");
+ for(const delta of [{eventId:"../videos"},{index:0},{index:3},{total:2,partial:false},{fromMs:b},{toMs:b+86400000}])
+  assert.equal(rescueClip({...row,...delta}),null);
+});
+test("partes adjacentes só recebem o trecho com interseção positiva, sem repetição",()=>{
+ assert.deepEqual(rescueWindow([...rows,row],{a:a+100,b:b-50}),rows);
+ for(const focus of [{a:b,b:b+100},{a:a-100,b:a},{a:b,b:a},{a,b:NaN}])
+  assert.deepEqual(rescueWindow(rows,focus),[]);
+ assert.deepEqual(rescueWindow([{...row,fromMs:a+86400000,toMs:b+86400000}],{a,b}),[]);
+});
+test("Caixa exige evento exato, Geral só contexto local dentro do intervalo",()=>{
+ const matches=(delta:Partial<typeof event>)=>matchEventRescues([{...event,...delta}],camera,rows);
+ assert.deepEqual(matches({}).get(event.id),rows);
+ assert.equal(matches({id:other}).size,0);
+ assert.deepEqual(matches({id:other,cameraId:"g"}).get(other),rows);
+ for(const d of [{siteId:"other"},{cameraId:"other"},{cameraId:"g",startedAt:event.endedAt},
+    {cameraId:"g",endedAt:""},{startedAt:"2026-12-30T03:00Z"}])assert.equal(matches(d).size,0);
+});
+test("clipe nativo tem prioridade no mesmo evento, sem usar fotos ou clipes da margem como vídeo",()=>{
+ const exact={from:a,to:b,camera:"Caixa" as const,eventId:row.eventId,clipId:other};
+ const clips=periodContextVideos({a,b},[exact,exact,{...exact,from:b,to:b+1,clipId:row.eventId}],rows);
+ assert.equal(clips.length,1);
+ assert.equal(clips[0].url,"/api/storage-assets/"+other);
+ assert.equal(periodContextVideos({a,b},[{...exact,clipId:undefined,imageId:other}],rows).length,2);
+ assert.equal(periodContextVideos({a,b},[{...exact,clipId:"../"}],[]).length,0);
 });

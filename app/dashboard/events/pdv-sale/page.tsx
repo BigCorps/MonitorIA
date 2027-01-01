@@ -10,6 +10,7 @@ import {evidenceContext,evidenceListHref,evidenceWindow} from "@/src/lib/evidenc
 import {parseCameraSelection} from "@/src/lib/camera-selection";
 import {loadAdjacentPdvSales,pdvSaleDetailHref,loadFilteredAdjacentPdvSales} from "@/src/pdv-legal/sale-adjacent-navigation";
 import {loadRubiPanelPair} from "@/src/pdv-legal/rubi-panel-service";
+import {loadRubiSaleRescues} from "@/src/pdv-legal/rubi-rescue-sale";
 import {loadOniiContextVideos} from "@/src/pdv/onii-context-video";
 import {fiscalQuantityLabel} from "@/src/pdv-legal/fiscal-quantity";
 import {saleCustomerPresentation} from "@/src/pdv-legal/sale-customer-presentation";
@@ -119,6 +120,10 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
    label:video.contextOnly?(video.saleClipId?"Janela compartilhada":"Contexto do caixa")+" · "+fmt(video.startedAt)+" a "+fmt(video.endedAt):onii?"Janela fiscal estimada · "+fmt(video.startedAt)+" a "+fmt(video.endedAt):fiscalVideos.length>1?"Vídeo da venda · trecho "+(index+1)+" de "+fiscalVideos.length:"Vídeo do atendimento",
   };
  });
+ if(onii){
+  const recovered=await loadRubiSaleRescues(org.id,[sale],new Map([[sale.key,[...fiscalVideos,...contextVideos]]]));
+  videos.push(...(recovered.get(sale.key)??[]));
+ }
  const duration=sale.openedAt?
   Math.max(0,Math.round((Date.parse(sale.receivedAt)-Date.parse(sale.openedAt))/1000)):null;
  const total=sale.totalAmount===null?"Não informado":
@@ -172,7 +177,7 @@ export default async function FiscalEventPage({searchParams}:{searchParams:Searc
      <div><span>REGISTROS VISUAIS</span><h2>Imagens e vídeo</h2></div>
      <small>{images.length} imagem(ns) · {videos.length?"vídeo disponível":"vídeo ainda não disponível"}</small>
     </div>
-    <PdvSaleMedia images={images} videos={videos} mediaGeometry={visual?.mediaGeometry}
+    <PdvSaleMedia images={images} videos={videos} key={onii?sale.key:undefined} mediaGeometry={visual?.mediaGeometry}
       posterUrl={visual?.image?pdvSaleFrameHref(visual.image):null}/>
     {!videos.length?<p className={styles.footnote}>{visual?.videoStatus==="incomplete"
       ?"A gravação desta venda não ficou completa. O registro fiscal continua preservado."

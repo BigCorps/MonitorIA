@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { pdvDisplayAspect, type PdvMediaGeometry } from "@/src/pdv-legal/media-geometry";
 import { SpeedControlledVideo } from "@/src/components/video/speed-controlled-video";
+import type { EventRescue } from "./event-rescue";
 import styles from "./event-detail.module.css";
 
 type ImageAsset = {
@@ -20,6 +21,7 @@ type Props = {
   invoiceSafeTitle: string;
   images: ImageAsset[];
   clip: ClipAsset | null;
+  rescue?: EventRescue;
   expectedEvidenceCount: number;
   timezone: string;
   mediaGeometry?: PdvMediaGeometry;
@@ -59,12 +61,21 @@ const downloadButtonStyle = {
 export function EventMedia({
   invoiceSafeTitle,
   images,
-  clip,
+  clip: original,
+  rescue,
   expectedEvidenceCount,
   timezone,
   mediaGeometry,
 }: Props) {
   const [tab, setTab] = useState<"images" | "clip">("images");
+  const [selected, setSelected] = useState("");
+  const [failed, setFailed] = useState("");
+  const active = rescue && tab === "clip" && !original
+    ? rescue.clips.find(item => item.id === selected) ?? rescue.clips[0]
+    : null;
+  const clip = active ? { id: active.id, byteSize: null } : original;
+  const canPlay = Boolean(original || rescue);
+  const context = Boolean(active && !rescue?.direct);
   const [clipDurationSeconds, setClipDurationSeconds] = useState<number | null>(
     null,
   );
@@ -77,7 +88,14 @@ export function EventMedia({
     const size = dimensions[id];
     return size ? pdvDisplayAspect(mediaGeometry, size.width, size.height) : undefined;
   };
-  const clipRatio = clip ? ratioFor(clip.id) : undefined;
+  const clipRatio = clip && !context ? ratioFor(clip.id) : undefined;
+  const selectTab = (next: typeof tab) => {
+    setTab(next);
+    if (next !== tab) {
+      setClipDurationSeconds(null);
+      setFailed("");
+    }
+  };
 
   const frameLabel = (value: string) => {
     const labels: Record<string, string> = {
@@ -104,7 +122,7 @@ export function EventMedia({
           role="tab"
           aria-selected={tab === "images"}
           className={tab === "images" ? styles.mediaTabActive : ""}
-          onClick={() => setTab("images")}
+          onClick={() => selectTab("images")}
         >
           Imagens ({images.length})
         </button>
@@ -113,18 +131,19 @@ export function EventMedia({
           role="tab"
           aria-selected={tab === "clip"}
           className={tab === "clip" ? styles.mediaTabActive : ""}
-          onClick={() => setTab("clip")}
-          disabled={!clip}
+          onClick={() => selectTab("clip")}
+          disabled={!canPlay}
           title={
-            clip
-              ? "Assistir ao vídeo completo do acontecimento"
+            original ? "Assistir ao vídeo completo do acontecimento"
+              : rescue?.direct ? "Assistir ao vídeo do acontecimento"
+              : rescue ? "Assistir ao Caixa no mesmo horário"
               : "Vídeo indisponível para este acontecimento"
           }
         >
           ▶ Assistir vídeo
         </button>
 
-        {clip ? (
+        {clip && !active ? (
           <a
             href={`/api/storage-assets/${clip.id}?download=1`}
             style={downloadButtonStyle}
@@ -134,12 +153,34 @@ export function EventMedia({
         ) : null}
       </div>
 
+      {active && rescue && (context || rescue.clips.length > 1 || rescue.partial || failed === active.id) ? (
+        <div className={styles.evidenceNotice}>
+          {!rescue.direct ? <p>Caixa · horário coincidente. A imagem não confirma a mesma pessoa ou compra.</p> : null}
+          {rescue.clips.length > 1 ? (
+            <label>Trecho do Caixa{" "}
+              <select value={active.id} onChange={e => {
+                setSelected(e.target.value);
+                setClipDurationSeconds(null);
+                setFailed("");
+              }} style={{ maxWidth: "100%", minHeight: 44 }}>
+                {rescue.clips.map(item => (
+                  <option key={item.id} value={item.id}>{item.interval} · {item.label}</option>
+                ))}
+              </select>
+            </label>
+          ) : <p>{active.interval}</p>}
+          {rescue.direct && rescue.partial ? <p>O vídeo cobre apenas parte do intervalo.</p> : null}
+          {failed === active.id ? <p role="alert">Não foi possível abrir o vídeo. Atualize a página para tentar novamente.</p> : null}
+        </div>
+      ) : null}
       {tab === "clip" && clip ? (
         <div className={styles.clipPanel}>
           <SpeedControlledVideo
+            key={clip.id}
             controls
             preload="metadata"
             playsInline
+            onError={active ? () => setFailed(active.id) : undefined}
             style={clipRatio ? {
               aspectRatio: clipRatio, objectFit: "fill",
               width: `min(100%, ${clipRatio * 68}vh, ${clipRatio * 720}px)`,
@@ -147,26 +188,27 @@ export function EventMedia({
             } : undefined}
             onLoadedMetadata={(event) => {
               const video = event.currentTarget;
-              rememberDimensions(clip.id, video.videoWidth, video.videoHeight);
+              if (!context) rememberDimensions(clip.id, video.videoWidth, video.videoHeight);
               const duration = video.duration;
               setClipDurationSeconds(
                 Number.isFinite(duration) && duration > 0 ? duration : null,
               );
             }}
             poster={
-              !mediaGeometry && images[0]
+              !context && !mediaGeometry && images[0]
                 ? `/api/storage-assets/${images[0].id}`
                 : undefined
             }
           >
             <source
-              src={`/api/storage-assets/${clip.id}`}
+              src={active ? active.url : `/api/storage-assets/${clip.id}`}
               type="video/mp4"
+              onError={active ? () => setFailed(active.id) : undefined}
             />
             Seu navegador não conseguiu reproduzir este vídeo.
           </SpeedControlledVideo>
           <div className={styles.clipMeta}>
-            <strong>Vídeo do acontecimento</strong>
+            <strong>{active && (context || rescue?.partial) ? active.label : "Vídeo do acontecimento"}</strong>
             <span>
               Sem áudio
               {durationLabel(clipDurationSeconds)

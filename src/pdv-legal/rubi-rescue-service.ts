@@ -11,6 +11,8 @@ import {approvedRescue} from "./rubi-rescue-proof";
 import {listRescueObjects,verifiedFragment} from "./rubi-rescue-r2";
 import {rescueRange,rescueResponse} from "./rubi-rescue-range";
 
+import {inScope,matchEventRescues,type RescueRow,type VisibleEvent} from "./rubi-rescue-media";
+
 const iso=(ms:number)=>new Date(ms).toISOString();
 async function authorize(signal:AbortSignal,eventId?:string){
  const now=Date.now();
@@ -55,26 +57,50 @@ async function authorize(signal:AbortSignal,eventId?:string){
  return {c,org:org.id,principal:user.id,windows,until:Math.min(until,rights)};
 }
 
-async function resolve(signal:AbortSignal,eventId?:string){
+type Bounds={a:number;b:number};
+async function resolve(signal:AbortSignal,eventId?:string,focus?:Bounds){
  const access=await authorize(signal,eventId);
  if(!access)return null;
- const {c,windows}=access;
+ const {c}=access;
+ const windows=focus?access.windows.filter(w=>w.fromMs<focus.b&&w.toMs>focus.a):access.windows;
  const objects=windows.length?await listRescueObjects(c.config.media,c.scopeDigest):[];
  if(signal.aborted||access.until<=Date.now())return null;
  const matches=matchRescues(c.scopeDigest,windows,objects,approvedRescue,Date.now());
  return {...access,matches};
 }
 
-export async function listRubiRescues(){
+// Called only by server components. Never return the daily catalog to the
+// browser. Use the authenticated organization again inside resolve on every read.
+export async function loadScopedRescues(org:string,focus?:Bounds,eventId?:string):Promise<readonly RescueRow[]>{
  try{
-  const signal=AbortSignal.timeout(18000);
-  const access=await resolve(signal);
-  if(!access)return null;
-  const {org,principal,c,until,matches}=access;
-  if(!await rubiLivePrincipal(org)(principal,signal)||signal.aborted||until<=Date.now()||
-    rubiDailyScope(org)?.scopeDigest!==c.scopeDigest)return null;
+  const configured=rubiDailyScope(org);
+  if(!configured?.preview)return [];
+  const signal=AbortSignal.timeout(11000);
+  if(focus&&(!Number.isSafeInteger(focus.a)||!Number.isSafeInteger(focus.b)||focus.a>=focus.b))return [];
+  const access=await resolve(signal,eventId,focus);
+  if(!access||access.org!==org||access.c.scopeDigest!==configured.scopeDigest)return [];
+  const {principal,c,until,matches}=access;
+  const fresh=await rubiLivePrincipal(org)(principal,signal);
+  if(!fresh||fresh<=Date.now()||signal.aborted||until<=Date.now()||
+    rubiDailyScope(org)?.scopeDigest!==c.scopeDigest)return [];
   return matches.filter(x=>x.until>Date.now()).map(x=>x.info);
- }catch{return null;}
+ }catch{return [];}
+}
+
+export async function loadEventRescues(org:string,events:readonly VisibleEvent[]){
+ const empty=new Map<string,RescueRow[]>();
+ try{
+  if(!events.length||events.length>50)return empty;
+  const cfg=rubiDailyScope(org);
+  if(!cfg?.preview)return empty;
+  const {scope,bindings}=cfg.config;
+  const cameras={site:bindings.siteId,general:scope[0].camera,checkout:scope[1].camera};
+  if(!events.some(e=>inScope(e,cameras)))return empty;
+  const event=events.length===1?events[0]:undefined;
+  const exact=event?.cameraId===cameras.checkout?event.id:undefined;
+  const focus=event&&!exact?{a:Date.parse(event.startedAt),b:Date.parse(event.endedAt??"")}:undefined;
+  return matchEventRescues(events,cameras,await loadScopedRescues(org,focus,exact));
+ }catch{return empty;}
 }
 
 export async function serveRubiRescue(request:Request,{eventId,index}:{eventId:string;index:string}){

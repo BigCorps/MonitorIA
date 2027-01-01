@@ -1,5 +1,5 @@
-import {RubiRescueBrowser} from "../rubi-rescue";
-import {loadRubiRescues} from "../rubi-rescue-action";
+import {loadScopedRescues} from "@/src/pdv-legal/rubi-rescue-service";
+import {periodContextVideos} from "@/src/pdv-legal/rubi-period-media";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -122,7 +122,13 @@ export default async function SessionDetailPage({
     const focus={a:segment?.startMs??Date.parse(session.startedAt),b:segment?.endMs??Date.parse(session.endedAt)};
     const canReview=day>="2026-12-30"&&scope?.config.bindings.siteId===session.siteId&&
       ["visitor_stay","customer_service"].includes(session.sessionType)&&["completed","closed_by_inactivity"].includes(session.status);
-    const context=canReview?await loadReviewContext(user.id,organization.id,day,[focus]):null;
+    const [context,backups]=await Promise.all([
+      canReview?loadReviewContext(user.id,organization.id,day,[focus]):null,
+      canReview&&day==="2026-12-31"&&review.state==="report"&&review.day===day
+        ?loadScopedRescues(organization.id,focus):[],
+    ]);
+    const alternatives=canReview&&review.state==="report"&&review.day===day
+      ?periodContextVideos(focus,context?.[0]??[],backups):[];
     const samples=rubiObservations.flatMap(o=>o.product?[{...o.product,eventId:o.eventId,
       reason:o.sequence?.reason,adjacent:canReview?adjacentReview(segment,o.sequence):null}]:[]);
     const trails=rubiObservations.flatMap(o=>o.trail?[{...o.trail,eventId:o.eventId}]:[]);
@@ -174,12 +180,11 @@ export default async function SessionDetailPage({
             cursor={{number:segment.number,count:segment.count,startMs:segment.startMs,endMs:segment.endMs}}/>:null}
           {rubiSession?.state==="available"?<>
             <p>{rubiSession.kind==="verified_visit"?"Vídeos da visita":"Trecho aproximado nas duas câmeras"}</p>
-            <PdvSaleMedia key={rubiSession.generalPath} period images={[]} posterUrl={null} videos={[
+            <PdvSaleMedia key={rubiSession.generalPath} period images={[]} posterUrl={null} alternatives={alternatives} videos={[
               {id:"geral",label:"Câmera Geral",url:rubiSession.generalPath},
               {id:"caixa",label:"Câmera Caixa",url:rubiSession.checkoutPath}]}/>
-          </>:<p>{segment?"Os dois vídeos deste trecho ainda não estão disponíveis juntos. Os demais trechos podem ser consultados separadamente.":"Os dois vídeos ainda não estão disponíveis juntos. Confira os registros disponíveis abaixo."}</p>}
-          {canReview&&day==="2026-12-31"&&review.state==="report"&&review.day===day?
-            <RubiRescueBrowser key={session.id+"-"+focus.a+"-"+focus.b} focus={focus} loadAction={loadRubiRescues}/>:null}
+          </>:alternatives.length?<PdvSaleMedia key={session.id+"-"+focus.a+"-"+focus.b}
+            period images={[]} posterUrl={null} videos={alternatives}/>:<p>{segment?"Os dois vídeos deste trecho ainda não estão disponíveis juntos. Os demais trechos podem ser consultados separadamente.":"Os dois vídeos ainda não estão disponíveis juntos. Confira os registros disponíveis abaixo."}</p>}
           {canReview?<RubiContextEvidence key={session.id+"-"+focus.a} rows={context?.[0]??null} focus={focus}/>:null}
           <div className={styles.rubiEvidenceGrid}>{session.chapters.map(ch=><Link key={ch.id} className={styles.rubiEvidenceLink} href={"/dashboard/events/"+ch.eventId}>
             {ch.thumbnailAssetId?<EventThumbnailImage assetId={ch.thumbnailAssetId} mediaGeometry={mediaGeometry} fallbackClassName={styles.fallbackLogo}/>:null}
