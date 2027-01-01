@@ -40,6 +40,16 @@ begin
     f.review_channel='tef' or (
      f.review_channel='unknown' and m.config->>'kind'='onii_daily_file_v1'
      and m.config->'oniiVisitReview' @> '{"version":1,"enabled":true}'::jsonb
+     -- Validate the visit again inside the private reader. An opaque session
+     -- identifier alone must not qualify an unclassified payment.
+     and exists (
+      select 1 from public.operational_sessions visit
+      where visit.id=p_session and visit.organization_id=m.organization_id and visit.site_id=m.site_id
+       and visit.status in ('completed','closed_by_inactivity') and visit.session_type in ('visitor_stay','customer_service')
+       and visit.ended_at>visit.started_at
+       and (visit.started_at at time zone 'America/Sao_Paulo')::date=p_day
+       and (visit.ended_at at time zone 'America/Sao_Paulo')::date=p_day
+     )
      and r.receipt->'hasPaymentRecord'='true'::jsonb and r.receipt->'isReversed'='false'::jsonb
      and r.receipt->>'cancelledUnits'='0.000' and f.fact->>'paidCents' ~ '^[1-9][0-9]{0,13}$'
     )

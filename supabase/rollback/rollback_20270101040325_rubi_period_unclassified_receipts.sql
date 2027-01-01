@@ -9,7 +9,7 @@ begin
     where p.oid=pg_catalog.to_regprocedure('private.rubi_period_receipt_options(uuid,uuid,text,uuid,date)')
      and not p.prosecdef and p.prorettype='jsonb'::regtype
      and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex')
-         ='bf8bb735ceffa35a1fc1e6e6e498b58a02c0b852419c7febb82d7ca1195cf2c0'
+         ='27124a7f96b153d90e08117134527f058bc9f189b8927afc898c4c74af117513'
  ) then
    raise exception 'rubi_receipt_options_changed';
  end if;

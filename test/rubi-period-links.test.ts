@@ -125,6 +125,18 @@ test("Rubi manual receipts use exact private evidence, exclusive ownership, vers
    await sql("begin");
    try{await run();}finally{await sql("rollback");}
   };
+  await t.test("private reader only offers the unclassified payment to a closed visit in the same site and local day",()=>isolated(async()=>{
+   const choicesFor=(n:number)=>query<boolean>(`select exists(
+    select 1 from jsonb_array_elements(private.rubi_period_receipt_options(
+     '${id(1)}','${id(5)}','T1','${id(n)}','2026-12-31')) r where r->>'channel'='unknown') v`);
+   assert.equal(await choicesFor(9),true);
+   assert.equal(await choicesFor(13),false);
+   assert.equal(await choicesFor(111),false);
+   await sql(`update public.operational_sessions set site_id='${id(20)}' where id='${id(9)}'`);
+   assert.equal(await choicesFor(9),false);
+   await sql(`update public.operational_sessions set site_id='${id(2)}',status='open' where id='${id(9)}'`);
+   assert.equal(await choicesFor(9),false);
+  }));
   const revertChannel=()=>sql("reset role;"+readFileSync("supabase/rollback/rollback_"+channelMigration,"utf8")+"set role service_role;");
   await t.test("same-day paid choices stay separate from prior app orders",()=>isolated(async()=>{
    // Synthetic distribution. The previous day's orders do not count toward this day's sales.
