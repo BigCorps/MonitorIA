@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createClient} from "@supabase/supabase-js";
-import {readRubiCheckoutThumbnails} from "../src/pdv-legal/rubi-checkout-thumbnail.ts";
+import {readRubiCheckoutThumbnails} from "../src/pdv-legal/rubi-checkout-thumbnail";
 
 const scope={org:"org",site:"site",camera:"checkout"},signal=new AbortController().signal;
 const at=(second:number)=>Date.UTC(2024,1,1,12,0,second);
