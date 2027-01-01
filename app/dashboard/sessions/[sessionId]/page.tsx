@@ -22,6 +22,8 @@ import {EventThumbnailImage} from "../../events/event-thumbnail";
 import {loadCameraDisplayGeometry} from "@/src/lib/camera-display-geometry";
 import { loadPdvSessionEvidence } from "@/src/pdv-legal/session-evidence";
 import { PdvSessionEvidence } from "./pdv-evidence";
+import {PeriodParts} from "./period-parts";
+import {loadPartIndex} from "@/src/pdv-legal/rubi-period-map-service";
 import {RubiContextEvidence} from "../rubi-context-evidence";
 import {loadReviewContext} from "@/src/pdv-legal/rubi-continuity-service";
 import {loadRubiSessionPanel} from "@/src/pdv-legal/rubi-panel-service";
@@ -29,8 +31,12 @@ import {loadRubiDailyReview,loadRubiAttemptedItems,rubiDailyScope,rubiLocalDay} 
 import {periodCategory,periodCategoryTitles,periodSelection,periodNavigation,periodHref,periodDescription,dailyPeriodOrdinals} from "@/src/pdv-legal/rubi-daily-review";
 import {HumanPeriodReview} from "./human-review";
 import {readHumanPeriodReview} from "@/src/pdv-legal/rubi-human-review-service";
+import {adjacentReview} from "@/src/pdv-legal/rubi-product-continuity";
 import {periodStationWindows} from "@/src/pdv-legal/rubi-period-evidence";
 import {loadRubiReviewObservations} from "@/src/pdv-legal/rubi-observation-review-service";
+import {PeriodJourney} from "./period-journey";
+import {periodJourney} from "@/src/pdv-legal/rubi-period-journey";
+import {periodReviewAnchor} from "@/src/pdv-legal/rubi-period-review";
 import {PdvSaleMedia} from "../../events/pdv-sale/sale-media";
 import saleStyles from "../../events/pdv-sale/sale-details.module.css";
 import detailStyles from "../../events/[eventId]/event-detail.module.css";
@@ -115,7 +121,8 @@ export default async function SessionDetailPage({
     const canReview=day>="2026-12-30"&&scope?.config.bindings.siteId===session.siteId&&
       ["visitor_stay","customer_service"].includes(session.sessionType)&&["completed","closed_by_inactivity"].includes(session.status);
     const context=canReview?await loadReviewContext(user.id,organization.id,day,[focus]):null;
-    const samples=rubiObservations.flatMap(o=>o.product?[{...o.product,eventId:o.eventId}]:[]);
+    const samples=rubiObservations.flatMap(o=>o.product?[{...o.product,eventId:o.eventId,
+      reason:o.sequence?.reason,adjacent:canReview?adjacentReview(segment,o.sequence):null}]:[]);
     const trails=rubiObservations.flatMap(o=>o.trail?[{...o.trail,eventId:o.eventId}]:[]);
     const checkDoor=samples.some(s=>s.hands!==null||s.counter!==null)&&stationWindows.some(w=>
       w.kind==="door"&&!trails.some(t=>t.eventId===w.eventId&&w.fromMs<=t.doorFromMs&&t.doorFromMs<=w.lastMs));
@@ -125,6 +132,15 @@ export default async function SessionDetailPage({
     const details=saleReference?.fiscalDetails;
     const bought=details?.items?.filter(i=>Number(i.quantity)>Number(i.cancelledQuantity));
     const cancelled=details?.items?.filter(i=>Number(i.cancelledQuantity)>0);
+    const journey=canReview&&scope?periodJourney({
+      session,observations:rubiObservations,windows:stationWindows,context:reportContext,human,segment,
+      itemCancelled:!!(cancelled?.length||saleReference?.itemCancellation),
+      anchor:segment?periodReviewAnchor({
+        id:session.id,organization_id:organization.id,site_id:session.siteId,camera_id:session.cameraId,
+        session_type:session.sessionType,status:session.status,started_at:session.startedAt,
+        ended_at:session.endedAt,chapter_count:session.chapterCount,
+      },scope.config.bindings,scope.config.scope[0].camera,Date.now(),true):null,
+    }):null;
     const quantity=(n:number)=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3}).format(n);
     const money=(n:number)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(n);
     const method={cash:"Dinheiro",pix:"Pix",debit:"Cartão de débito",credit:"Cartão de crédito",other:"Outro",unknown:"Não informado"} as const;
@@ -139,6 +155,7 @@ export default async function SessionDetailPage({
         <section className={saleStyles.panel}>
           <div className={saleStyles.sectionHeading}><h2>Conferência da visita</h2></div>
           <p>{review.state==="awaiting"?"Aguardando as vendas do dia.":periodDescription(fiscalCandidate,saleReference,visualReview)}</p>
+          {journey?<PeriodJourney journey={journey} timezone={session.timezone} segmentHref={segmentHref} manual={!!human}/>:null}
           <div className={styles.summaryGrid}>
             <div className={styles.summaryMetric}><span>Pessoas observadas</span><strong>{session.probablePeopleCount>0?"≈ "+session.probablePeopleCount:"—"}</strong></div>
             <div className={styles.summaryMetric}><span>Na saída · conferência manual</span><strong>{human?.units??"Em revisão"}</strong></div>
@@ -149,6 +166,10 @@ export default async function SessionDetailPage({
         <section className={saleStyles.panel} id="videos">
           <div className={saleStyles.sectionHeading}><h2>Imagens e vídeos</h2></div>
           {segmentNav(segmentHref)}
+          {canReview&&segment&&review.state==="report"?<PeriodParts
+            key={session.id+"-"+segment.number+"-"+segment.startMs+"-"+segment.endMs}
+            sessionId={session.id} href={periodHref(selection,session.id)} timezone={session.timezone} loadIndexAction={loadPartIndex}
+            cursor={{number:segment.number,count:segment.count,startMs:segment.startMs,endMs:segment.endMs}}/>:null}
           {rubiSession?.state==="available"?<>
             <p>{rubiSession.kind==="verified_visit"?"Vídeos da visita":"Trecho aproximado nas duas câmeras"}</p>
             <PdvSaleMedia key={rubiSession.generalPath} period images={[]} posterUrl={null} videos={[
@@ -172,11 +193,11 @@ export default async function SessionDetailPage({
           {session.outcomes.length?<div className={styles.outcomeList}>{session.outcomes.map((outcome,i)=><div className={styles.outcome} key={outcome.code+":"+i}>
             <strong>{operationalSessionOutcomeLabel(outcome.code)}</strong><p>{outcome.description}</p>
           </div>)}</div>:null}
-          {session.chapters.length?<div className={styles.outcomeList}>{session.chapters.map(ch=><div className={styles.outcome} key={ch.id}>
+          {journey&&session.chapters.length?null:session.chapters.length?<div className={styles.outcomeList}>{session.chapters.map(ch=><div className={styles.outcome} key={ch.id}>
             <strong>{formatMonitoringDateTime(ch.startedAt,session.timezone)} · {ch.headline}</strong>
             <p>{ch.summary}</p><Link href={"/dashboard/events/"+ch.eventId}>Conferir registro</Link>
           </div>)}</div>:<p>Não há registros de atividade disponíveis para este período.</p>}
-          {stationWindows.length?<details open={stationWindows.length<=4}>
+          {stationWindows.length?<details open={!journey&&stationWindows.length<=4}>
             <summary>Trechos para conferir na câmera Geral ({stationWindows.length})</summary>
             <p>Os horários ajudam a localizar as imagens. A proximidade da porta não confirma entrada ou saída.</p>
             <div className={styles.outcomeList}>{stationWindows.slice(0,32).map(w=><Link key={w.eventId+w.kind+w.fromMs} href={"/dashboard/events/"+w.eventId}>
@@ -208,6 +229,14 @@ export default async function SessionDetailPage({
             <div className={styles.outcomeList}>{samples.map(s=><div className={styles.outcome} key={s.eventId}>
               <strong>{clock.format(s.atMs)} · Referência da Geral</strong>
               <p>Nas mãos · {visible(s.hands,s.generalRead)}<br/>Na bancada do caixa · {visible(s.counter,s.checkoutRead)}</p>
+              {s.reason==="repeat"?<p>Há quadros repetidos. Confira uma única vez e mantenha a saída em aberto.</p>:null}
+              {s.reason==="overlap"?<p>Os horários de dois acontecimentos coincidem. Confira cada um separadamente.</p>:null}
+              {s.reason==="return"?<p>Possível devolução. Confira separadamente antes de avaliar a saída.</p>:null}
+              {s.reason==="unsupported"||s.reason==="unpaired"?<p>Faltam imagens correspondentes com leitura suficiente nas duas câmeras. Itens sobrepostos exigem conferência.</p>:null}
+              {s.reason==="noApproach"?<p>Há imagens das duas câmeras, mas falta uma sequência contínua das mãos até a porta.</p>:null}
+              {s.reason==="approach"?<p>Confira a bancada no horário da leitura das mãos e acompanhe a câmera Geral até a soleira. A saída dos itens permanece indeterminada.</p>:null}
+              {s.adjacent!==null?<p>A mesma sequência ocupa dois trechos. Não some as leituras.{" "}
+                <Link prefetch={false} href={segmentHref(s.adjacent)}>Consultar trecho {s.adjacent}</Link></p>:null}
               <Link href={"/dashboard/events/"+s.eventId}>Conferir acontecimento</Link>
             </div>)}</div>
             <p>Confira a saída no vídeo. As estimativas não se somam e não identificam quem pagou.</p>
@@ -218,7 +247,7 @@ export default async function SessionDetailPage({
             <div className={styles.summaryMetric}><span>Na saída · manual</span><strong>{human.units??"—"}</strong></div>
           </div>:null}
         </section>:null}
-        <section className={saleStyles.panel}>
+        <section className={saleStyles.panel} id="transacoes">
           <div className={saleStyles.sectionHeading}><h2>Transações no horário</h2></div>
           {reportContext?.length?<div className={styles.outcomeList}>
             {reportContext.map((r,i)=><div className={styles.outcome} key={i}>
@@ -244,7 +273,7 @@ export default async function SessionDetailPage({
             <p>Pagamento não confirmado.</p>
           </>:<p>{review.state==="awaiting"?"Aguardando as vendas do dia.":"A associação da compra com a visita está em revisão."}</p>}
         </section>
-        {human?<section className={saleStyles.panel}>
+        {human?<section className={saleStyles.panel} id="conferencia">
           <div className={saleStyles.sectionHeading}><h2>Conferência manual do período</h2></div>
           <HumanPeriodReview key={session.id+human.source+human.version} sessionId={session.id} part={segment?.number??1} value={human}/>
         </section>:null}

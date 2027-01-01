@@ -48,7 +48,7 @@ export const parsePeriodDecision=(form:FormData)=>{
 };
 
 const receipt=z.object({
- key:revision,channel:z.enum(["tef","ecommerce"]),at:z.string().datetime({offset:true}),
+ key:revision,channel:z.enum(["tef","ecommerce","unknown"]),at:z.string().datetime({offset:true}),
  paidCents:z.string().regex(/^[0-9]{1,14}$/),paidQuantityMilli:z.string().regex(/^[1-9][0-9]{0,13}$/),claimed:z.boolean(),
  items:z.array(z.object({name:z.string().min(1).max(200),quantityMilli:z.string().regex(/^[1-9][0-9]{0,11}$/),
   occurrences:z.number().int().min(1).max(10000)}).strict()).min(1).max(200),
@@ -66,6 +66,10 @@ export const linkedReviewState=z.object({...periodFields.shape,
 });
 export type LinkedReview=z.infer<typeof linkedReviewState>;
 export type ReceiptChoice=LinkedReview["choices"][number];
+
+export const receiptChannels:Record<ReceiptChoice["channel"],string>={
+ tef:"Caixa",ecommerce:"Aplicativo",unknown:"Canal não informado",
+};
 
 export function parseLinkedDecision(form:FormData){
  const base=parsePeriodDecision(form),links=receiptKeys.safeParse(form.getAll("receipt"));

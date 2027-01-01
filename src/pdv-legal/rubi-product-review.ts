@@ -51,6 +51,10 @@ export function matchesProductAnchor(a:z.infer<typeof anchor>,c:Bound){
 // station also requires matching categories, masks, clarity and context.
 // No aggregation between cameras, events or segments and no exit inference.
 export function productSample(raw:string,c:Bound):ProductSample|null{
+ return productReading(raw,c)?.sample??null;
+}
+// Server-only frame provenance for this read. The persisted wire is unchanged.
+export function productReading(raw:string,c:Bound){
  const input=productRequest(raw);
  if(!input||"probe" in input)return null;
  const {anchor:a,frames:{general,checkout}}=input;
@@ -65,7 +69,7 @@ export function productSample(raw:string,c:Bound):ProductSample|null{
   const good=batch.filter(f=>f.confidence>=0.8&&f.units!==null);
   return good.find(x=>good.some(y=>x!==y&&x.units===y.units))?.units??null;
  };
- return {atMs,hands:supported(general),counter:supported(checkout),generalRead:!!general.length,checkoutRead:!!checkout.length};
+ return {frames:input.frames,sample:{atMs,hands:supported(general),counter:supported(checkout),generalRead:!!general.length,checkoutRead:!!checkout.length}};
 }
 
 export async function persistProduct(raw:string,c:Bound,store:ObservationStore,authorize:()=>Promise<boolean>,signal:AbortSignal){

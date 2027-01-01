@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {rubiDoorAnchor,rubiExitTrail} from "../src/pdv-legal/rubi-exit-trail";
-import {doorProductContext,hasDistinctFrames,productContext,sameProductAnchor} from "../src/pdv-legal/rubi-product-review";
+import {adjacentReview,reviewSegment,reviewSequences} from "../src/pdv-legal/rubi-product-continuity";
+import {productReading,doorProductContext,hasDistinctFrames,productContext,sameProductAnchor} from "../src/pdv-legal/rubi-product-review";
 import {rubiStationObservation} from "../src/pdv-legal/rubi-station-evidence";
 
 const uuid=(n:number)=>"80000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -118,4 +119,83 @@ test("the door write has an isolated key, exact anchor and twelve independent im
  assert.equal(hasDistinctFrames(first,first),false);
  assert.equal(sameProductAnchor(anchor(8),{...anchor(8),capturedAt:iso(7)}),false);
  assert.equal(sameProductAnchor(anchor(8),anchor(8)),true);
+});
+
+function splitAt(k:number){
+ const parent={id:uuid(9),lookup:hash("look"),revision:hash("revision"),fromMs:ms(k-180),toMs:ms(k+360)};
+ return [1,2,3].map(n=>reviewSegment(parent,n));
+}
+function across(){
+ const {ctx,obs}=bound();
+ const stationWindow={kind:"remove" as const,fromMs:ms(0),toMs:ms(2)+1};
+ const r=productReading(first,ctx),door=productReading(second,ctx);
+ const trail=rubiExitTrail(ctx,frozen,{...obs,stationWindow},first,second);
+ assert.ok(r&&door&&trail);
+ const row={...obs,stationWindow,product:r.sample,trail};
+ return {row,r,door};
+}
+test("one gesture, two independent views and one approach across adjacent canonical parts",()=>{
+ const {row,r,door}=across(),[a,b,c]=splitAt(6);
+ const out=reviewSequences([row],new Map([[row.eventId,[r,door]]]),ms(-3),ms(30));
+ assert.equal(out.length,1);
+ assert.deepEqual(out[0].sequence,{fromMs:ms(0),lastMs:ms(10),reason:"approach"});
+ assert.equal(adjacentReview(a,out[0].sequence),2);
+ assert.equal(adjacentReview(b,out[0].sequence),1);
+ assert.equal(adjacentReview(c,out[0].sequence),null);
+ assert.deepEqual([out[0].product?.hands,out[0].product?.counter,out[0].trail?.doorHands],[2,7,1]);
+ assert.doesNotMatch(JSON.stringify(out),/digest|frameId|exitUnits|receipt/i);
+});
+test("half-open seam and no jumping an intervening part",()=>{
+ const [a,b,c]=splitAt(5);
+ const span={fromMs:ms(3),lastMs:ms(5),reason:"noApproach" as const};
+ assert.equal(adjacentReview(a,span),2);
+ assert.equal(adjacentReview(b,span),1);
+ assert.equal(adjacentReview(a,{...span,lastMs:ms(5)-1}),null);
+ assert.equal(adjacentReview(b,{...span,fromMs:ms(5)}),null);
+ for(const s of [a,b,c,undefined])assert.equal(adjacentReview(s,{...span,lastMs:ms(185)}),null);
+});
+test("a return, missing route or anchor mismatch cannot extend the product reading to the door",()=>{
+ const {row,r}=across(),[a]=splitAt(6);
+ const read=(o:Parameters<typeof reviewSequences>[0][number])=>
+  reviewSequences([o],new Map([[o.eventId,[r]]]),ms(0),ms(15))[0].sequence;
+ const returned=read({...row,stationWindow:{...row.stationWindow,kind:"return"}});
+ assert.equal(returned?.reason,"return");
+ assert.equal(adjacentReview(a,returned),null);
+ assert.equal(read({...row,trail:undefined})?.reason,"noApproach");
+ assert.equal(read({...row,trail:{...row.trail,handsAtMs:ms(3)}})?.reason,"noApproach");
+ assert.equal(read({...row,product:{...r.sample}}),undefined);
+});
+test("null units, single common position and repeated image within a series fail closed",()=>{
+ const {ctx,obs}=bound();
+ for(const unclear of [true,false]){
+  const raw=product(4,unclear?[null,null,null]:[2,2,null]);
+  raw.frames.checkout[0].confidence=.79;
+  const r=productReading(JSON.stringify(raw),ctx);
+  assert.ok(r);
+  const o=reviewSequences([{...obs,product:r.sample}],new Map([[obs.eventId,[r]]]),ms(0),ms(11))[0];
+  assert.equal(o.sequence?.reason,unclear?"unsupported":"unpaired");
+  raw.frames.checkout[0].digest=raw.frames.general[2].digest;
+  assert.equal(productReading(JSON.stringify(raw),ctx),null);
+ }
+});
+test("overlapping events or shared primary/door images never produce a bridge",()=>{
+ const {row,r,door}=across(),[a]=splitAt(4);
+ for(const which of ["primary","door","overlap"]){
+  const other={...row,eventId:uuid(777)};
+  const otherReading=structuredClone(r);
+  for(const f of [...otherReading.frames.general,...otherReading.frames.checkout])f.digest=hash("new"+f.digest);
+  if(which!=="overlap")otherReading.frames.general[0].digest=(which==="primary"?r:door).frames.checkout[2].digest;
+  other.product=otherReading.sample;
+  const out=reviewSequences([row,other],new Map([[row.eventId,[r,door]],[other.eventId,[otherReading]]]),ms(0),ms(12));
+  for(const o of out){
+   assert.equal(o.sequence?.reason,which==="overlap"?"overlap":"repeat");
+   assert.equal(adjacentReview(a,o.sequence),null);
+  }
+ }
+});
+test("the last frame at the end of the session is not another part",()=>{
+ const {row,r}=across(),m=new Map([[row.eventId,[r]]]);
+ assert.equal(reviewSequences([row],m,ms(0),ms(5))[0].sequence,undefined);
+ assert.equal(reviewSequences([row],m,ms(0),ms(10))[0].sequence?.reason,"noApproach");
+ assert.equal(reviewSequences([row],m,ms(3)+1,ms(20))[0].sequence,undefined);
 });

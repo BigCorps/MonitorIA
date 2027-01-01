@@ -1,7 +1,7 @@
 "use client";
 import {useActionState,useState} from "react";
 import {recordPeriodReview} from "./review-action";
-import {reviewDecisions,periodMovementBalance,type LinkedReview,type ReceiptChoice,type SaveResult} from "@/src/pdv-legal/rubi-human-review";
+import {receiptChannels,reviewDecisions,periodMovementBalance,type LinkedReview,type ReceiptChoice,type SaveResult} from "@/src/pdv-legal/rubi-human-review";
 import {compareReviewedExit} from "@/src/lib/visit-measured-units";
 import {formatMonitoringDateTime} from "@/src/lib/monitoring-display";
 
@@ -14,10 +14,9 @@ const messages:Record<SaveResult,string>={
 const money=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 const number=new Intl.NumberFormat("pt-BR",{maximumFractionDigits:3});
 const stamp=new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
-const channel=(r:ReceiptChoice)=>r.channel==="tef"?"Caixa":"Aplicativo";
 const when=(r:ReceiptChoice)=>stamp.format(Date.parse(r.at));
 const line=(item:ReceiptChoice["items"][number])=>number.format(Number(item.quantityMilli)*item.occurrences/1000)+" × "+item.name;
-const description=(r:ReceiptChoice)=>[channel(r),when(r),money.format(Number(r.paidCents)/100)].join(" · ");
+const description=(r:ReceiptChoice)=>[receiptChannels[r.channel],when(r),money.format(Number(r.paidCents)/100)].join(" · ");
 const plain=(s:string)=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
 const counters=[
  ["taken","Unidades retiradas das prateleiras"],
@@ -105,7 +104,8 @@ export function HumanPeriodReview({sessionId,part,value}:{sessionId:string;part:
      <summary>Procurar comprovantes de vendas concluídas</summary>
      <div style={{display:"flex",gap:12,flexWrap:"wrap",paddingBlock:8}}>
       <label>Canal <select value={filter} onChange={e=>{setFilter(e.target.value);setShow(8);}}>
-       <option value="all">Todos</option><option value="tef">Caixa</option><option value="ecommerce">Aplicativo</option>
+       <option value="all">Todos</option>
+       {Object.entries(receiptChannels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select></label>
       <label>Buscar <input type="search" placeholder="Produto, hora ou valor" value={query} maxLength={100}
        onChange={e=>{setQuery(e.target.value);setShow(8);}}/></label>
