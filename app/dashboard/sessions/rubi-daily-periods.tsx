@@ -1,3 +1,5 @@
+import {RubiRescueBrowser} from "./rubi-rescue";
+import {loadRubiRescues} from "./rubi-rescue-action";
 import {RubiContextEvidence} from "./rubi-context-evidence";
 import {loadReviewContext} from "@/src/pdv-legal/rubi-continuity-service";
 import Link from "next/link";
@@ -68,6 +70,9 @@ export async function RubiDailyPeriods({principal,org,query}:{principal:string;o
     <button type="submit">Aplicar filtros</button><Link className="panel-secondary-action" href={periodHref({day,review:"all",fiscal:"all",hour:"",page:1})}>Limpar filtros</Link>
    </form>
   </details>
+  {hasReport&&day==="2026-12-31"?<section className={saleStyles.panel}>
+   <RubiRescueBrowser loadAction={loadRubiRescues}/>
+  </section>:null}
   {hasReport?<><div className={styles.resultHeading}><div><span>RESULTADOS</span><h2>{filtered.length} períodos para conferência</h2></div><small>Página {page} de {totalPages}</small></div>
    {gaps.length?<details className={saleStyles.panel}>
     <summary style={{cursor:"pointer"}}><strong>{gaps.length===1?"1 venda do caixa":gaps.length+" vendas do caixa"} fora dos períodos</strong></summary>

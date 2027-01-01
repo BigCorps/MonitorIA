@@ -1,3 +1,5 @@
+import {RubiRescueBrowser} from "../rubi-rescue";
+import {loadRubiRescues} from "../rubi-rescue-action";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireAuthenticatedUser } from "@/src/lib/auth";
@@ -176,6 +178,8 @@ export default async function SessionDetailPage({
               {id:"geral",label:"Câmera Geral",url:rubiSession.generalPath},
               {id:"caixa",label:"Câmera Caixa",url:rubiSession.checkoutPath}]}/>
           </>:<p>{segment?"Os dois vídeos deste trecho ainda não estão disponíveis juntos. Os demais trechos podem ser consultados separadamente.":"Os dois vídeos ainda não estão disponíveis juntos. Confira os registros disponíveis abaixo."}</p>}
+          {canReview&&day==="2026-12-31"&&review.state==="report"&&review.day===day?
+            <RubiRescueBrowser key={session.id+"-"+focus.a+"-"+focus.b} focus={focus} loadAction={loadRubiRescues}/>:null}
           {canReview?<RubiContextEvidence key={session.id+"-"+focus.a} rows={context?.[0]??null} focus={focus}/>:null}
           <div className={styles.rubiEvidenceGrid}>{session.chapters.map(ch=><Link key={ch.id} className={styles.rubiEvidenceLink} href={"/dashboard/events/"+ch.eventId}>
             {ch.thumbnailAssetId?<EventThumbnailImage assetId={ch.thumbnailAssetId} mediaGeometry={mediaGeometry} fallbackClassName={styles.fallbackLogo}/>:null}
