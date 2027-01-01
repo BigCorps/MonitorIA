@@ -20,7 +20,7 @@ import {
 import { receiptHoldForEvidenceRoot } from "../v102/receipt-evidence-hold.js";
 import { protectVideoFiles } from "../v102/disk-budget.js";
 import { closedSegmentsV103, reconstructSegmentWindowsV103 } from "./timeline-segment-timing.js";
-import { pinRemembered, rememberedSegments } from "../v102/event-preroll.js";
+import { canRevisitEventStart, pinRemembered, rememberedSegments } from "../v102/event-preroll.js";
 
 type TimelineSegmentLike = {
   remembered?: true;
@@ -50,6 +50,8 @@ type PinManifestV103 = {
 };
 
 type PinSession = {
+  // Used for source selection only. Never rewrite the first capture time.
+  pinFromMs?: number;
   eventId: string;
   startedAt: string;
   endedAt: string | null;
@@ -312,8 +314,7 @@ async function pinThrough(
   session: PinSession,
   throughAt: string,
 ) {
-  const startMs =
-    Date.parse(session.startedAt);
+  const startMs = session.pinFromMs ?? Date.parse(session.startedAt);
   const throughMs =
     Date.parse(throughAt);
 
@@ -988,6 +989,22 @@ export function installV103EarlyEvidencePinning() {
           endedAt,
           maxAllowedSeconds,
         );
+
+        // If the first successful frame was an extra/peak, normal selection
+        // might have excluded the earliest TS. Use the final event start
+        // only for this active session and only with sources still present.
+        const observed = Date.parse(session.startedAt);
+        const begin = Date.parse(startedAt);
+        const runtime = this as any;
+        const camera = runtime.options?.cameraId;
+        const root = runtime.dataRoot;
+        if (session.eventId === eventId && observed > begin && observed <= Date.parse(endedAt) &&
+            typeof root === "string" && typeof camera === "string" &&
+            canRevisitEventStart(root, camera, observed - begin) &&
+            evidenceRoot(this) === path.join(root,"event-video-evidence",camera) &&
+            !await receiptHoldForEvidenceRoot(evidenceRoot(this))) {
+          session.pinFromMs = begin;
+        }
 
         await waitForPinnedCoverage(
           this,

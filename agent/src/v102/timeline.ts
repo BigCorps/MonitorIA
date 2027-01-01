@@ -553,11 +553,45 @@ const fps = den ? num / den : null;
     }
   }
 
+  // A saved segment can retain the nominal 3 s start when its predecessor
+  // is only found later. Check at most one ambiguous join per pinned clip.
+  // PTS reset at each TS. Use only deltas within this file, never absolute
+  // PTS or an inferred offset spanning different files.
+  private async pinnedJoinMatches(s: Segment, elapsedMs: number): Promise<boolean> {
+    if (!Number.isSafeInteger(s.bytes) || s.bytes < MIN_SEGMENT_BYTES ||
+        s.bytes > 8 * 1024 ** 2 || s.bytes % 188 || elapsedMs <= 0 || elapsedMs > 10_000) return false;
+    try {
+      const probe = await resolveFfprobe();
+      const result = await run(probe, [
+        "-v", "error", "-threads", "1", "-err_detect", "explode", "-protocol_whitelist", "file",
+        "-f", "mpegts", "-select_streams", "v:0", "-show_frames",
+        "-show_entries", "frame=key_frame,pts_time", "-of", "json", s.path,
+      ], 15_000);
+      if (result.code !== 0 || result.stderr.trim() || result.stdout.length > 256 * 1024) return false;
+      const frames: unknown = JSON.parse(result.stdout)?.frames;
+      if (!Array.isArray(frames) || frames.length < 12 || frames.length > 600 ||
+          frames[0]?.key_frame !== 1) return false;
+      const times = frames.map(frame => typeof frame?.pts_time === "string" && frame.pts_time.trim()
+        ? Number(frame.pts_time) * 1000 : NaN);
+      if (!times.every(Number.isFinite)) return false;
+      const steps = times.slice(1).map((time,i) => time - times[i]!).sort((a,b) => a-b);
+      const typical = steps[Math.floor(steps.length / 2)]!;
+      if (typical < 10 || typical > 100 || steps[0]! <= 0 ||
+          steps.at(-1)! > 1.75 * typical) return false;
+      // The final frame often has no duration in MPEG-TS. Estimate one
+      // frame from this segment and allow less than a frame of clock jitter.
+      const span = times.at(-1)! - times[0]! + typical;
+      return Math.abs(span - elapsedMs) <= Math.min(50, typical * 0.8);
+    } catch {
+      return false;
+    }
+  }
+
   // The concat demuxer packs its inputs back-to-back. If a segment is
   // missing, the *next* event can otherwise make an 18 s MP4 look complete.
   // Retain only the continuous run covering the requested, half-open window.
   // Call while the original set is still protected by protectVideoFiles().
-  private async ordinaryClipWindow(request: TimelineClipRequest, selected: Segment[]): Promise<Segment[]> {
+  private async ordinaryClipWindow(request: TimelineClipRequest, selected: Segment[], fromEarlyPins: boolean): Promise<Segment[]> {
     const start = Date.parse(request.clipStartsAt);
     const end = start + request.durationSeconds * 1000;
     const declaredEnd = Date.parse(request.clipEndsAt);
@@ -568,6 +602,7 @@ const fps = den ? num / den : null;
     const first = ordered.findIndex(s => s.modifiedAt > start);
     if (first < 0) throw gap();
     const id = (s: Segment) => /^(\d{13})-(\d{6,})\.ts$/i.exec(s.name);
+    let checkedJoin = false;
     const window: Segment[] = [];
     for (let i = first; i < ordered.length; i++) {
       let s = ordered[i]!;
@@ -591,11 +626,21 @@ const fps = den ? num / den : null;
               seconds > 120 || !durations.every(d => d === seconds)) throw gap();
           s = { ...s, startedAt: s.modifiedAt - Math.round(seconds * 1000) };
         }
-        if (s.startedAt > start) throw gap();
-      } else if (!prev || (current || prior) && !consecutive ||
-          Math.abs(s.startedAt - prev.modifiedAt) > 1) {
+      } else if (!prev || !consecutive) {
         throw gap();
       }
+      // A predecessor recovered after the first pin can also change the
+      // seek offset. Require the same proof and share the one-join budget.
+      if (prev && consecutive && (i > first || fromEarlyPins) &&
+          Math.abs(s.startedAt - prev.modifiedAt) > 1) {
+        if (!fromEarlyPins || checkedJoin ||
+            s.modifiedAt - s.startedAt !== SEGMENT_SECONDS * 1000 ||
+            !await this.pinnedJoinMatches(s, s.modifiedAt - prev.modifiedAt)) throw gap();
+        checkedJoin = true;
+        // Only the in-memory window changes. Preserve the pin manifest.
+        s = { ...s, startedAt: prev.modifiedAt };
+      }
+      if (i === first && s.startedAt > start) throw gap();
       window.push(s);
       if (s.modifiedAt >= end) return window;
     }
@@ -624,7 +669,7 @@ const fps = den ? num / den : null;
       const pinnedEvent = deadline === undefined && !accurateReceipt &&
         pinnedEventEnabled(this.options.cameraId);
       if (pinnedEvent) {
-        selected = await this.ordinaryClipWindow(request, selected);
+        selected = await this.ordinaryClipWindow(request, selected, fromEarlyPins);
       }
       const work = path.join(os.tmpdir(), "MonitorIA", "clips", request.requestId);
       await rm(work, { recursive: true, force: true });

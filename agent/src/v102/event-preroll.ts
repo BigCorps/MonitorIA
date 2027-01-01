@@ -27,6 +27,12 @@ function enabled(root:string, camera:string) {
     process.env.MONITORIA_CLOUD_EVENT_PREROLL === installation + ":" + camera;
 }
 
+// A late first frame is an observation, not a new event boundary.
+// Reuse the same installation opt-in and the existing look-back horizon.
+export function canRevisitEventStart(root:string, camera:string, delayMs:number):boolean {
+  return delayMs > 0 && delayMs <= TTL && enabled(root,camera);
+}
+
 function expire() {
   const now = Date.now();
   let next = Infinity;
