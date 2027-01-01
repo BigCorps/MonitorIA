@@ -59,5 +59,44 @@ class ShapeTests(unittest.TestCase):
             inspect_counter([(0,self.picture())], [])
 
 
+
+class BoardReviewTests(unittest.TestCase):
+    from counter_shapes import BoardReviewProbe
+    zone=[{"x":x,"y":y} for x,y in [(.20,.20),(.42,.20),(.42,.45),(.20,.45)]]
+    def frame(self, i, regions=False, shadow=False, occluded=False):
+        rgb=np.full((480,704,3),245,dtype=np.uint8)
+        rgb[100,150]=[245-i,245,245] # distinct actual samples inside board
+        if regions:
+            rgb[120:148,158:183]=(25,40,65)
+            rgb[150:192,231:244]=(249,240,130)
+        if shadow:rgb[130:184,190:218]=(136,136,136)
+        if occluded:rgb[115:202,151:280]=(24,24,24)
+        return rgb
+    def probe(self):
+        return self.BoardReviewProbe([self.frame(i) for i in (1,2,3)],self.zone)
+    def test_two_regions_are_pointers_not_product_count(self):
+        p=self.probe()
+        for i in range(4,9):p.feed((i-4)*.25,self.frame(i,regions=True,shadow=True))
+        r=p.result()
+        self.assertEqual(len(r["windows"]),1)
+        self.assertEqual(r["windows"][0]["regions"],2)
+        self.assertIsNone(r["exit_units"])
+        self.assertIsNone(r["payment"])
+    def test_empty_shadow_occlusion_and_repeat_do_not_become_count(self):
+        p=self.probe()
+        for i in range(4,9):p.feed((i-4)*.25,self.frame(i,shadow=True))
+        for i in range(9,14):p.feed((i-4)*.25,self.frame(i,occluded=True))
+        for i in range(14,20):p.feed((i-4)*.25,self.frame(14,regions=True))
+        r=p.result()
+        self.assertEqual(r["windows"],[])
+        self.assertGreater(r["obstructed"],0)
+        self.assertIsNone(r["exit_units"])
+    def test_invalid_reference_and_gap(self):
+        with self.assertRaises(ValueError):self.BoardReviewProbe([self.frame(1)]*3,self.zone)
+        p=self.probe()
+        for i,t in enumerate([0,.25,3,3.25,6,6.25],4):p.feed(t,self.frame(i,regions=True))
+        self.assertEqual(p.result()["windows"],[])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { authenticateAgent } from "@/src/lib/agent-auth";
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import { buildPrivateCaptureLease, privateCaptureLeaseOptIn, type CaptureLeaseScope } from "@/src/lib/private-capture-lease";
 import { buildOrdinaryProfile, ordinaryProfileAgentAllowed } from "@/src/lib/ordinary-profile";
 import { eligibleProfileSync } from "@/src/lib/ordinary-auto-registry";
 import { eligibleAutoMarketProfile } from "@/src/lib/ordinary-auto-market";
@@ -41,12 +42,14 @@ async function handleMeasured(request: NextRequest) {
   const db = createAdminClient();
   const org = agent.organizationId;
   const camera = cameraId.data;
+  const captureOptIn = configured && privateCaptureLeaseOptIn({purpose:"ordinary",organizationId:org,agentId:agent.id,cameraId:camera},
+    url.searchParams.get("captureLease")==="1",process.env.MONITORIA_PRIVATE_CAPTURE_LEASE_SCOPES);
   // Verify live assignment, organization, site and entitlement on EVERY request,
   // including unchanged revisions. No arbitrary profile ID lookup.
   const [link, row, entitlement, site] = await Promise.all([
     db.from("agent_cameras").select("camera_id").eq("agent_id", agent.id).eq("camera_id", camera).eq("enabled", true).maybeSingle(),
     db.from("cameras").select("id,intelligence_mode,scene_density").eq("id", camera).eq("organization_id", org).eq("site_id", agent.siteId).maybeSingle(),
-    db.from("camera_entitlements").select("monitoring_allowed").eq("camera_id", camera).eq("organization_id", org).maybeSingle(),
+    db.from("camera_entitlements").select("monitoring_allowed,access_source,period_starts_at,period_ends_at,capture_ends_at,grace_ends_at").eq("camera_id", camera).eq("organization_id", org).maybeSingle(),
     db.from("sites").select("timezone").eq("id", agent.siteId).eq("organization_id", org).maybeSingle(),
   ]);
   if (link.error || row.error || entitlement.error || site.error) return reply({ ok: false, error: "profile_unavailable" }, 503);
@@ -72,8 +75,16 @@ async function handleMeasured(request: NextRequest) {
       cameraId: camera, monitoringGoals: result.profile.monitoringGoals,
       zones: result.profile.zones.map(z => ({ type: z.zone_type, personRoleHint: z.personRoleHint, description: z.description })),
     }, camera)) return reply({ ok: false, error: "scope_changed" }, 403);
-    if (known.data === result.revision) return reply({ ok: true, unchanged: true, revision: result.revision });
-    return reply({ ok: true, unchanged: false, ...result });
+    const extra:Record<string,unknown>={};
+    if(captureOptIn){
+      const ent=entitlement.data;
+      const captureEnd=ent.access_source==="trial"?ent.capture_ends_at:ent.access_source==="grace_period"?ent.grace_ends_at:ent.access_source==="subscription"?ent.period_ends_at:null;
+      const leaseScope:CaptureLeaseScope={purpose:"ordinary",organizationId:org,agentId:agent.id,cameraId:camera,bindingId:result.profile.profileId,revision:result.revision};
+      const lease=buildPrivateCaptureLease(leaseScope,String(ent.period_starts_at??""),String(captureEnd??""));
+      if(lease)extra.privateCaptureLease=lease;
+    }
+    if (known.data === result.revision) return reply({ ok: true, unchanged: true, revision: result.revision, ...extra });
+    return reply({ ok: true, unchanged: false, ...result, ...extra });
   } catch {
     return reply({ ok: false, error: "profile_contract_invalid" }, 409);
   }

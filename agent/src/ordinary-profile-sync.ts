@@ -1,8 +1,10 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { fetchOrdinaryInferenceProfile } from "./api.js";
+import { fetchOrdinaryInferenceProfile, privateCaptureApiOrigin } from "./api.js";
 import { resolvePaths, writeFileAtomic } from "./paths.js";
 import type { RemoteCamera } from "./types.js";
+import { captureFailure, configuredCaptureRelay, sameCaptureScope, verifiedOrdinaryGrant,
+  type CaptureRelay, type OrdinaryCaptureScope, type RelayOutcome } from "./ordinary-capture-relay.js";
 
 export const ORDINARY_PROFILE_TTL_MS = 60_000;
 type Entry = { revision: string; profile: Record<string, unknown>; expiresAt: number };
@@ -17,16 +19,49 @@ export class OrdinaryProfileSync {
   private generation = 0;
   private activeGeneration: number | undefined;
   private scope: { key: string; token: string } | undefined;
+  private relayScope: OrdinaryCaptureScope | null = null;
+  private relayTail: Promise<void> = Promise.resolve();
   constructor(
     private readonly fetchProfile: FetchProfile = fetchOrdinaryInferenceProfile,
     private readonly io: { write: (value: string) => Promise<void>; remove: () => Promise<void> } = {
       write: async value => writeFileAtomic(await this.target(), value),
       remove: async () => { await rm(await this.target(), { force: true }); },
     },
+    private readonly relay: CaptureRelay | undefined = configuredCaptureRelay(),
   ) {}
 
   /** Test and controlled shutdown can await all pending local writes. */
-  settled(): Promise<void> { return this.tail; }
+  async settled(): Promise<void> { await this.tail; await this.relayTail; }
+
+  private closeRelay() {
+    this.relayScope=null;
+    this.relay?.close();
+  }
+
+  private report(outcome: RelayOutcome, generation: number, current: () => boolean) {
+    this.relayTail=this.relayTail.catch(()=>{}).then(async()=>{
+      if (this.generation===generation && current()) await this.relay?.send(outcome);
+    }).catch(()=>{if(this.generation===generation)this.closeRelay();});
+    return this.relayTail;
+  }
+
+  private reportFailure(error: unknown, generation: number, current: () => boolean) {
+    if (!this.relayScope || !current() || this.generation!==generation) return;
+    const status=captureFailure(error);
+    if ([500,502,503,504,522,524,"timeout","network_unavailable"].includes(status))
+      return this.report({scope:this.relayScope,outcome:"failure",status},generation,current);
+    // Explicit denial, unknown failure or rate limit stops the local grant.
+    this.closeRelay();
+  }
+
+  /** The existing config request may fail before a profile request is made.
+   * Fence outstanding results; no new request, no cached grant or stale profile renewal.
+   */
+  configurationFailed(error: unknown, current: () => boolean) {
+    if (!this.relay || !current()) return;
+    const generation=++this.generation;
+    void this.reportFailure(error,generation,current);
+  }
 
   private async target() {
     return path.join((await resolvePaths()).root, "ordinary-profiles.json");
@@ -34,6 +69,7 @@ export class OrdinaryProfileSync {
 
   clear(): void {
     this.generation++;
+    this.closeRelay();
     this.scope = undefined;
     this.cache.clear();
     this.tail = this.tail.catch(() => {}).then(async () => {
@@ -58,6 +94,7 @@ export class OrdinaryProfileSync {
     this.tail = this.tail.catch(() => {}).then(async () => {
       if (!current() || generation !== this.generation) return;
       const next = new Map<string, Entry>();
+      let relayOnline: RelayOutcome | undefined;
       // Four independent reads at a time; do not block the capture/PDV scheduler.
       for (let i = 0; i < selected.length; i += 4) {
         if (!current() || generation !== this.generation) return;
@@ -67,17 +104,37 @@ export class OrdinaryProfileSync {
             const compatible = prior && prior.profile.profileId === camera.activeProfileId &&
               prior.profile.version === camera.activeProfileVersion ? prior : undefined;
             const requestStarted = Date.now();
-            const reply = await this.fetchProfile(baseUrl, token, camera.id, compatible?.revision);
-            if (reply.ok !== true || !digest.test(reply.revision)) return;
+            const relayRequested = this.relay?.cameraId===camera.id && privateCaptureApiOrigin(baseUrl);
+            const reply = relayRequested
+              ? await this.fetchProfile(baseUrl, token, camera.id, compatible?.revision, true)
+              : await this.fetchProfile(baseUrl, token, camera.id, compatible?.revision);
+            if (!current() || generation!==this.generation) return;
+            if (reply?.ok !== true || !digest.test(reply.revision)) {
+              if(relayRequested)this.closeRelay();
+              return;
+            }
             const profile = reply.unchanged
               ? (compatible?.revision === reply.revision ? compatible.profile : undefined)
               : reply.profile;
             if (!profile || profile.cameraId !== camera.id ||
                 profile.profileId !== camera.activeProfileId || profile.version !== camera.activeProfileVersion ||
-                typeof profile.organizationId !== "string" || !uuid.test(profile.organizationId)) return;
+                typeof profile.organizationId !== "string" || !uuid.test(profile.organizationId)) {
+              if(relayRequested)this.closeRelay();
+              return;
+            }
+            if(relayRequested){
+              const scope:OrdinaryCaptureScope={purpose:"ordinary",organizationId:profile.organizationId,
+                agentId,cameraId:camera.id,bindingId:camera.activeProfileId!,revision:reply.revision};
+              const grant=verifiedOrdinaryGrant(reply.privateCaptureLease,scope,requestStarted);
+              if(grant){
+                if(this.relayScope && !sameCaptureScope(this.relayScope,scope))this.closeRelay();
+                relayOnline={scope,outcome:"online",requestWallMs:requestStarted,grant};
+              } else this.closeRelay();
+            }
             next.set(camera.id, { revision: reply.revision, profile, expiresAt: requestStarted + ORDINARY_PROFILE_TTL_MS });
-          } catch {
+          } catch (error) {
             // Failed or revoked access is omitted, never refreshed from stale data.
+            if(this.relay?.cameraId===camera.id) await this.reportFailure(error,generation,current);
           }
         }));
       }
@@ -86,8 +143,16 @@ export class OrdinaryProfileSync {
       await this.io.write(JSON.stringify({
         schemaVersion: 1, agentId, cameras: Object.fromEntries(next),
       }));
+      if (!current() || generation !== this.generation) return;
       this.cache = next;
+      if (relayOnline && relayOnline.outcome==="online") {
+        if(next.has(relayOnline.scope.cameraId)){
+          this.relayScope=relayOnline.scope;
+          await this.report(relayOnline,generation,current);
+        } else this.closeRelay();
+      }
     }).catch(async () => {
+      if(generation===this.generation)this.closeRelay();
       this.cache.clear();
       await this.io.remove().catch(() => {});
     }).finally(() => {

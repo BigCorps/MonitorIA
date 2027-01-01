@@ -687,8 +687,10 @@ export class AgentService {
       this.unauthorizedSince = Date.now();
     }
 
+    let configReceived = false;
     try {
       const remote = await fetchAgentConfig(config.apiBaseUrl, token, this.configValidator);
+      configReceived = true;
       if (this.config !== config || this.token !== token || this.shuttingDown) return;
       this.cameras = remote.cameras;
       this.lastSyncAt = new Date().toISOString();
@@ -721,6 +723,9 @@ export class AgentService {
         void this.runServerDiscovery(remote.discovery);
       }
     } catch (error) {
+      if (!configReceived && this.config === config && this.token === token && !this.shuttingDown)
+        this.ordinaryProfiles?.configurationFailed(error, () =>
+          this.config === config && this.token === token && !this.shuttingDown && !this.unauthorized);
       if (classifyError(error) === "unauthorized") {
         this.handleUnauthorized();
         return;

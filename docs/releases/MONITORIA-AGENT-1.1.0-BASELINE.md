@@ -211,3 +211,14 @@ Referências arquiteturais fornecidas pelo proprietário: [Frigate](https://gith
 - Registrar fonte/SHA, baseline comparável, CPU/RAM/disco/rede, conexões/decodificadores, latência, cobertura, precisão de contagens/eventos, falhas e recuperação. Nenhuma meta de 24/64/192 equivale a capacidade garantida; não repetir testes extensos sem necessidade.
 - Estado: requisitos de arquitetura incorporados; auditoria detalhada dos componentes e implementação ainda pendentes. A execução Downloads 49632856583 falhou na verificação de acesso privado/ancestralidade antes do checkout; não executou regressões. Resolver acesso de leitura ou usar ambiente isolado autorizado, sem tornar fontes privadas públicas.
 
+
+### Complemento obrigatório de continuidade — 24/12/2026
+
+Aprovado pelo responsável: incluir proteção de captura local privada por até **2 horas**, limitada ao entitlement já autorizado. O incidente do Supabase na Rubi confirmou que o perfil da GERAL expirou durante indisponibilidade, além das falhas já diagnosticadas na preservação de segmentos. Medium não substitui tolerância a falhas.
+
+- [ ] Classificar indisponibilidade de autorização como 503 sem confundir revogação ou rate limit. Validar regressões e recepção fiscal real.
+- [ ] Integrar e homologar autorização de captura privada separada de permissão online, opt-in exato e desligado por padrão; contrato sem upload e sem leitura offline. O candidato inicial já possui emissão optativa e política volátil testada; ainda não está conectado aos gravadores.
+- [ ] Simular interrupção nas duas câmeras, perda de autorização, prazo, revogação, relógios, restart e disco; preservar timeline, cobertura, retenção existente, filas e escopo. Nenhum cache de permissão de publicação; nenhuma recuperação de imagens que não existam.
+- [ ] Confirmar operação e custo de 24h/fechamento real somente no piloto Rubi e autorizar ampliação individualmente.
+
+Detalhes e gates em [continuidade de captura](../../infra/capture-continuity/README.md). Não publicar ou ativar a versão nativa com base somente em testes sintéticos.
