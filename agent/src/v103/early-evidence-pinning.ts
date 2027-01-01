@@ -19,9 +19,11 @@ import {
 } from "../v102/timeline.js";
 import { receiptHoldForEvidenceRoot } from "../v102/receipt-evidence-hold.js";
 import { protectVideoFiles } from "../v102/disk-budget.js";
-import { closedSegmentsV103 } from "./timeline-segment-timing.js";
+import { closedSegmentsV103, reconstructSegmentWindowsV103 } from "./timeline-segment-timing.js";
+import { canRevisitEventStart, pinRemembered, rememberedSegments } from "../v102/event-preroll.js";
 
 type TimelineSegmentLike = {
+  remembered?: true;
   path: string;
   name: string;
   bytes: number;
@@ -48,6 +50,8 @@ type PinManifestV103 = {
 };
 
 type PinSession = {
+  // Used for source selection only. Never rewrite the first capture time.
+  pinFromMs?: number;
   eventId: string;
   startedAt: string;
   endedAt: string | null;
@@ -187,7 +191,8 @@ function manifestFromSession(
 
 async function timelineSegments(
   timeline: CameraTimeline,
-) {
+  includePreroll = false,
+): Promise<TimelineSegmentLike[]> {
   const method = (timeline as any).segments;
   if (typeof method !== "function") {
     throw new Error(
@@ -208,7 +213,11 @@ async function timelineSegments(
   const names = (await readdir(directory, { withFileTypes: true }))
     .filter(entry => entry.isFile() && entry.name.endsWith(".ts"))
     .map(entry => entry.name);
-  return closedSegmentsV103(segments, names);
+  const closed = closedSegmentsV103(segments, names);
+  if (!includePreroll || !process.env.MONITORIA_CLOUD_EVENT_PREROLL) return closed;
+  const known = new Set(segments.map(segment => segment.name));
+  const missing = rememberedSegments(directory,names).filter(segment => !known.has(segment.name));
+  return missing.length ? reconstructSegmentWindowsV103([...missing,...closed]) : closed;
 }
 
 function scheduleExpiry(
@@ -305,8 +314,7 @@ async function pinThrough(
   session: PinSession,
   throughAt: string,
 ) {
-  const startMs =
-    Date.parse(session.startedAt);
+  const startMs = session.pinFromMs ?? Date.parse(session.startedAt);
   const throughMs =
     Date.parse(throughAt);
 
@@ -318,7 +326,7 @@ async function pinThrough(
   }
 
   const segments =
-    await timelineSegments(timeline);
+    await timelineSegments(timeline,true);
 
   const selected = segments.filter(
     (segment) =>
@@ -343,7 +351,10 @@ async function pinThrough(
 
     try {
       const hold = await receiptHoldForEvidenceRoot(evidenceRoot(timeline));
-      await copyFile(
+      if (segment.remembered) {
+        try { await pinRemembered(segment,destination); }
+        catch { continue; } // A miss must never block the live pin worker.
+      } else await copyFile(
         segment.path,
         destination,
         hold ? constants.COPYFILE_EXCL : 0,
@@ -646,6 +657,9 @@ async function buildFromPinnedSources(
     timeline,
     request,
     selected,
+    undefined, // no receipt deadline
+    false, // never opt into fiscal tolerances
+    true, // original event pins
   ) as Promise<TimelineBuiltClip>;
 }
 
@@ -975,6 +989,22 @@ export function installV103EarlyEvidencePinning() {
           endedAt,
           maxAllowedSeconds,
         );
+
+        // If the first successful frame was an extra/peak, normal selection
+        // might have excluded the earliest TS. Use the final event start
+        // only for this active session and only with sources still present.
+        const observed = Date.parse(session.startedAt);
+        const begin = Date.parse(startedAt);
+        const runtime = this as any;
+        const camera = runtime.options?.cameraId;
+        const root = runtime.dataRoot;
+        if (session.eventId === eventId && observed > begin && observed <= Date.parse(endedAt) &&
+            typeof root === "string" && typeof camera === "string" &&
+            canRevisitEventStart(root, camera, observed - begin) &&
+            evidenceRoot(this) === path.join(root,"event-video-evidence",camera) &&
+            !await receiptHoldForEvidenceRoot(evidenceRoot(this))) {
+          session.pinFromMs = begin;
+        }
 
         await waitForPinnedCoverage(
           this,
