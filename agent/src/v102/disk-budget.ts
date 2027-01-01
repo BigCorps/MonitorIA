@@ -221,8 +221,18 @@ export class GlobalVideoDiskBudget {
     const recent = files.reduce((sum, file) =>
       file.kind === "timeline" && file.mtimeMs >= now - LIVE_TIMELINE_GUARD_MS &&
       file.mtimeMs <= now ? sum + file.bytes : sum, 0);
+    // Accepted sources cannot be reclaimed by normal pruning. If they already
+    // exceed the adaptive target, adding live bytes to that smaller target
+    // would still evict the new ring on every pass. Account for those existing
+    // bytes only on an explicitly scoped, single-camera Linux installation.
+    const scope = process.env.MONITORIA_CLOUD_PINNED_HEADROOM_CAMERA_ID;
+    const scoped = recent > 0 && limits.filesystemFree >= limits.freeReserve + 64 * MB &&
+      scope && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(scope) &&
+      files.every(file => file.cameraId === scope);
+    const pinned = scoped ? files.reduce((sum, file) =>
+      file.persistentPinning ? sum + file.bytes : sum, 0) : 0;
     return Math.max(base, Math.min(
-      limits.hardCap, pressure - 64 * MB, base + Math.min(recent, 64 * MB),
+      limits.hardCap, pressure - 64 * MB, Math.max(base, pinned) + Math.min(recent, 64 * MB),
     ));
   }
 
