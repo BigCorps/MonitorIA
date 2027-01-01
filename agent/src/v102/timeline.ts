@@ -21,6 +21,8 @@ import {
   type VideoProbe,
 } from "./video-policy.js";
 
+import { pinnedEventEnabled, allowPinnedRetry, shortPinnedCopy, pinnedVideoArgs } from "./pinned-copy.js";
+
 const SEGMENT_SECONDS = 3;
 const KEEP_BUFFER_MS = 15 * 60_000;
 /** Receipt-led video needs the full checkout window plus API sync delay.
@@ -551,11 +553,63 @@ const fps = den ? num / den : null;
     }
   }
 
+  // The concat demuxer packs its inputs back-to-back. If a segment is
+  // missing, the *next* event can otherwise make an 18 s MP4 look complete.
+  // Retain only the continuous run covering the requested, half-open window.
+  // Call while the original set is still protected by protectVideoFiles().
+  private async ordinaryClipWindow(request: TimelineClipRequest, selected: Segment[]): Promise<Segment[]> {
+    const start = Date.parse(request.clipStartsAt);
+    const end = start + request.durationSeconds * 1000;
+    const declaredEnd = Date.parse(request.clipEndsAt);
+    const gap = () => new Error("clip_incomplete_coverage: ordinary_segment_gap");
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(declaredEnd) ||
+        end <= start || declaredEnd <= start || Math.abs(end - declaredEnd) >= 1000) throw gap();
+    const ordered = [...selected].sort((a, b) => a.modifiedAt - b.modifiedAt);
+    const first = ordered.findIndex(s => s.modifiedAt > start);
+    if (first < 0) throw gap();
+    const id = (s: Segment) => /^(\d{13})-(\d{6,})\.ts$/i.exec(s.name);
+    const window: Segment[] = [];
+    for (let i = first; i < ordered.length; i++) {
+      let s = ordered[i]!;
+      if (!Number.isFinite(s.startedAt) || !Number.isFinite(s.modifiedAt) || s.modifiedAt <= s.startedAt) throw gap();
+      const current = id(s);
+      if (!current) throw gap();
+      const prev = ordered[i - 1];
+      const prior = prev && id(prev);
+      const consecutive = prior && current && prior[1] === current[1] && Number(prior[2]) + 1 === Number(current[2]);
+      if (i === first) {
+        // If the predecessor was dropped before this visit, V103 may have
+        // assigned a nominal 3 s offset to a longer GOP. Probe only this
+        // ambiguous boundary, never the entire ring.
+        if (current && Number(current[2]) > 0 && !consecutive) {
+          const probe = await resolveFfprobe();
+          const r = await run(probe, ["-v","error","-select_streams","v:0","-show_entries","stream=duration",
+            "-of","default=noprint_wrappers=1:nokey=1",s.path], 15_000);
+          const durations = r.stdout.trim().split(/\s+/).map(Number);
+          const seconds = durations[0]!;
+          if (r.code !== 0 || !Number.isFinite(seconds) || seconds <= 0 ||
+              seconds > 120 || !durations.every(d => d === seconds)) throw gap();
+          s = { ...s, startedAt: s.modifiedAt - Math.round(seconds * 1000) };
+        }
+        if (s.startedAt > start) throw gap();
+      } else if (!prev || (current || prior) && !consecutive ||
+          Math.abs(s.startedAt - prev.modifiedAt) > 1) {
+        throw gap();
+      }
+      window.push(s);
+      if (s.modifiedAt >= end) return window;
+    }
+    // No post-roll after the last source can conceal a short tail here.
+    // Keep the pre-existing V103 tolerance for the final timestamp.
+    return window;
+  }
+
   private async buildClipFromSegments(
     request: TimelineClipRequest,
     selected: Segment[],
     deadline?:number,
     accurateReceipt=false,
+    fromEarlyPins=false,
   ): Promise<TimelineBuiltClip> {
     const started = Date.now();
     const cpuStarted = process.cpuUsage();
@@ -567,6 +621,11 @@ const fps = den ? num / den : null;
     // fixadas de evidência.
     const releaseSources = protectVideoFiles(selected.map((segment) => segment.path));
     try {
+      const pinnedEvent = deadline === undefined && !accurateReceipt &&
+        pinnedEventEnabled(this.options.cameraId);
+      if (pinnedEvent) {
+        selected = await this.ordinaryClipWindow(request, selected);
+      }
       const work = path.join(os.tmpdir(), "MonitorIA", "clips", request.requestId);
       await rm(work, { recursive: true, force: true });
       await mkdir(work, { recursive: true,...(deadline!==undefined?{mode:0o700}:{}) });
@@ -622,25 +681,30 @@ const fps = den ? num / den : null;
       }
 
       // A successful stream-copy can still start at the next GOP/keyframe.
-      // For receipt-led work only, probe the actual duration and recode the
-      // same immutable interval if coverage was shortened. Never stretch,
+      // Probe eligible copies and retry once with the same source list and
+      // interval if coverage was shortened. Never stretch,
       // pad or lower the fiscal completion threshold.
       let copyIncomplete = false;
-      if (accurateReceipt && passthrough && result.code === 0) {
+      const checkPinned = pinnedEvent && (fromEarlyPins || request.requestId.startsWith("local-")) &&
+        passthrough && result.code === 0 &&
+        allowPinnedRetry(selected, process.platform, process.env.MONITORIA_LINUX_PINNED_RETRY);
+      if ((accurateReceipt || checkPinned) && passthrough && result.code === 0) {
         try {
           const ffprobe = await resolveFfprobe();
           const checked = await run(ffprobe, ["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",output], timeout(15_000));
           const duration = Number(checked.stdout.trim());
           const tolerance = Math.max(2,Math.min(5,request.durationSeconds*.06));
-          copyIncomplete = checked.code !== 0 || !Number.isFinite(duration) || duration+tolerance<request.durationSeconds || duration/request.durationSeconds<.94;
-        } catch { copyIncomplete = true; }
+          copyIncomplete = checkPinned
+            ? checked.code === 0 && shortPinnedCopy(request.durationSeconds, duration)
+            : checked.code !== 0 || !Number.isFinite(duration) || duration+tolerance<request.durationSeconds || duration/request.durationSeconds<.94;
+        } catch { copyIncomplete = accurateReceipt; }
       }
       if ((result.code !== 0 || copyIncomplete) && passthrough) {
         transcoded = true;
         result = await run(this.options.ffmpegPath, [
           "-hide_banner", "-loglevel", "error", "-fflags", "+genpts",
           "-f", "concat", "-safe", "0", "-i", concatFile, ...seekArgs,
-          "-map", "0:v:0", ...transcodeVideoArguments(),
+          "-map", "0:v:0", ...(checkPinned ? pinnedVideoArgs() : transcodeVideoArguments()),
           "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
           "-t", String(request.durationSeconds), "-y", output,
         ], timeout(5 * 60_000));
@@ -648,6 +712,19 @@ const fps = den ? num / den : null;
 
       if (result.code !== 0) {
         throw new Error(sanitizeFfmpegError(result.stderr) || "Falha ao gerar clipe.");
+      }
+      // The local pre-upload path can commit its MP4 before the v103
+      // integrity hook runs. Retain the sources if that copy is short.
+      if (pinnedEvent && request.requestId.startsWith("local-")) {
+        const ffprobe = await resolveFfprobe();
+        const check = await run(ffprobe, ["-v","error","-show_entries","format=duration",
+          "-of","default=noprint_wrappers=1:nokey=1",output], timeout(15_000));
+        const seconds = Number(check.stdout.trim());
+        if (check.code !== 0 || !(seconds > 0) || !Number.isFinite(seconds) ||
+            request.durationSeconds > 310 || shortPinnedCopy(request.durationSeconds, seconds)) {
+          await rm(output, {force:true}).catch(() => undefined);
+          throw new Error("clip_incomplete_coverage: ordinary_local_short");
+        }
       }
       const out = await stat(output);
       if (out.size < 10_000) throw new Error("O clipe ficou vazio ou incompleto.");

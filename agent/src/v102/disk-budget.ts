@@ -2,6 +2,7 @@ import { readdir, rm, stat, statfs } from "node:fs/promises";
 import path from "node:path";
 import { receiptHoldForEvidenceRoot } from "./receipt-evidence-hold.js";
 import { v104RtspContinuityEnabled } from "../v104/rtsp-continuity.js";
+import { deferOrRemember } from "./event-preroll.js";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -211,6 +212,46 @@ export class GlobalVideoDiskBudget {
     };
   }
 
+  // Below the usual 6 GiB free-space guard, account for actual recent TS
+  // bytes without reducing the queue reserve or raising the hard cap.
+  private effectiveBudget(
+    limits: { hardCap: number; adaptiveCap: number; filesystemFree: number; freeReserve: number },
+    total: number, files: VideoDiskFile[], now: number, emergency: boolean,
+  ) {
+    const pressure = Math.max(0, total + limits.filesystemFree - limits.freeReserve);
+    const base = Math.max(0, Math.min(limits.hardCap, limits.adaptiveCap, pressure));
+    if (emergency || process.platform !== "linux" || !v104RtspContinuityEnabled() ||
+        process.env.MONITORIA_CLOUD_LIVE_HEADROOM !== "1" ||
+        limits.filesystemFree >= LIVE_TIMELINE_FREE_FLOOR) return base;
+
+    const recent = files.reduce((sum, file) =>
+      file.kind === "timeline" && file.mtimeMs >= now - LIVE_TIMELINE_GUARD_MS &&
+      file.mtimeMs <= now ? sum + file.bytes : sum, 0);
+    // Accepted sources cannot be reclaimed by normal pruning. If they already
+    // exceed the adaptive target, adding live bytes to that smaller target
+    // would still evict the new ring on every pass. Account for those existing
+    // bytes only on an explicitly scoped, single-camera Linux installation.
+    const scope = process.env.MONITORIA_CLOUD_PINNED_HEADROOM_CAMERA_ID;
+    const scoped = recent > 0 && limits.filesystemFree >= limits.freeReserve + 64 * MB &&
+      scope && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(scope) &&
+      files.every(file => file.cameraId === scope);
+    // Count non-reclaimable evidence once, including MP4s under a
+    // receipt hold. Otherwise a protected clip can erase the live ring.
+    // Never extend a reservation based on unprotected historical MP4s.
+    const pinned = scoped ? files.reduce((sum, file) =>
+      file.persistentPinning || (file.kind === "evidence" && file.protected)
+        ? sum + file.bytes : sum, 0) : 0;
+    // Growing the volume past 6400 MiB raises its 8% target above 512 MiB.
+    // In that case only cover a verified, single-camera footprint. Do not
+    // add a blanket allowance on top of the larger adaptive budget.
+    const expanded = limits.adaptiveCap > MIN_VIDEO_BUDGET_BYTES;
+    if (expanded && (!scoped || !pinned)) return base;
+    const occupied = expanded ? pinned : Math.max(base, pinned);
+    return Math.max(base, Math.min(
+      limits.hardCap, pressure - 64 * MB, occupied + Math.min(recent, 64 * MB),
+    ));
+  }
+
   async prune(
     timelineKeepAfterMs: number,
     evidenceKeepAfterMs = Number.NEGATIVE_INFINITY,
@@ -233,6 +274,15 @@ export class GlobalVideoDiskBudget {
     if (file.kind === "evidence" && (file.receiptHeld || await receiptHoldForEvidenceRoot(
       path.join(this.dataRoot, "event-video-evidence", file.cameraId)
     ))) return false;
+    // A pin worker or a clip builder can acquire a TS while the filesystem
+    // probe is pending. The earlier scan does not cover that interval.
+    // Keep this check synchronous with the unlink request. A skipped file
+    // remains charged and can be reconsidered after the last reader leaves.
+    if (file.kind === "timeline" && process.platform === "linux" &&
+        v104RtspContinuityEnabled() && process.env.MONITORIA_CLOUD_LIVE_HEADROOM === "1" &&
+        process.env.MONITORIA_CLOUD_PINNED_HEADROOM_CAMERA_ID === file.cameraId &&
+        /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(file.cameraId) &&
+        runtimeProtectedPaths.has(path.resolve(file.path))) return false;
     const removed = await removeVideoFileWithoutCrashingV104(file.path);
     // Locked files remain on disk and remain counted in the budget.
     // Never claim to have recovered space that Windows did not release.
@@ -285,10 +335,8 @@ export class GlobalVideoDiskBudget {
     // poda. Se o filesystem já caiu abaixo da reserva de eventos, o orçamento
     // de vídeo pode chegar a ZERO — nunca forçamos 512 MB de vídeo enquanto
     // a fila durável de acontecimentos precisa de espaço.
-    const freePressureCap = Math.max(0, total + limits.filesystemFree - limits.freeReserve);
-    const targetVideoBytes = Math.max(
-      0,
-      Math.min(limits.hardCap, limits.adaptiveCap, freePressureCap),
+    const targetVideoBytes = this.effectiveBudget(
+      limits, total, files, pruneNowMs, emergencyPrune,
     );
 
     if (total <= targetVideoBytes) return;
@@ -318,8 +366,14 @@ export class GlobalVideoDiskBudget {
         return left.mtimeMs - right.mtimeMs;
       });
 
+    const preroll = !emergencyPrune && process.env.MONITORIA_CLOUD_EVENT_PREROLL &&
+      perCamera.size === 1 && limits.filesystemFree >= EVENT_RESERVE_BYTES + 64 * MB &&
+      limits.filesystemFree < limits.freeReserve + 64 * MB;
+    let deferredTimeline = false;
     while (total > targetVideoBytes && remaining.length) {
       const preferredKind = remaining.some((f) => f.kind === "timeline") ? "timeline" : "evidence";
+      // Still process later closed segments, but never trade a deferred TS for evidence.
+      if (deferredTimeline && preferredKind === "evidence") break;
       let targetCamera: string | null = null;
       let targetBytes = -1;
       for (const [cameraId, bytes] of perCamera) {
@@ -332,6 +386,10 @@ export class GlobalVideoDiskBudget {
       if (index < 0) index = remaining.findIndex((f) => f.kind === preferredKind);
       const [file] = index >= 0 ? remaining.splice(index, 1) : remaining.splice(0, 1);
       if (!file) break;
+      if (preroll && file.kind === "timeline" && await deferOrRemember(this.dataRoot,file)) {
+        deferredTimeline = true;
+        continue;
+      }
       if (!(await this.removeFile(file))) continue;
       total -= file.bytes;
       perCamera.set(file.cameraId, Math.max(0, (perCamera.get(file.cameraId) ?? 0) - file.bytes));
@@ -384,8 +442,7 @@ export class GlobalVideoDiskBudget {
     const evidence = files.filter((f) => f.kind === "evidence");
     const persistentPinning = files.filter((f) => f.persistentPinning);
     const totalBytes = files.reduce((sum, f) => sum + f.bytes, 0);
-    const freePressureCap = Math.max(0, totalBytes + limits.filesystemFree - limits.freeReserve);
-    const maxVideoBytes = Math.max(0, Math.min(limits.hardCap, limits.adaptiveCap, freePressureCap));
+    const maxVideoBytes = this.effectiveBudget(limits, totalBytes, files, Date.now(), false);
     return {
       totalBytes,
       timelineBytes: timeline.reduce((sum, f) => sum + f.bytes, 0),

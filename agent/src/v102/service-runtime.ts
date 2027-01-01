@@ -1,3 +1,4 @@
+import { pinnedEventEnabled } from "./pinned-copy.js";
 import os from "node:os";
 import { PdvSequenceOutbox } from "../integrations/sequence-outbox.js";
 import { PdvActivityCaptureManager } from "../integrations/activity-capture.js";
@@ -457,6 +458,8 @@ async function processClip(service: V102Service, request: any) {
   const buffer = service.runtimes.get(request.cameraId)?.clipBuffer;
   let built: any = null;
   let builtFromPreservedEvidence = false;
+  let readySubmitted = false;
+  let acknowledged = false;
 
   try {
     if (!buffer) throw new Error("clip_timeline_unavailable");
@@ -468,6 +471,7 @@ async function processClip(service: V102Service, request: any) {
     const uploaded = await uploadClipToSignedUrl(request.signedUrl, built.path);
     const integrationCamera=service.cameras.find((camera: any)=>camera.id===request.cameraId);
     const timingProvenance=await integrationClipInspection({enabled:process.env.MONITORIA_INTEGRATIONS_EXPERIMENTAL === "true",assignment:integrationCamera?.integrationCaptureAssignment,cameraId:request.cameraId,filePath:built.path,runId:request.requestId,mediaSha256:uploaded.contentSha256});
+    readySubmitted = true;
     const confirmation = await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {
       method: "POST",
       body: JSON.stringify({
@@ -493,6 +497,7 @@ async function processClip(service: V102Service, request: any) {
       service.__v109LastClipFailure = { code: "completion_unconfirmed", at: new Date().toISOString() };
       return; // Server may already have scheduled a retry; never release sources.
     }
+    acknowledged = true;
     // Optional PDV path; never widens the ordinary event/image contract.
     const assignment=integrationCamera?.integrationCaptureAssignment;
     if(pdvCaptureMode(process.env)==="common_clip" && assignment){
@@ -511,6 +516,14 @@ async function processClip(service: V102Service, request: any) {
     service.logger.info(`Vídeo do acontecimento ${request.eventId} enviado (${built.transcoded ? "H.264 comprimido" : "H.264 passthrough"}).`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    // If ready reached the server, an extra failure report can race with
+    // a valid completion. Leave the claim to its lease and retain the pins.
+    if (readySubmitted && request.agentEventId && pinnedEventEnabled(request.cameraId)) {
+      if (acknowledged) return; // Local bookkeeping cannot revoke a confirmed delivery.
+      service.__v109LastClipFailure = { code: "completion_unconfirmed", at: new Date().toISOString() };
+      service.logger.warn("Confirmação do vídeo indisponível. Fontes mantidas para conferência.");
+      return;
+    }
     service.__v109LastClipFailure = { code: message.startsWith("clip_incomplete_coverage") ? "incomplete_coverage" : message.includes("não possui segmentos") ? "timeline_missing_segments" : "generation_or_upload_failed", at: new Date().toISOString() };
     service.logger.warn(`Vídeo independente falhou e será tentado novamente: ${message}`);
     await jsonRequest(config.apiBaseUrl, token, `/api/agent/clips/${request.requestId}/complete`, {

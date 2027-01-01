@@ -1,5 +1,8 @@
+import { pinnedEventEnabled } from "../v102/pinned-copy.js";
 import { spawn } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, realpath, rm, rmdir, unlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
 import { CircularClipBuffer } from "../clip-buffer.js";
 import { resolveFfprobe } from "../discovery/binaries.js";
@@ -174,6 +177,19 @@ export async function discardIncompletePreservedClipV109(filePath: string) {
   await rm(`${filePath}.json`, { force: true });
 }
 
+// An exception in buildClip leaves the outer worker without a built.path.
+// Limit cleanup to the throwaway concat list and an empty work directory.
+// Never use recursive removal here, even for an apparently valid UUID.
+async function discardRejectedList(requestId: unknown, builtPath: string) {
+  if (typeof requestId !== "string" ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId)) return;
+  const work = path.resolve(os.tmpdir(), "MonitorIA", "clips", requestId);
+  if (path.resolve(builtPath) !== path.join(work, "clip.mp4") ||
+      await realpath(work) !== work) return;
+  await unlink(path.join(work, "segments.txt"));
+  await rmdir(work);
+}
+
 let installed = false;
 
 /**
@@ -271,6 +287,9 @@ export function installV103ClipIntegrity() {
       // buildClip pode devolver um MP4 preservado se ele foi concluído
       // por outro worker entre as consultas. Nunca apagar seu diretório pai.
       await discardIncompletePreservedClipV109(built.path).catch(() => undefined);
+      if (request.agentEventId && pinnedEventEnabled(request.cameraId)) {
+        await discardRejectedList(request.requestId, built.path).catch(() => undefined);
+      }
 
       throw new Error(
         `clip_incomplete_coverage: esperado=${assessment.expectedDurationSeconds.toFixed(
