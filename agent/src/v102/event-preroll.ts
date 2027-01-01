@@ -72,7 +72,6 @@ export async function deferOrRemember(root:string,file:Source):Promise<boolean> 
     if (!later.isFile() || later.nlink!==1 || later.mtimeMs<file.mtimeMs) return true;
   } catch { return true; }
   if (busy) return true;
-  if (file.bytes < 752 || file.bytes > MAX_ITEM || file.bytes%188) return false;
   busy = true;
   try {
     if (await realpath(directory) !== directory) return false;
@@ -81,6 +80,11 @@ export async function deferOrRemember(root:string,file:Source):Promise<boolean> 
       const before = await handle.stat();
       if (!before.isFile() || before.nlink !== 1 || before.size !== file.bytes ||
           before.mtimeMs !== file.mtimeMs) return true;
+      // A scan can see an empty or partially flushed segment, then its
+      // successor appears while we walk the evidence tree. Only classify
+      // size after fstat confirms that the scan is still current. A changed
+      // file stays on disk for the next pin or prune pass.
+      if (before.size < 752 || before.size > MAX_ITEM || before.size % 188) return false;
       makeRoom(file.bytes);
       const data = Buffer.alloc(file.bytes);
       const {bytesRead} = await handle.read(data,0,data.length,0);

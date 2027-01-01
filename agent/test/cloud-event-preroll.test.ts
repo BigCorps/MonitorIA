@@ -229,3 +229,29 @@ test("closed TS rescued across prune reach an ordinary event MP4 once, a real ho
     }
   } finally {if(previous===undefined)delete process.env.MONITORIA_FFPROBE_PATH;else process.env.MONITORIA_FFPROBE_PATH=previous;}
 });
+
+for (const initial of [0, 256 * 1024]) {
+  test("writer closes between scan and prune, initial bytes "+initial,linux,async()=>{
+    const s = await setup(3252);
+    try {
+      await s.put(0,Buffer.alloc(initial));
+      // readFilesystem runs after walkFiles. Finish this file and create
+      // its successor during that exact interval, without racing a timer.
+      const disk = new GlobalVideoDiskBudget(s.root,async()=>{
+        await s.put(0,packet,s.start+3200);
+        await s.put(1);
+        return {blocks:5960,bavail:3252,bsize:MiB};
+      });
+      await disk.prune(Date.now()-900_000);
+      assert.deepEqual(await readFile(s.src(0)),packet);
+      assert.deepEqual(await s.candidates(),[]);
+      await s.prune();
+      const items = await s.candidates();
+      assert.equal(items.length,1);
+      assert.equal(items[0]?.name,s.name(0));
+      await mkdir(s.pin);
+      await pinRemembered(items[0]!,path.join(s.pin,s.name(0)));
+      assert.deepEqual(await readFile(path.join(s.pin,s.name(0))),packet);
+    } finally { await s.cleanup(); }
+  });
+}
