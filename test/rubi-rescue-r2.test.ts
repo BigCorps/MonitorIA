@@ -3,7 +3,7 @@ import test from "node:test";
 import {createHash} from "node:crypto";
 import {Readable} from "node:stream";
 import {GetObjectCommand,ListObjectsV2Command,S3Client} from "@aws-sdk/client-s3";
-import {listRescueObjects,readRescueObject} from "../src/pdv-legal/rubi-rescue-r2";
+import {listRescueObjects,readRescueObject,verifiedFragmentSlot} from "../src/pdv-legal/rubi-rescue-r2";
 
 const media={enabled:true,bucket:"monitoria-rubi-producao",accountId:"0".repeat(32),accessKeyId:"fixture",secretAccessKey:"fixture",
  scope:["a","b"].map(camera=>({organization:"example",unit:"unit",establishment:"shop",installation:"i",camera,scope:"2".repeat(64),repository:"private"}))};
@@ -62,4 +62,24 @@ test("checks the exact conditional request and rejects a mismatched hash, length
   {ContentType:"text/html"},{ContentEncoding:"gzip"},{DeleteMarker:true},{$metadata:{httpStatusCode:206}}]){
   await assert.rejects(readRescueObject(media,sd,obj),error);
  }
+});
+
+test("coalesce browser probes for a verified fragment, never permissions, principals or failed fetches",async t=>{
+ const get=verifiedFragmentSlot();
+ let fail=true;
+ const stub=t.mock.method(sdk,"send",async()=>{
+  if(fail)throw Error("fixture");
+  return {...ok,ContentLength:obj.size,ContentType:"video/mp4",ETag:obj.etag,Body:Readable.from([bytes])};
+ });
+ const read=(user:string,until=Date.now()+90000)=>get(media,sd,user,obj,until);
+ await assert.rejects(read("one"),error);
+ fail=false;
+ const [a,b]=await Promise.all([read("one"),read("one")]);
+ assert.deepEqual(a,b);
+ await read("one");
+ assert.equal(stub.mock.callCount(),2);
+ await assert.rejects(read("one",Date.now()-1000),error);
+ await read("two");
+ await read("one");
+ assert.equal(stub.mock.callCount(),4);
 });

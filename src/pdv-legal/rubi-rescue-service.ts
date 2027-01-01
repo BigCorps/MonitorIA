@@ -8,7 +8,7 @@ import {rubiLiveCaptureScope,rubiLivePrincipal} from "./rubi-visit-live-scope";
 import {rubiPanelUnavailable} from "./rubi-visit-catalog-service";
 import {matchRescues,rescueId,rescueDay,rescueEnd,rescueTTL,type Window} from "./rubi-rescue";
 import {approvedRescue} from "./rubi-rescue-proof";
-import {listRescueObjects,readRescueObject} from "./rubi-rescue-r2";
+import {listRescueObjects,verifiedFragment} from "./rubi-rescue-r2";
 import {rescueRange,rescueResponse} from "./rubi-rescue-range";
 
 const iso=(ms:number)=>new Date(ms).toISOString();
@@ -90,7 +90,7 @@ export async function serveRubiRescue(request:Request,{eventId,index}:{eventId:s
   const range=rescueRange(request,object.size);
   const until=Math.min(chosen.until,access.until);
   if(!range||request.method==="HEAD")return rescueResponse(request,object.size,range,null,until);
-  const bytes=await readRescueObject(access.c.config.media,access.c.scopeDigest,object);
+  const bytes=await verifiedFragment(access.c.config.media,access.c.scopeDigest,access.principal,object,until);
   // The user, grant, event visibility or request may have changed during
   // the download. Validate the same immutable commitment before any bytes.
   const fresh=await authorize(signal,eventId);

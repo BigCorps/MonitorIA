@@ -77,3 +77,25 @@ export async function readRescueObject(media:Media,scopeDigest:string,obj:Rescue
   }finally{if(body&&"destroy" in body&&typeof body.destroy==="function")body.destroy();}
  });
 }
+
+// Browsers ask for tiny probes and then seek through the same MP4. Only
+// deduplicate the verified bytes, never the listing, identity or permission.
+// A single private in-memory slot per instance. No refresh on a cache hit.
+export function verifiedFragmentSlot(){
+ let slot:{key:string;end:number;bytes:Promise<Uint8Array>;timer:ReturnType<typeof setTimeout>}|undefined;
+ return async function fragment(media:Media,sd:string,principal:string,obj:RescueObject,until:number){
+  const now=Date.now();
+  if(!principal||!Number.isSafeInteger(until)||until<=now)return unavailable();
+  const key=JSON.stringify([media.accountId,media.bucket,sd,principal,obj.name,obj.etag,obj.size]);
+  const end=Math.min(until,now+60000);
+  if(slot&&slot.key===key&&slot.end>now)return slot.bytes;
+  if(slot)clearTimeout(slot.timer);
+  const bytes=readRescueObject(media,sd,obj);
+  const clear=()=>{if(slot?.bytes===bytes)slot=undefined;};
+  const timer=setTimeout(clear,end-now);
+  timer.unref();
+  slot={key,end,bytes,timer};
+  try{return await bytes;}catch{clearTimeout(timer);clear();return unavailable();}
+ };
+}
+export const verifiedFragment=verifiedFragmentSlot();
