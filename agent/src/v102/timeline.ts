@@ -22,6 +22,7 @@ import {
 } from "./video-policy.js";
 
 import { pinnedEventEnabled, allowPinnedRetry, shortPinnedCopy, pinnedVideoArgs } from "./pinned-copy.js";
+import { probePinnedCadence } from "./pinned-cadence.js";
 
 const SEGMENT_SECONDS = 3;
 const KEEP_BUFFER_MS = 15 * 60_000;
@@ -730,6 +731,7 @@ const fps = den ? num / den : null;
       // interval if coverage was shortened. Never stretch,
       // pad or lower the fiscal completion threshold.
       let copyIncomplete = false;
+      let measured: number[] | null = null;
       const checkPinned = pinnedEvent && (fromEarlyPins || request.requestId.startsWith("local-")) &&
         passthrough && result.code === 0 &&
         allowPinnedRetry(selected, process.platform, process.env.MONITORIA_LINUX_PINNED_RETRY);
@@ -742,12 +744,23 @@ const fps = den ? num / den : null;
           copyIncomplete = checkPinned
             ? checked.code === 0 && shortPinnedCopy(request.durationSeconds, duration)
             : checked.code !== 0 || !Number.isFinite(duration) || duration+tolerance<request.durationSeconds || duration/request.durationSeconds<.94;
+          if (checkPinned && copyIncomplete) {
+            measured = await probePinnedCadence(ffprobe, concatFile, selected, Date.parse(request.clipEndsAt));
+          }
         } catch { copyIncomplete = accurateReceipt; }
       }
       if ((result.code !== 0 || copyIncomplete) && passthrough) {
+        // Reuse the same protected files, order, trim and VFR encoder.
+        // Correct only the boundaries in the disposable retry list.
+        if (measured) {
+          const seconds = measured;
+          await writeFile(concatFile, selected.map((s,i) =>
+            `file '${concatPath(s.path)}'\nduration ${seconds[i]!.toFixed(9)}\n`).join(""), "utf8");
+        }
         transcoded = true;
         result = await run(this.options.ffmpegPath, [
           "-hide_banner", "-loglevel", "error", "-fflags", "+genpts",
+          ...(measured ? ["-xerror", "-err_detect", "explode"] : []),
           "-f", "concat", "-safe", "0", "-i", concatFile, ...seekArgs,
           "-map", "0:v:0", ...(checkPinned ? pinnedVideoArgs() : transcodeVideoArguments()),
           "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
