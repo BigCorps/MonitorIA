@@ -46,6 +46,7 @@ test("seven-day evidence floor is separate from capture, scoped, preserves longe
  ('${id(21)}','${id(100)}','${id(1)}','pending',null,now()-interval '2 days 1 minute',now()-interval '2 days',now()+interval '1 day');
  `);
  await db.exec(migration);
+ await db.exec(readFileSync(new URL("../supabase/migrations/20270102001305_retention_floor_window_batches.sql",import.meta.url),"utf8"));
  await db.exec("create trigger trg_storage_assets_retention_reclassify after update on storage_assets referencing old table as old_rows new table as new_rows for each statement execute function private.reclassify_monitoria_assets_after_update();");
  await db.exec("set request.jwt.claim.role='service_role'");
  const rows=async(q:string)=>(await db.query<Record<string,unknown>>(q)).rows;
@@ -57,6 +58,26 @@ test("seven-day evidence floor is separate from capture, scoped, preserves longe
  const kept=await rows("select id from storage_assets where expires_at>now()+interval '5 days' order by id");
  assert.deepEqual(kept.map(r=>r.id),[id(10),id(11),id(13),id(16)]);
  assert.deepEqual((await rows("select id from pdv_sale_clips where expires_at>now()+interval '5 days'")).map(r=>r.id),[id(20)]);
+ // Seed while the subscription is still active, then close the capture
+ // window. The short-lived frames now need protection in multiple passes.
+ await db.exec(`
+ insert into events values ('${id(999)}','${id(100)}','${id(2)}',null,now()-interval '2 days',now()+interval '1 day',null);
+ insert into storage_assets(id,organization_id,camera_id,status,kind,bucket,storage_path,created_at,captured_at,expires_at,event_id,retention_class)
+ select gen_random_uuid(),'${id(100)}','${id(2)}','ready','analysis_frame','analysis-frames','batch-'||g,
+    now()-interval '2 days',now()-interval '2 days',now()+interval '1 day','${id(999)}','temporary'
+ from generate_series(1,257) g;
+ update camera_subscriptions set status='suspended',suspended_at=now()-interval '23 hours',
+    current_period_end=now()-interval '1 day',grace_ends_at=now()-interval '1 day'
+ where camera_id='${id(2)}';
+ `);
+ const pass=async()=>(await rows("select public.monitoria_refresh_evidence_floors_v1() result"))[0].result;
+ // The existing frame for camera 2 is also eligible.
+ assert.deepEqual(await pass(),{assets:128,clips:0,events:1,backlog:true});
+ assert.deepEqual(await pass(),{assets:128,clips:0,events:0,backlog:true});
+ assert.deepEqual(await pass(),{assets:2,clips:0,events:0,backlog:false});
+ assert.deepEqual(await pass(),{assets:0,clips:0,events:0,backlog:false});
+ assert.equal((await rows("select count(*)::int n from storage_assets where storage_path like 'batch-%' and expires_at>now()+interval '5 days'"))[0].n,257);
+ assert.equal((await rows("select count(*)::int n from storage_assets where storage_path='alreadygone' and expires_at<now()"))[0].n,1);
  await db.exec("set request.jwt.claim.role='authenticated'");
  assert.equal((await rows(`select count(*)::int n from public.monitoria_historical_evidence_window_v1('${id(100)}','${id(1)}')`))[0].n,0);
  await assert.rejects(db.query("select public.monitoria_refresh_evidence_floors_v1()"),/service_role_required/);
