@@ -3,14 +3,17 @@
 -- that bound to the planner instead of estimating 1000 windows per call.
 -- Per-camera Top N followed by the same global order retains the global
 -- first N candidates. Each RPC commits independently under the HTTP timeout.
--- A full batch always blocks deletion until an additional sweep succeeds.
+-- A full batch or any difference between the candidate and updated counts
+-- blocks deletion. Concurrent renewals must not make a full batch look
+-- partial. Reuse the materialized candidates rather than reading them again.
 CREATE OR REPLACE FUNCTION public.monitoria_refresh_evidence_floors_v1()
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-declare assets bigint:=0; trial_assets bigint:=0; clips bigint:=0; events_count bigint:=0;
+declare selected_count bigint; blocked boolean:=false;
+ assets bigint:=0; trial_assets bigint:=0; clips bigint:=0; events_count bigint:=0;
 begin
  if coalesce((select auth.role()),'')<>'service_role' then raise exception 'service_role_required'; end if;
  -- Ordinary asset floor is reapplied by BEFORE UPDATE even if the current
@@ -32,10 +35,14 @@ begin
    order by a.expires_at,a.id limit 128
  ) cand
  order by cand.expires_at,cand.id limit 128
- )
+ ), changed as (
  update public.storage_assets a set expires_at=greatest(a.expires_at,w.view_until)
- from candidates w where a.id=w.id and a.status='ready' and a.deleted_at is null and a.expires_at<w.view_until;
- get diagnostics assets=row_count;
+ from candidates w where a.id=w.id and a.status='ready' and a.deleted_at is null and a.expires_at<w.view_until
+ returning 1
+ )
+ select (select count(*) from changed), (select count(*) from candidates)
+ into assets, selected_count;
+ blocked := blocked or selected_count>=128 or selected_count<>assets;
  -- Running trials may have a temporary frame TTL shorter than their
  -- capture+exploration window (e.g. an assisted trial). Preserve ready,
  -- not-yet-expired evidence before the ordinary retention sweep.
@@ -51,10 +58,14 @@ begin
     and a.kind::text in ('analysis_frame','event_keyframe','preserved_clip')
    and a.bucket in ('analysis-frames','event-keyframes','event-clips','preserved-clips')
   order by a.expires_at,a.id limit 128
- )
+ ), changed as (
  update public.storage_assets a set expires_at=greatest(a.expires_at,w.floor_at)
- from candidates w where a.id=w.id and a.status='ready' and a.deleted_at is null and a.expires_at<w.floor_at;
- get diagnostics trial_assets=row_count;
+ from candidates w where a.id=w.id and a.status='ready' and a.deleted_at is null and a.expires_at<w.floor_at
+ returning 1
+ )
+ select (select count(*) from changed), (select count(*) from candidates)
+ into trial_assets, selected_count;
+ blocked := blocked or selected_count>=128 or selected_count<>trial_assets;
  -- Metadata must remain available for the normal authenticated event viewer.
  with windows as materialized (
   select c.organization_id,c.id as camera_id,w.* from public.cameras c
@@ -72,10 +83,14 @@ begin
    order by e.expires_at,e.id limit 128
  ) cand
  order by cand.expires_at,cand.id limit 128
- )
+ ), changed as (
  update public.events e set expires_at=w.view_until from candidates w
- where e.id=w.id and e.deleted_at is null and e.expires_at<w.view_until;
- get diagnostics events_count=row_count;
+ where e.id=w.id and e.deleted_at is null and e.expires_at<w.view_until
+ returning 1
+ )
+ select (select count(*) from changed), (select count(*) from candidates)
+ into events_count, selected_count;
+ blocked := blocked or selected_count>=128 or selected_count<>events_count;
  -- Ready PDV media only (never pending/failed requests or capture grants).
  with windows as materialized (
   select c.organization_id,c.id as camera_id,w.* from public.cameras c
@@ -93,11 +108,15 @@ begin
    order by p.expires_at,p.id limit 128
  ) cand
  order by cand.expires_at,cand.id limit 128
- )
+ ), changed as (
  update public.pdv_sale_clips p set expires_at=greatest(p.expires_at,w.view_until)
- from candidates w where p.id=w.id and p.status='ready' and p.expires_at<w.view_until;
- get diagnostics clips=row_count;
- return jsonb_build_object('assets',assets+trial_assets,'clips',clips,'events',events_count,'backlog',assets=128 or trial_assets=128 or clips=128 or events_count=128);
+ from candidates w where p.id=w.id and p.status='ready' and p.expires_at<w.view_until
+ returning 1
+ )
+ select (select count(*) from changed), (select count(*) from candidates)
+ into clips, selected_count;
+ blocked := blocked or selected_count>=128 or selected_count<>clips;
+ return jsonb_build_object('assets',assets+trial_assets,'clips',clips,'events',events_count,'backlog',blocked);
 end;
 $function$
 ;

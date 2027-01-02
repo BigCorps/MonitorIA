@@ -7,9 +7,9 @@ const done = { assets: 0, clips: 0, events: 0, backlog: false };
 const full = { ...done, assets: 128, backlog: true };
 const wrap = (data:unknown) => ({ data, error:null });
 
-test("completes only after a confirmed partial or empty final batch", async () => {
-  const rows = [full, full, { ...done, events: 1 }];
-  assert.deepEqual(await refreshEvidenceFloors(async () => wrap(rows.shift())), {status:"complete", passes:3});
+test("completes only after an empty confirmation batch", async () => {
+  const rows = [full, full, { ...done, events: 1 }, done];
+  assert.deepEqual(await refreshEvidenceFloors(async () => wrap(rows.shift())), {status:"complete", passes:4});
   assert.deepEqual(await refreshEvidenceFloors(async () => wrap(done)), {status:"complete", passes:1});
 });
 
@@ -32,7 +32,7 @@ test("a stuck backlog and both budgets fail closed", async () => {
   let now=0;
   assert.deepEqual(await refreshEvidenceFloors(async () => {
     now+=FLOOR_BUDGET_MS;
-    return wrap(full);
+    return wrap(done);
   },() => now),{status:"budget",passes:1});
 });
 

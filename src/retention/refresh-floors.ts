@@ -24,8 +24,10 @@ export async function refreshEvidenceFloors(
       if (typeof backlog !== "boolean" ||
           !values.every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0))
         return { status: "invalid_result", passes };
-      if (!backlog) return { status: "complete", passes };
-      if (values.every(n => n === 0)) return { status: "no_progress", passes };
+      if (clock() >= deadline) return { status: "budget", passes };
+      // Require an empty confirmation pass, including with the prior RPC.
+      if (values.every(n => n === 0))
+        return { status: backlog ? "no_progress" : "complete", passes };
     } catch {
       return { status: "rpc_error", passes };
     }

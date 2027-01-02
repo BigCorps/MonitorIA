@@ -64,7 +64,7 @@ test("seven-day evidence floor is separate from capture, scoped, preserves longe
  insert into events values ('${id(999)}','${id(100)}','${id(2)}',null,now()-interval '2 days',now()+interval '1 day',null);
  insert into storage_assets(id,organization_id,camera_id,status,kind,bucket,storage_path,created_at,captured_at,expires_at,event_id,retention_class)
  select gen_random_uuid(),'${id(100)}','${id(2)}','ready','analysis_frame','analysis-frames','batch-'||g,
-    now()-interval '2 days',now()-interval '2 days',now()+interval '1 day','${id(999)}','temporary'
+    now()-interval '2 days',now()-interval '2 days',now()+case when g=1 then interval '2 hours' else interval '1 day' end,'${id(999)}','temporary'
  from generate_series(1,257) g;
  update camera_subscriptions set status='suspended',suspended_at=now()-interval '23 hours',
     current_period_end=now()-interval '1 day',grace_ends_at=now()-interval '1 day'
@@ -72,9 +72,17 @@ test("seven-day evidence floor is separate from capture, scoped, preserves longe
  `);
  const pass=async()=>(await rows("select public.monitoria_refresh_evidence_floors_v1() result"))[0].result;
  // The existing frame for camera 2 is also eligible.
- assert.deepEqual(await pass(),{assets:128,clips:0,events:1,backlog:true});
+ // A skipped candidate simulates an expiry that changed after selection.
+ // Counting only the successful updates would wrongly report completion.
+ await db.exec(`
+ create function skip_candidate() returns trigger language plpgsql as $$begin return null; end;$$;
+ create trigger hold_one before update on storage_assets for each row
+ when (old.storage_path='batch-1') execute function skip_candidate();
+ `);
+ assert.deepEqual(await pass(),{assets:127,clips:0,events:1,backlog:true});
+ await db.exec("drop trigger hold_one on storage_assets");
  assert.deepEqual(await pass(),{assets:128,clips:0,events:0,backlog:true});
- assert.deepEqual(await pass(),{assets:2,clips:0,events:0,backlog:false});
+ assert.deepEqual(await pass(),{assets:3,clips:0,events:0,backlog:false});
  assert.deepEqual(await pass(),{assets:0,clips:0,events:0,backlog:false});
  assert.equal((await rows("select count(*)::int n from storage_assets where storage_path like 'batch-%' and expires_at>now()+interval '5 days'"))[0].n,257);
  assert.equal((await rows("select count(*)::int n from storage_assets where storage_path='alreadygone' and expires_at<now()"))[0].n,1);
