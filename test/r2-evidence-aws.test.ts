@@ -61,7 +61,7 @@ function trial(enabled: string, bucket: string) {
     })().catch(()=>{process.exitCode=1;});
   `], {
     timeout:20_000,encoding:"utf8",
-    env:{MONITORIA_EVIDENCE_R2_ENABLED:enabled, MONITORIA_EVIDENCE_R2_BUCKET:bucket,
+    env:{NODE_ENV:"test", MONITORIA_EVIDENCE_R2_ENABLED:enabled, MONITORIA_EVIDENCE_R2_BUCKET:bucket,
       MONITORIA_EVIDENCE_R2_ACCOUNT_ID:"a".repeat(32),
       MONITORIA_EVIDENCE_R2_ACCESS_KEY_ID:"OFFLINE".repeat(3),
       MONITORIA_EVIDENCE_R2_SECRET_ACCESS_KEY:"OFFLINE".repeat(6)},
