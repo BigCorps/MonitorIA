@@ -31,7 +31,8 @@ test("uses real PTS spans plus a median last step without changing the input",()
 const bad: Record<string,(p:ReturnType<typeof fixture>)=>void>={
   "wrong codec":x=>{x.data.streams[0]!.codec_name="hevc";},
   "wrong clock":x=>{x.data.streams[0]!.time_base="1/1000";},
-  "other frame duration":x=>{x.data.packets[0]!.duration=6000;},
+  "invalid concat span":x=>{for (const p of x.data.packets.slice(60)) p.tags["lavf.concatdec.duration"]="2100000";},
+  "negative last step":x=>{for (const p of x.data.packets.slice(60)) p.tags["lavf.concatdec.duration"]="1910000";},
   "unanchored second TS":x=>{x.data.packets[60]!.flags="___";},
   "corrupt packet":x=>{x.data.packets[3]!.flags="_C_";},
   "presentation reordering":x=>{x.data.packets[3]!.dts++;},
@@ -71,4 +72,42 @@ test("small positive errors cannot add up past a genuine closing",()=>{
   const report = {streams:fixture().data.streams,packets:[...packets(0),...packets(1)]};
   const parts=[{startedAt:0,modifiedAt:2000},{startedAt:2000,modifiedAt:4000}];
   assert.equal(measuredPinnedDurations(report,parts,4000),null);
+});
+
+for (const [count,other,seek,tail] of [[82,390,396,400],[62,870,873,854]] as const) {
+  test(count+" closed TS with mixed packet metadata are measured by their PTS",()=>{
+    const data=fixture().data;
+    data.packets=[];
+    const parts: Array<{startedAt:number;modifiedAt:number}>=[];
+    let from=0, cursor=0;
+    for (let i=0;i<count;i++){
+      const frames=i%2===0 ? 60 : 30;
+      const msec=frames*1000/15;
+      // Model the observed totals. These are synthetic PTS, not production samples.
+      const different=i%2!==0 && i<2*other/30;
+      const duration=different ? 900 : 1800;
+      const span=msec*1000-(different ? 50000 : 40000);
+      const end=from+msec;
+      parts.push({startedAt:from,modifiedAt:end+(i===count-1?seek-tail:0)});
+      for (let j=0;j<frames;j++){
+        const pts=cursor*.09+Math.round(j*10/3)*1800+(j===4?-1800:0);
+        data.packets.push({pts,dts:pts,duration,flags:j?"___":"K__",
+          tags:{"lavf.concatdec.start_time":String(cursor),"lavf.concatdec.duration":String(span)}});
+      }
+      from=end;cursor+=span;
+    }
+    assert.equal(data.packets.filter(p=>p.duration!==1800).length,other);
+    assert.deepEqual(measuredPinnedDurations(data,parts,from+seek),
+      parts.map((_,i)=>i%2===0?4:2));
+  });
+}
+
+test("nominal packet duration alone is neither required nor proof of cadence",()=>{
+  const {data,parts}=fixture();
+  data.packets[8]!.duration=6000;
+  data.packets[9]!.duration=0;
+  assert.deepEqual(measuredPinnedDurations(data,parts,6400),[4,1.98]);
+  data.packets[8]!.pts+=7200;
+  data.packets[8]!.dts+=7200;
+  assert.equal(measuredPinnedDurations(data,parts,6400),null);
 });

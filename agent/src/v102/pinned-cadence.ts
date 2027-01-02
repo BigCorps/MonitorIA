@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 type Window = { startedAt: number; modifiedAt: number };
-type Packet = { pts?: number; dts?: number; duration?: number; flags?: string; tags?: Record<string, string> };
+type Packet = { pts?: number; dts?: number; flags?: string; tags?: Record<string, string> };
 type Probe = { packets?: Packet[]; streams?: { codec_name?: string; time_base?: string }[] };
 
 // A 20 ms packet duration at every TS boundary can shorten a long retry
@@ -28,7 +28,7 @@ export function measuredPinnedDurations(
       const packet = report.packets[index]!;
       if (packet?.tags?.["lavf.concatdec.start_time"] !== String(cursorUs)) break;
       const pts = packet.pts;
-      if (packet.tags["lavf.concatdec.duration"] !== span || packet.duration !== 1800 ||
+      if (packet.tags["lavf.concatdec.duration"] !== span ||
           typeof pts !== "number" || !Number.isSafeInteger(pts) || pts !== packet.dts ||
           !/^[K_]_{1,2}$/.test(packet.flags ?? "") || ticks.length >= 60) return null;
       if (!ticks.length) {
@@ -46,9 +46,12 @@ export function measuredPinnedDurations(
     const lastStep = steps.sort((a,b) => a-b)[Math.floor(steps.length / 2)]!;
     if (lastStep < 4500 || lastStep > 7200 || steps.at(-1)! > lastStep * 1.75) return null;
     const spanTicks = ticks.at(-1)! - ticks[0]!;
-    const inferredUs = Math.round((spanTicks + 1800) * 100 / 9);
-    if (typeof span !== "string" || !/^\d{7}$/.test(span) ||
-        Math.abs(Number(span) - inferredUs) > 12) return null;
+    // The packet duration field is a demuxer estimate. It can change
+    // across TS, and is not necessarily what concat used at a boundary.
+    // Validate the actual concat span relative to the observed PTS.
+    if (typeof span !== "string" || !/^\d{7}$/.test(span)) return null;
+    const tailTicks = Math.round(Number(span) * 9 / 100) - spanTicks;
+    if (tailTicks < 0 || tailTicks > 9000) return null;
     const seconds = (spanTicks + lastStep) / 90000;
     const wallMs = part.modifiedAt - part.startedAt;
     const expectedMs = ticks.length * 1000 / 15;
@@ -66,7 +69,8 @@ export function measuredPinnedDurations(
     cursorUs += Number(span);
     durations.push(seconds);
   }
-  if (index !== report.packets.length || parts.at(-1)!.modifiedAt < endMs - 1000 ||
+  if (index !== report.packets.length || correctedTicks <= Math.round(cursorUs * 9 / 100) ||
+      parts.at(-1)!.modifiedAt < endMs - 1000 ||
       origin + elapsedMs < endMs - 1000) return null;
   return durations;
 }
@@ -81,7 +85,7 @@ export async function probePinnedCadence(
       "-v", "error", "-threads", "1", "-fflags", "+genpts", "-protocol_whitelist", "file",
       "-format_whitelist", "concat,mpegts", "-f", "concat", "-safe", "0",
       "-segment_time_metadata", "1", "-select_streams", "v:0", "-show_entries",
-      "packet=pts,dts,duration,flags:packet_tags=lavf.concatdec.start_time,lavf.concatdec.duration:packet_side_data=:stream=time_base,codec_name",
+      "packet=pts,dts,flags:packet_tags=lavf.concatdec.start_time,lavf.concatdec.duration:packet_side_data=:stream=time_base,codec_name",
       "-of", "json=compact=1", list,
     ], { timeout: 15000, maxBuffer: 4 * 1024 ** 2, killSignal: "SIGKILL" });
     if (stderr.trim()) return null;

@@ -39,18 +39,19 @@ process.exitCode = p.status ?? 1;
     }
     const timeline = new CameraTimeline({cameraId, cameraName:"synthetic", rtspUrl:"",
       ffmpegPath:encoder, captureIntervalSeconds:1, log:()=>{}});
-    // 15 real frames/s, 2 s GOP, 20 ms timestamp grid. Both phases have
+    // 15 real frames/s, 2 s GOP, 10 or 20 ms timestamp grid. Both phases have
     // all 30/60 frames, although concat estimates 1.94/1.96 or 3.94/3.96 s.
-    for (const phase of ["round", "floor", "round-variable", "floor-variable"]) {
+    for (const phase of ["round", "floor", "round-variable", "floor-variable", "floor-ten"]) {
       // Shift only interior frames. A 20 ms displacement gives genuine
       // 40 and 100 ms steps, with no change to GOP length or packet count.
       const jitter = phase.endsWith("-variable") ? "-eq(mod(N,30),7)+eq(mod(N,30),9)" : "";
-      const pts = "20*("+phase.split("-")[0]+"(N*10/3)"+jitter+")";
+      const ten = phase === "floor-ten";
+      const pts = ten ? "10*floor(N*20/3)" : "20*("+phase.split("-")[0]+"(N*10/3)"+jitter+")";
       run(ff, ["-nostdin","-v","error","-f","lavfi","-i","testsrc2=size=96x64:rate=15:duration=6",
         "-map","0:v:0","-an","-vf","settb=1/1000,setpts='"+pts+"'",
         "-enc_time_base","1:1000","-fps_mode","passthrough","-c:v","libx264","-threads","1",
         "-preset","ultrafast","-g","30","-keyint_min","30","-sc_threshold","0","-bf","0",
-        "-pix_fmt","yuv420p","-bsf:v","h264_metadata=tick_rate=100/1","-f","segment",
+        "-pix_fmt","yuv420p","-bsf:v","h264_metadata=tick_rate="+(ten ? 200 : 100)+"/1","-f","segment",
         "-segment_time","3","-segment_format","mpegts","-reset_timestamps","1",path.join(root,phase+"-%d.ts")]);
     }
     const measure = (file:string) => {
@@ -59,11 +60,13 @@ process.exitCode = p.status ?? 1;
       return {duration:Number(data.format.duration), frames:Number(data.streams[0].nb_read_frames)};
     };
     const cases = [
-      {seconds:246, offset:396, tail:400, floors:41, before:241.50, frames:3684, variant:""},
-      {seconds:186, offset:873, tail:854, floors:32, before:181.94, frames:2776, variant:""},
-      {seconds:186, offset:873, tail:854, floors:32, before:181.94, frames:2776, variant:"-variable"},
+      {seconds:246, offset:396, tail:400, floors:41, before:241.50, frames:3684, variant:"", tenPackets:0},
+      {seconds:186, offset:873, tail:854, floors:32, before:181.94, frames:2776, variant:"", tenPackets:0},
+      {seconds:186, offset:873, tail:854, floors:32, before:181.94, frames:2776, variant:"-variable", tenPackets:0},
+      {seconds:246, offset:396, tail:400, floors:41, before:241.50, frames:3684, variant:"-mixed", tenPackets:390},
+      {seconds:186, offset:873, tail:854, floors:32, before:181.94, frames:2776, variant:"-mixed", tenPackets:870},
     ];
-    for (const {seconds, offset, tail, floors, before, frames, variant} of cases) {
+    for (const {seconds, offset, tail, floors, before, frames, variant, tenPackets} of cases) {
       const count = seconds/3;
       const directory = path.join(root, String(seconds)+variant);
       await mkdir(directory);
@@ -75,11 +78,18 @@ process.exitCode = p.status ?? 1;
       let closed = epoch;
       // One preceding TS outside the cut, then 82 or 62 selected segments.
       for (let j=-1; j<count; j++) {
-        const phase = Math.floor((j+1)*floors/count) > Math.floor(j*floors/count) ? "floor" : "round";
         const index = j === -1 ? 1 : j%2;
+        // For mixed metadata use short TS on the 10 ms grid. Keep the same
+        // total number of 1.94/3.94 s spans as the uncorrected control.
+        const floor = tenPackets ? index === 1 || j === 2*(count-floors) :
+          Math.floor((j+1)*floors/count) > Math.floor(j*floors/count);
+        const phase = floor ? "floor" : "round";
+        const sample = tenPackets
+          ? (j >= 0 && index === 1 && j < 2*tenPackets/30 ? "floor-ten" : phase)
+          : phase+variant;
         const name = epoch+"-"+String(j+1).padStart(6,"0")+".ts";
         const file = path.join(directory,name);
-        await copyFile(path.join(root,phase+variant+"-"+index+".ts"),file);
+        await copyFile(path.join(root,sample+"-"+index+".ts"),file);
         const startedAt = closed;
         closed += index ? 2000 : 4000;
         if (j === count-1) closed = start+seconds*1000-tail;
@@ -88,11 +98,21 @@ process.exitCode = p.status ?? 1;
       }
       const build = (segments:typeof items) => timeline["buildClipFromSegments"](
         {...request,requestId:randomUUID()},segments,undefined,false,true);
-      await t.test(seconds+" s, "+(variant ? "40–100" : "60/80")+" ms: VFR retry preserves all frames after the seek",async child=>{
+      const label = tenPackets ? "mixed packet durations" : variant ? "40–100 ms" : "60/80 ms";
+      await t.test(seconds+" s, "+label+": VFR retry preserves all frames after the seek",async child=>{
         // Render the old retry with the identical timestamps, encoder and seek.
         const list = path.join(directory,"original.txt");
         const original = path.join(directory,"original.mp4");
         await writeFile(list,items.slice(1).map(s=>"file '"+s.name+"'\n").join(""));
+        if (tenPackets) {
+          // Check the actual demuxed packet metadata, not just generator flags.
+          const {packets}: {packets:Array<{duration:number}>} = JSON.parse(run(probe,
+            ["-v","error","-fflags","+genpts","-f","concat","-safe","0","-i",list,"-select_streams","v:0",
+             "-show_entries","packet=duration:packet_side_data=","-of","json=compact=1"]));
+          assert.equal(packets.filter(p=>p.duration===900).length,tenPackets);
+          assert.equal(packets.filter(p=>p.duration===1800).length,seconds*15-tenPackets);
+          assert.equal(packets.length,seconds*15);
+        }
         run(encoder,["-nostdin","-v","error","-fflags","+genpts","-f","concat","-safe","0",
           "-i",list,"-ss",(offset/1000).toFixed(3),"-map","0:v:0",...pinnedVideoArgs(),
           "-avoid_negative_ts","make_zero","-movflags","+faststart","-t",String(seconds),"-y",original]);
@@ -111,7 +131,7 @@ process.exitCode = p.status ?? 1;
         assert.ok(result.duration>seconds-2 && result.duration<=seconds,JSON.stringify({seconds,old,result}));
         assert.equal(assessClipIntegrityV103(seconds,result.duration).accepted,true);
       });
-      if (seconds === 246) {
+      if (seconds === 246 && !variant) {
         await t.test("a missing ordinal still blocks assembly",async()=>{
           await assert.rejects(build(items.filter((_,i)=>i!==3)),/ordinary_segment_gap/);
         });
