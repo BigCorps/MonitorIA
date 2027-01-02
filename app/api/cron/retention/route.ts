@@ -1,3 +1,4 @@
+import { refreshEvidenceFloors } from "@/src/retention/refresh-floors";
 import { NextResponse, type NextRequest } from "next/server";
 import { cleanupCurrentPdvTemporalFrames } from "@/src/pdv-legal/temporal-retention";
 import {cleanupPdvSaleClips} from "@/src/pdv-legal/sale-clip-retention";
@@ -37,11 +38,12 @@ export async function GET(request: NextRequest) {
   const now = new Date().toISOString();
   // Preserve historical evidence before either irreversible object sweep.
   // If the DB floor is unavailable, fail closed; the next normal cron retries.
-  const {data:floorResult,error:floorError}=await supabase.rpc("monitoria_refresh_evidence_floors_v1");
-  const floorUnavailable=!!floorError||floorResult?.backlog!==false;
-  if(floorError){
-    console.error("Falha ao preservar evidências históricas:",floorError.message);
-
+  const floor = await refreshEvidenceFloors(
+    () => supabase.rpc("monitoria_refresh_evidence_floors_v1"),
+  );
+  const floorUnavailable = floor.status !== "complete";
+  if (floorUnavailable) {
+    console.error("Falha ao preservar evidências históricas", floor.status, floor.passes);
   }
   let scanned = 0;
   let storageObjectsDeleted = 0;
@@ -201,6 +203,7 @@ export async function GET(request: NextRequest) {
     ok: failures.length === 0,
     partial: failures.length > 0,
     metadataPurgeError,
+    evidenceFloors: floor,
     pdvTemporalRetention,
     pdvSaleClipRetention,
     scanned,
